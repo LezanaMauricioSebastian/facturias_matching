@@ -46,6 +46,16 @@
                   </svg>
                   Descargar CSV
                 </button>
+                <label id="sheetTabWrap" class="sheetTabWrap" hidden>
+                  <span class="sheetTabLabel">Pestaña</span>
+                  <select id="selSheetTab" disabled title="Pestaña del Google Sheet donde se escriben las filas">
+                    <option value="">Cargando…</option>
+                  </select>
+                </label>
+                <button id="btnEnviarGastos" class="secondary" type="button" disabled hidden
+                  title="Envía las filas revisadas de la grilla a la pestaña elegida del Sheet (sin copiar/pegar)">
+                  Enviar al Sheet
+                </button>
               </div>
             </div>
           </div>

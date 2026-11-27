@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from facturia_matching.core.amounts import missing_fac_otros_assignments
 from facturia_matching.odoo.import_._utils import (
     _date_ddmm_to_iso,
     _int_id,
@@ -86,6 +87,14 @@ def validate_rows_for_import(rows: List[Dict[str, Any]]) -> Optional[str]:
         for li, line in enumerate(lines):
             if not _int_id(line.get("invoice_line_ids/account_id")):
                 return f"{label}, línea {li + 1}: falta cuenta contable."
+        missing_otros = missing_fac_otros_assignments(group)
+        if missing_otros:
+            names = ", ".join(missing_otros)
+            return (
+                f"{label}: faltan impuestos de la factura en Otros impuestos "
+                f"({names}). Asignalos en la columna antes de importar; "
+                f"si no, el total en Odoo queda corto."
+            )
     return None
 
 

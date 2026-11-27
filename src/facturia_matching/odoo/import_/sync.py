@@ -49,7 +49,8 @@ def sync_move_taxes_from_group(
     4. Vínculos OC (purchase_line_id + product_id).
     5. Re-aplicar price_unit / quantity / product_uom_id (Odoo puede pisar precio/UM al vincular OC).
     6. Re-aplicar tax_ids (Odoo puede pisar impuestos al vincular OC / tocar precio).
-    7. Montos en líneas display_type=tax — último paso (IVA / IIBB del pie de FacturIA).
+    7. Re-aplicar precio/qty/UM otra vez (escribir tax_ids puede restomp price_unit al de la PO).
+    8. Montos en líneas display_type=tax — último paso (IVA / IIBB del pie de FacturIA).
     """
     move_rows = odoo_execute_kw_with_config(
         config,
@@ -234,6 +235,22 @@ def sync_move_taxes_from_group(
         )
         # Mantener product_updates alineado al último estado de tax_ids.
         product_updates = list(planned_tax_reapply)
+
+    # CT 121: al reescribir tax_ids Odoo puede volver a poner el price_unit de la PO.
+    # Restaurar UI otra vez antes de pisar montos tax.
+    if _move_line_supports_purchase_link(config):
+        product_lines = _get_move_product_lines(config, move_id)
+        planned_reapply2, warnings_reapply2 = plan_product_price_quantity_reapply(
+            product_lines, group
+        )
+        warnings.extend(warnings_reapply2)
+        if planned_reapply2:
+            more = _batch_write_move_lines(
+                config, move_id, planned_reapply2, warnings, context="precio"
+            )
+            price_qty_reapply_updates = list(price_qty_reapply_updates or []) + list(
+                more or []
+            )
 
     # Último paso: pisar montos IVA / IIBB tras cualquier recálculo de Odoo (OC, precio, tax_ids).
     tax_line_updates, warnings_amt, expected_amounts = _apply_tax_line_amount_overwrites(

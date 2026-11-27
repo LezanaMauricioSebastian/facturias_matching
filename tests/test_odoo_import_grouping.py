@@ -3,6 +3,8 @@ import unittest
 
 from unittest.mock import patch
 
+from facturia_matching.core.amounts import missing_fac_otros_assignments
+from facturia_matching.odoo.import_._utils import _date_ddmm_to_iso
 from facturia_matching.odoo.import_ import (
     _DOC_TYPE_INFO_CACHE,
     _account_requires_maturity,
@@ -13,12 +15,46 @@ from facturia_matching.odoo.import_ import (
     _move_matches_document_number,
     _tax_line_amount_write_vals,
     _vendor_move_type_for_header,
+    collect_expected_tax_amounts_from_group,
     group_rows_into_invoices,
     plan_invoice_origin_update,
     plan_move_header_updates,
     propagate_invoice_headers,
     validate_rows_for_import,
 )
+
+
+def _meriti_row(**overrides):
+    row = {
+        "partner_id": "1466",
+        "journal_id": "27",
+        "l10n_latam_document_number": "00008-00011111",
+        "invoice_date": "01/04/2026",
+        "invoice_line_ids/name": (
+            "Factura por los consumos correspondiente al periodo 2026-4 "
+            "según mail de detalle"
+        ),
+        "invoice_line_ids/account_id": "166",
+        "invoice_line_ids/quantity": "1",
+        "invoice_line_ids/price_unit": "272644.68",
+        "iva_pct": "21",
+        "iva_monto": "57255.38",
+        "__fac_iva_monto": "57255.38",
+        "__fac_iva_montos": '{"21":"57255.38"}',
+        "__fac_subtotal": "272644.68",
+        "otros_impuestos": "",
+        "otros_impuestos_monto": "3544.38",
+        "__fac_percepciones": [
+            {
+                "amount_key": "percepcion_iibb",
+                "monto": "3544.38",
+                "ui_monto_key": "otros_impuestos_monto",
+            }
+        ],
+        "__comprobante_idx": 0,
+    }
+    row.update(overrides)
+    return row
 
 
 class TestOdooImport(unittest.TestCase):
@@ -31,6 +67,11 @@ class TestOdooImport(unittest.TestCase):
         groups = group_rows_into_invoices(rows)
         self.assertEqual(len(groups), 2)
         self.assertEqual(len(groups[0]), 2)
+
+    def test_iso_invoice_date_parses(self):
+        self.assertEqual(_date_ddmm_to_iso("2026-01-15"), "2026-01-15")
+        self.assertEqual(_date_ddmm_to_iso("15/01/2026"), "2026-01-15")
+        self.assertIsNone(_date_ddmm_to_iso("no-es-fecha"))
 
     def test_validate_requires_partner(self):
         rows = [
@@ -78,6 +119,48 @@ class TestOdooImport(unittest.TestCase):
         ]
         err = validate_rows_for_import(rows)
         self.assertIsNone(err)
+
+    def test_validate_blocks_meriti_missing_iibb_assignment(self):
+        """Regresión MERITI: Total UI incluye IIBB; sin label el import a Odoo queda corto."""
+        rows = [_meriti_row()]
+        self.assertEqual(missing_fac_otros_assignments(rows), ["IIBB"])
+        err = validate_rows_for_import(rows)
+        self.assertIsNotNone(err)
+        self.assertIn("00008-00011111", err)
+        self.assertIn("IIBB", err)
+        self.assertIn("Otros impuestos", err)
+
+    def test_validate_allows_meriti_when_iibb_label_assigned(self):
+        rows = [_meriti_row(otros_impuestos="Percepción IIBB CABA Sufrida")]
+        self.assertEqual(missing_fac_otros_assignments(rows), [])
+        self.assertIsNone(validate_rows_for_import(rows))
+
+    def test_meriti_collect_expected_includes_iibb_when_labeled(self):
+        from facturia_matching.padron.taxes import _label_key
+
+        rows = [_meriti_row(otros_impuestos="Percepción IIBB CABA Sufrida")]
+        by_name = {1: "P. IIBB CABA", 63: "IVA 21%"}
+        id_by_name = {_label_key(n): tid for tid, n in by_name.items()}
+        with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_id_by_name", return_value=id_by_name):
+            with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id", return_value=by_name):
+                with patch(
+                    "facturia_matching.padron.taxes.tax_id_for_csv_export",
+                    return_value="63",
+                ):
+                    with patch(
+                        "facturia_matching.padron.taxes.is_iva_tax_id",
+                        side_effect=lambda tid: int(tid) == 63,
+                    ):
+                        amounts = collect_expected_tax_amounts_from_group(rows)
+        self.assertAlmostEqual(amounts.get(63), 57255.38, places=2)
+        self.assertAlmostEqual(amounts.get(1), 3544.38, places=2)
+        # base + IVA + IIBB = total FacturIA
+        self.assertAlmostEqual(
+            272644.68 + amounts[63] + amounts[1],
+            333444.44,
+            places=2,
+        )
+
     def test_propagate_header(self):
         rows = [
             {

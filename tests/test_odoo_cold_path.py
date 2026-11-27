@@ -191,7 +191,7 @@ class TestTaxCacheScope(unittest.TestCase):
         reset_tax_cache_scope()
 
     def test_repeated_context_reuses_tax_cache_globals(self):
-        from facturia_matching.padron import taxes
+        from facturia_matching.padron.fiscal import tax_catalog as taxes
 
         sentinel = {1: "IVA 21"}
         with odoo_profile_context("default"):

@@ -1,10 +1,36 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { missingFacOtrosAssignments } from "../../src/facturia_matching/static/js/comprobanteTax/otrosBreakdown.js";
 import { validateRows } from "../../src/facturia_matching/static/js/validation/validateRows.js";
 
 function baseState(rows, columns = []) {
   return { rows, columns };
+}
+
+/** MERITI-like: 1 línea, IIBB FacturIA hidratado, sin label Odoo. */
+function meritiMissingIibbRow(overrides = {}) {
+  return lineRow({
+    l10n_latam_document_number: "00008-00011111",
+    "invoice_line_ids/name":
+      "Factura por los consumos correspondiente al periodo 2026-4 según mail de detalle",
+    "invoice_line_ids/price_unit": "272644.68",
+    iva_pct: "21",
+    iva_monto: "57255.38",
+    __fac_iva_monto: "57255.38",
+    __fac_iva_montos: '{"21":"57255.38"}',
+    __fac_subtotal: "272644.68",
+    otros_impuestos: "",
+    otros_impuestos_monto: "3544.38",
+    __fac_percepciones: [
+      {
+        amount_key: "percepcion_iibb",
+        monto: "3544.38",
+        ui_monto_key: "otros_impuestos_monto",
+      },
+    ],
+    ...overrides,
+  });
 }
 
 function lineRow(overrides = {}) {
@@ -106,6 +132,30 @@ describe("validateRows", () => {
       }),
     ];
     const err = validateRows(baseState(rows));
+    assert.equal(err, null);
+  });
+
+  it("blocks import when MERITI-like IIBB FacturIA has no Otros impuestos label", () => {
+    const row = meritiMissingIibbRow();
+    assert.deepEqual(missingFacOtrosAssignments([row]), ["IIBB"]);
+    const err = validateRows(baseState([row]));
+    assert.match(err, /00008-00011111/);
+    assert.match(err, /IIBB/);
+    assert.match(err, /Otros impuestos/);
+  });
+
+  it("allows import when IIBB label covers FacturIA percepción", () => {
+    const row = meritiMissingIibbRow({
+      otros_impuestos: "Percepción IIBB CABA Sufrida",
+    });
+    assert.deepEqual(missingFacOtrosAssignments([row]), []);
+    const err = validateRows(baseState([row]));
+    assert.equal(err, null);
+  });
+
+  it("skips missing-otros check in excel mode", () => {
+    const row = meritiMissingIibbRow();
+    const err = validateRows({ ...baseState([row]), excelUser: true });
     assert.equal(err, null);
   });
 });

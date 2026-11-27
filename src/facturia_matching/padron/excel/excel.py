@@ -221,6 +221,33 @@ def pick_listed_company(
     return best[1] if best else ""
 
 
+def same_listed_company(query: str, candidate: str) -> bool:
+    """La opción es la misma empresa que el texto de la factura.
+
+    «MERCADOLIBRE S.R.L» es «Mercado Libre» (sin el espacio). «DON GASTON» no
+    es «Otros», y una factura sin razón social no es ninguna opción.
+    """
+    query = str(query or "").strip()
+    candidate = str(candidate or "").strip()
+    if not query or not candidate:
+        return False
+    if wire_listed_value(query, [candidate]):
+        return True
+    if pick_listed_company(query, [candidate]):
+        return True
+    qk = company_key(query).replace(" ", "")
+    ck = company_key(candidate).replace(" ", "")
+    return bool(qk and ck and qk == ck)
+
+
+def accept_proveedor_pick(query: str, picked: str) -> str:
+    """Valor de la lista solo si es esa empresa. Si no, vacío."""
+    picked = str(picked or "").strip()
+    if not picked or not same_listed_company(query, picked):
+        return ""
+    return picked
+
+
 def match_proveedor(
     nombre: str,
     proveedores: List[str],

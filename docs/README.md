@@ -12,6 +12,7 @@ Aplicación web (FastAPI + JS vanilla) que:
 4. Persiste ediciones en **MySQL** (`process_conversions`).
 5. Exporta **CSV** o importa borradores a **Odoo TEST**.
 6. Para clientes **sin Odoo**, hay un padrón Excel/Sheets (`/static/padron_excel.html`) y también la UI principal con `?excel_user=1` (o `?pepe=1`) que matchea proveedores (CUIT / razón / fantasía), productos + UoM, conceptos y forma de pago. Fuentes: Sheets privado vía service account, `pub?output=csv`, o upload. Ver [padron-excel.md](padron-excel.md).
+7. Estudios con **Holistor**: gastos clasificados → asiento resumen mensual (Excel Importar asientos). Ver [holistor-asientos.md](holistor-asientos.md).
 
 ## Diagrama de capas
 
@@ -139,7 +140,7 @@ Módulo: `persistence/partner_header_memory.py`. Se aplica en `parse_process_jso
 | 2 | Memoria del partner: última aparición de ese `partner_id` en ~100 `process_conversions` de la misma empresa y template. Primera aparición en la lista (más reciente) gana. |
 | 3 | Fuzzy del padrón (diario / cuenta / rubro del proveedor) |
 
-`apply_learned_header_ids` reemplaza diario, cuenta y rubro del padrón solo si el id aprendido está en el catálogo Odoo del perfil activo. Un id de otro tenant se ignora y queda el del padrón.
+`apply_learned_header_ids` reemplaza diario, cuenta y rubro del padrón solo si el id aprendido está en el catálogo Odoo del perfil activo. Un id de otro tenant se ignora y queda el del padrón. En el payload, `journal_id` va en **todas** las líneas del comprobante; al cargar la UI, `propagateHeaderDown` también rellena partner/rubro/cuenta vacíos desde la 1ª línea (mismo criterio que al editar).
 
 Qué se indexa por comprobante (`extract_header_choice`): el primer `journal_id`, `invoice_line_ids/account_id` y `x_studio_category` con id numérico > 0. El rubro solo se reaplica si el perfil soporta `x_studio_category` (Dinner).
 
@@ -163,6 +164,7 @@ Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-
 | [tests-y-scripts.md](tests-y-scripts.md) | Tests, fixtures y scripts de diagnóstico |
 | [iva-y-import-odoo.md](iva-y-import-odoo.md) | IVA por comprobante e import a Odoo (detalle profundo) |
 | [padron-excel.md](padron-excel.md) | Padrón Excel/Sheets: fuentes, matching, endpoints |
+| [holistor-asientos.md](holistor-asientos.md) | Holistor: plantilla Importar asientos, plan de cuentas, asiento resumen |
 | [mcp.md](mcp.md) | MCP contadores: preview → confirmar → borrador Odoo |
 
 ## Árbol del repo (resumido)

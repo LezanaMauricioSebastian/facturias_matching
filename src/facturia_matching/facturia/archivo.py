@@ -9,7 +9,8 @@ Estructura del bucket:
 
 Los paths en json_data suelen usar el prefijo lógico ``conversion/…``; en staging
 se reescriben a ``conversion-staging/…``. Si el basename no matchea, también se
-prueba espacio ↔ ``_`` (FacturIA a veces guarda uno y el blob usa el otro).
+prueba espacio ↔ ``_`` (incluido conservar ``_`` entre dígitos, p.ej. fechas
+``7_10``) y, como último recurso, listar la carpeta del proceso.
 """
 
 from __future__ import annotations
@@ -119,19 +120,46 @@ def is_staging_process_schema(process_schema: Optional[str] = None) -> bool:
     return "staging" in (schema or "").lower()
 
 
+def _soft_underscore_to_space(name: str) -> str:
+    """``_`` → espacio salvo entre dígitos (fechas ``7_10`` / ``13_10``).
+
+    FacturIA suele guardar ``la_alemana_7_10.pdf`` en json y el blob real como
+    ``la alemana 7_10.pdf`` (espacios en el nombre, guion bajo en la fecha).
+    """
+    chars: List[str] = []
+    for i, ch in enumerate(name):
+        if ch != "_":
+            chars.append(ch)
+            continue
+        prev = name[i - 1] if i > 0 else ""
+        nxt = name[i + 1] if i + 1 < len(name) else ""
+        if prev.isdigit() and nxt.isdigit():
+            chars.append("_")
+        else:
+            chars.append(" ")
+    return "".join(chars)
+
+
 def _basename_space_underscore_variants(basename: str) -> List[str]:
     """Variantes de basename por espacio ↔ ``_`` (FacturIA a veces usa uno u otro).
 
     Ej.: ``PATRICIO_ALEANDRI.pdf`` ↔ ``PATRICIO ALEANDRI.pdf``.
+    También ``la_alemana_7_10.pdf`` ↔ ``la alemana 7_10.pdf`` (fecha con ``_``).
     """
     name = str(basename or "")
     if not name:
         return []
     out: List[str] = [name]
+    soft = _soft_underscore_to_space(name)
+    if soft != name:
+        out.append(soft)
     if "_" in name:
         out.append(name.replace("_", " "))
     if " " in name:
         out.append(name.replace(" ", "_"))
+    # Desde forma mixta (espacios + fecha ``_``) también la versión todo-``_``.
+    if soft != name and " " in soft:
+        out.append(soft.replace(" ", "_"))
     seen: set = set()
     deduped: List[str] = []
     for n in out:
@@ -139,6 +167,43 @@ def _basename_space_underscore_variants(basename: str) -> List[str]:
             seen.add(n)
             deduped.append(n)
     return deduped
+
+
+def _basename_match_key(basename: str) -> str:
+    """Clave para igualar basenames ignorando espacios/``_`` y mayúsculas."""
+    name = str(basename or "")
+    if not name:
+        return ""
+    if "." in name:
+        stem, ext = name.rsplit(".", 1)
+        return f"{_collapse_space_underscore(stem).casefold()}.{ext.casefold()}"
+    return _collapse_space_underscore(name).casefold()
+
+
+def _collapse_space_underscore(text: str) -> str:
+    return "".join(ch for ch in text if ch not in (" ", "_"))
+
+
+def _gcs_dir_prefixes(logical_path: str, *, process_schema: Optional[str] = None) -> List[str]:
+    """Prefijos de carpeta (prod/staging) donde listar si el basename exacto falla."""
+    path = str(logical_path or "").strip().lstrip("/")
+    if not path or ".." in path.split("/") or "/" not in path:
+        return []
+    dirname = path.rsplit("/", 1)[0]
+    staging = is_staging_process_schema(process_schema)
+    rest = dirname
+    for root in ("conversion-staging/", "conversion/"):
+        if rest.startswith(root):
+            rest = rest[len(root) :]
+            break
+    primary_root = "conversion-staging" if staging else "conversion"
+    secondary_root = "conversion" if staging else "conversion-staging"
+    out: List[str] = []
+    for root in (primary_root, secondary_root):
+        prefix = f"{root}/{rest}/" if rest else f"{root}/"
+        if prefix not in out:
+            out.append(prefix)
+    return out
 
 
 def to_gcs_blob_candidates(
@@ -149,7 +214,8 @@ def to_gcs_blob_candidates(
     """Candidatos de object name en el bucket (staging primero si aplica).
 
     Además del path exacto, prueba basename con espacio↔underscore (mismatches
-    frecuentes entre ``json_data`` y el objeto real en GCS).
+    frecuentes entre ``json_data`` y el objeto real en GCS), incluyendo la forma
+    mixta que conserva ``_`` entre dígitos (``la alemana 7_10.pdf``).
     """
     path = str(logical_path or "").strip().lstrip("/")
     if not path or ".." in path.split("/"):
@@ -243,6 +309,42 @@ def _gcs_client():
     return storage.Client()
 
 
+def _find_blob_by_prefix_listing(
+    client: Any,
+    bucket_name: str,
+    logical_path: str,
+    *,
+    process_schema: Optional[str] = None,
+    tried: Optional[set] = None,
+) -> Optional[str]:
+    """Si el basename exacto falla, lista la carpeta y matchea ignorando espacio/``_``/case."""
+    path = str(logical_path or "").strip().lstrip("/")
+    if not path or "/" not in path:
+        return None
+    target_key = _basename_match_key(path.rsplit("/", 1)[-1])
+    if not target_key:
+        return None
+    tried = tried or set()
+    for prefix in _gcs_dir_prefixes(path, process_schema=process_schema):
+        try:
+            for blob in client.list_blobs(bucket_name, prefix=prefix, delimiter="/"):
+                name = getattr(blob, "name", "") or ""
+                if not name or name in tried or name.endswith("/"):
+                    continue
+                # Solo archivos directos del prefijo (no subcarpetas).
+                rest = name[len(prefix) :] if name.startswith(prefix) else ""
+                if not rest or "/" in rest:
+                    continue
+                if _basename_match_key(rest) == target_key:
+                    return name
+        except Exception as e:
+            logger.warning(
+                "GCS list failed gs://%s/%s: %s", bucket_name, prefix, e
+            )
+            continue
+    return None
+
+
 def fetch_archivo_bytes_from_gcs(
     logical_path: str,
     *,
@@ -267,7 +369,9 @@ def fetch_archivo_bytes_from_gcs(
         raise RuntimeError(f"No se pudo conectar a GCS ({bucket_name}): {e}") from e
 
     last_err: Optional[BaseException] = None
+    tried: set = set()
     for blob_name in candidates:
+        tried.add(blob_name)
         try:
             blob = bucket.blob(blob_name)
             if not blob.exists():
@@ -281,6 +385,25 @@ def fetch_archivo_bytes_from_gcs(
             last_err = e
             logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, blob_name, e)
             continue
+
+    # Fallback: listar la carpeta del proceso y matchear basename normalizado
+    # (Central Ticket 121: json ``la_alemana_7_10.pdf`` vs blob ``la alemana 7_10.pdf``).
+    listed = _find_blob_by_prefix_listing(
+        client,
+        bucket_name,
+        logical_path,
+        process_schema=process_schema,
+        tried=tried,
+    )
+    if listed:
+        try:
+            blob = bucket.blob(listed)
+            data = blob.download_as_bytes()
+            ctype = blob.content_type or guess_content_type(listed)
+            return data, ctype, listed
+        except Exception as e:
+            last_err = e
+            logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, listed, e)
 
     if last_err is not None:
         raise RuntimeError(f"Error leyendo gs://{bucket_name}/…: {last_err}") from last_err

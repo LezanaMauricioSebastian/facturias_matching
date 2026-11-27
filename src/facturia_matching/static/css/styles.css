@@ -683,6 +683,36 @@ body.embed-mode .tableHScroll {
   display: inline-flex;
 }
 
+.sheetTabWrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* display: inline-flex pisa el [hidden] del UA; mismo patrón que .loadStateToggle */
+.sheetTabWrap[hidden] {
+  display: none !important;
+}
+
+.sheetTabWrap .sheetTabLabel {
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sheetTabWrap select {
+  min-width: 140px;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card, #fff);
+  color: inherit;
+  font: inherit;
+}
+
 #btnCopiarCsv {
   display: inline-flex;
   align-items: center;
@@ -1349,6 +1379,19 @@ body.embed-mode .tableHScroll {
   font-size: 12px;
   font-weight: 500;
   border-bottom: 1px solid #f0e0b8;
+}
+
+/* 1 línea (sin pie completo): mismo aviso de impuestos FacturIA sin asignar. */
+.comprobanteOtrosWarnStrip {
+  margin: 8px 12px 4px;
+  padding: 8px 10px;
+  color: #8a5a00;
+  background: #fff8e6;
+  border: 1px solid #f0e0b8;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .comprobanteTotalsTable {

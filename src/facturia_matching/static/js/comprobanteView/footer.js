@@ -105,10 +105,24 @@ function footerStructureSignature(groupRows, totals, breakdown) {
   });
 }
 
+function syncOneLineOtrosWarnStrip(card, compKey, groupRows) {
+  card.querySelectorAll(".comprobanteOtrosWarnStrip").forEach((el) => el.remove());
+  // Pie completo (multi-línea) ya incluye el aviso en la tabla.
+  if (card.querySelector(".comprobanteTotalsTable")) return;
+  const html = renderMissingOtrosWarnStrip(compKey, groupRows);
+  if (!html) return;
+  const mount = card.querySelector(".comprobanteTableMount");
+  if (mount) mount.insertAdjacentHTML("afterend", html);
+  else card.insertAdjacentHTML("beforeend", html);
+}
+
 function syncFooterTaxRows(card, compKey, totals, groupRows) {
   const tbody = card.querySelector(".comprobanteTotalsTable tbody");
   const grandTotal = tbody?.querySelector("tr.totalsGrand");
-  if (!tbody || !grandTotal) return;
+  if (!tbody || !grandTotal) {
+    syncOneLineOtrosWarnStrip(card, compKey, groupRows);
+    return;
+  }
 
   const baseRow = tbody.querySelector("tr:first-child");
   let node = baseRow?.nextElementSibling;
@@ -130,10 +144,21 @@ function isFooterTaxInput(el) {
   );
 }
 
+function renderMissingOtrosWarnStrip(compIdx, groupRows) {
+  const missing = missingFacOtrosAssignments(groupRows);
+  if (!missing.length) return "";
+  return `<div class="comprobanteOtrosWarnStrip" data-comp-footer-otros-warn="${escapeHtml(compIdx)}">
+      No asignaste en las líneas todos los impuestos de la factura: ${escapeHtml(missing.join(", "))}.
+      Elegilos en <strong>Otros impuestos</strong> antes de importar; si no, el total en Odoo queda corto.
+    </div>`;
+}
+
 export function renderFooterHtml(totals, compIdx, groupRows) {
   // 1 línea = Encabezado: sin pie (montos en la fila). Varias líneas = pie visible.
+  // Si faltan asignaciones FacturIA (IIBB/…), igual mostramos el aviso: el pie
+  // multi-línea lo oculta y el Total del proceso ya incluye esos montos.
   if (!Array.isArray(groupRows) || groupRows.length <= 1) {
-    return "";
+    return renderMissingOtrosWarnStrip(compIdx, groupRows);
   }
   return `<div class="comprobanteFooter">
       <table class="comprobanteTotalsTable">

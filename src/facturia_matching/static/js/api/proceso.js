@@ -70,6 +70,7 @@ export async function buscarProceso(state, refs, setStatusFn, handlers, urlOverr
   refs.btnBuscar.disabled = true;
   refs.btnDescargar.disabled = true;
   if (refs.btnCopiarCsv) refs.btnCopiarCsv.disabled = true;
+  if (refs.btnEnviarGastos) refs.btnEnviarGastos.disabled = true;
   if (refs.btnOdooImport) refs.btnOdooImport.disabled = true;
   if (refs.btnRevertir) refs.btnRevertir.disabled = true;
   if (refs.btnRematchExcel) refs.btnRematchExcel.disabled = true;
@@ -170,6 +171,9 @@ export async function buscarProceso(state, refs, setStatusFn, handlers, urlOverr
       }
       refs.btnDescargar.disabled = false;
       if (refs.btnCopiarCsv) refs.btnCopiarCsv.disabled = false;
+      if (refs.btnEnviarGastos && !refs.btnEnviarGastos.hidden) {
+        refs.btnEnviarGastos.disabled = false;
+      }
       if (refs.btnOdooImport && !state.excelUser) refs.btnOdooImport.disabled = false;
       if (refs.btnRevertir) refs.btnRevertir.disabled = false;
       if (refs.btnRematchExcel && state.excelUser) refs.btnRematchExcel.disabled = false;

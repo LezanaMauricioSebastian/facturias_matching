@@ -66,6 +66,8 @@ SPA ligera: estado en memoria (`core/state.js`), render incremental de tabla y b
 
 ## Modelo de datos: una fila
 
+Las claves persistidas viven en un solo contrato: `core/row_contract.py` (`UiRow`, `otros_impuesto_key`) y el espejo `static/js/core/rowKeys.js`. `core/constants.py` apunta ahí (`OUTPUT_HEADERS`, columnas de OC). No se renombran strings ya guardados en `process_conversions`.
+
 Cada fila del array `rows` es un objeto plano. Claves importantes:
 
 ### Identidad y agrupación
@@ -107,6 +109,8 @@ Solo entran OCs confirmadas del proveedor (`state` purchase/done), **incluyendo 
 
 Lista completa de columnas export/UI: `core/constants.py` → `OUTPUT_HEADERS`, `output_headers_for_profile()`.
 
+`load_session` (`core/load_session.py`) arma la sesión: conversión guardada o `parse_process_json`, y el enrich de OC del camino generado. Recibe `profile` y `empresa` por argumento. `load_process_rows` solo lee el perfil del request y delega. El match de proveedor/padrón sigue dentro del loop de `parse_process_json`, porque cada fila se construye a partir de ese match. Parse directo (`apply_purchase=True`) sigue enriqueciendo OC y después sanitiza y propaga IVA. El camino generado de `load_session` llama al parse con `apply_purchase=False` (sanitiza y propaga) y enriquece OC una sola vez después. El camino guardado sigue siendo propagar IVA, enriquecer OC y recién entonces sanitizar.
+
 ## Ciclo de vida de una sesión
 
 ```mermaid
@@ -115,18 +119,21 @@ sequenceDiagram
   participant UI as Frontend
   participant API as routes.py
   participant PC as process_conversions
+  participant LS as load_session
   participant P as parse_process_json
   participant O as Odoo
 
   U->>UI: Buscar proceso
   UI->>API: GET /api/proceso/{n}
   API->>PC: load_process_rows
+  PC->>LS: profile del request
   alt conversión guardada
-    PC-->>API: rows + source=saved
+    LS-->>API: rows + source=saved
   else regenerar
-    PC->>P: parse_process_json
+    LS->>P: parse_process_json
     P->>O: get_catalog (cache)
-    P-->>API: rows + source=generated
+    LS->>O: enrich OC
+    LS-->>API: rows + source=generated
   end
   API-->>UI: rows, options, purchase_matching
   UI->>UI: render table + comprobante footers
@@ -145,10 +152,10 @@ sequenceDiagram
 | Cache | Módulo | Invalidación |
 |-------|--------|--------------|
 | Catálogo Odoo | `odoo/catalog.py` | `invalidate_catalog_cache()` |
-| Padrón PG | `padron/postgres.py` | `reset_padron_cache()` |
-| Padrón Odoo | `padron/odoo.py` | `reset_padron_odoo_cache()` |
-| Impuestos padrón | `padron/taxes.py` | `clear_tax_padron_cache()` |
-| Tax names Odoo | `padron/taxes.py` | `clear_odoo_tax_catalog_cache()` |
+| Padrón PG | `padron/fiscal/postgres.py` (shim `padron/postgres.py`) | `reset_padron_cache()` |
+| Padrón Odoo | `padron/fiscal/odoo.py` (shim `padron/odoo.py`) | `reset_padron_odoo_cache()` |
+| Impuestos padrón | `padron/fiscal/taxes.py` (shim `padron/taxes.py`) | `clear_tax_padron_cache()` |
+| Tax names Odoo | `padron/fiscal/tax_catalog.py` | `clear_odoo_tax_catalog_cache()` |
 
 En desarrollo con `--reload`, los procesos hijos de uvicorn resetean caches al reiniciar.
 
@@ -168,7 +175,7 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 
 ### Impuestos multi-tenant
 
-- Resolución de IVA y percepciones: catálogo `account.tax` del perfil activo (`padron/taxes.py`).
+- Resolución de IVA y percepciones: catálogo `account.tax` del perfil activo (`padron/fiscal/tax_catalog.py`, reexportado por `padron/taxes.py`).
 - Padrón Postgres con ids numéricos legacy: remapeo con `PADRON_TAX_SOURCE_PROFILE` (tenant fuente, default Dinner).
 - Import: pie del comprobante manda en header/mixed; sobreescritura de montos en líneas `display_type=tax` al final de `sync_move_taxes_from_group`. En la UI, un `iva_monto` fijo en línea no se recalcula al cambiar precio (ver [iva-y-import-odoo.md](iva-y-import-odoo.md#iva-fijo-al-cambiar-precio-o-cantidad)). Detalle en [iva-y-import-odoo.md](iva-y-import-odoo.md).
 
@@ -182,11 +189,16 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 
 ```
 api → core, persistence, export, odoo, padron, infra
+core/load_session → persistence (CRUD), core/process, odoo.purchase_matching
 core → padron, odoo (catalog), persistence (back_check)
 persistence → infra, odoo.env
-padron → infra, odoo (opcional)
+  load_process_rows solo lee el ContextVar y llama load_session(profile, empresa)
+padron/fiscal, padron/excel, padron/holistor → infra, odoo (opcional)
+  los módulos viejos (padron/taxes.py, padron/postgres.py, …) son shims
+  padron/excel/__init__.py reexporta el fuzzy match (no hay padron/excel.py)
 odoo → infra
+  catalog.py cache/fetch; catalog_resolve.py búsqueda y resolve
 export → core.constants
 ```
 
-Evitar que `core` importe `api`. Evitar que `padron` importe `persistence`.
+Evitar que `core` importe `api`. Evitar que `padron` importe `persistence`. El perfil Odoo entra por argumento en código nuevo (`load_session`); el ContextVar queda en el borde HTTP.

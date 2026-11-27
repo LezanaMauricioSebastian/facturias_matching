@@ -121,6 +121,52 @@ def api_partners_search(
     return _with_odoo_profile(odoo_profile, _search, empresa=empresa)
 
 
+@router.get("/api/products/search")
+def api_products_search(
+    q: str = Query("", description="Nombre o código interno"),
+    limit: int = Query(50, ge=1, le=100),
+    empresa: Optional[str] = None,
+    perfil: Optional[str] = Query(None),
+    odoo_profile_q: Optional[str] = Query(None, alias="odoo_profile_test"),
+    odoo_cloud: Optional[str] = Query(None),
+):
+    """Búsqueda live de productos en Odoo (name / default_code)."""
+    odoo_profile = _resolve_request_odoo_profile(
+        perfil, odoo_profile_q, odoo_cloud, empresa=empresa
+    )
+
+    def _search():
+        from facturia_matching.odoo.catalog import search_products_by_query
+
+        rows = search_products_by_query(q, limit=limit)
+        return {"query": q, "count": len(rows), "productos": rows}
+
+    return _with_odoo_profile(odoo_profile, _search, empresa=empresa)
+
+
+@router.get("/api/accounts/search")
+def api_accounts_search(
+    q: str = Query("", description="Nombre, código o id de cuenta"),
+    limit: int = Query(50, ge=1, le=100),
+    empresa: Optional[str] = None,
+    perfil: Optional[str] = Query(None),
+    odoo_profile_q: Optional[str] = Query(None, alias="odoo_profile_test"),
+    odoo_cloud: Optional[str] = Query(None),
+):
+    """Búsqueda live de cuentas contables en Odoo."""
+    odoo_profile = _resolve_request_odoo_profile(
+        perfil, odoo_profile_q, odoo_cloud, empresa=empresa
+    )
+
+    def _search():
+        from facturia_matching.odoo.catalog import search_accounts_by_query
+
+        rows = search_accounts_by_query(q, limit=limit)
+        return {"query": q, "count": len(rows), "cuentas": rows}
+
+    return _with_odoo_profile(odoo_profile, _search, empresa=empresa)
+
+
 def _catalog_create_profile_args(
     payload: Dict[str, Any],
     perfil: Optional[str],

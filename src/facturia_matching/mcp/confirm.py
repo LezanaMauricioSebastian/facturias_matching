@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 
 class ConfirmationError(ValueError):
@@ -27,6 +27,14 @@ class ConfirmationError(ValueError):
 def _payload_fingerprint(rows: list, process_number: str) -> str:
     raw = repr((str(process_number), rows)).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def rows_match_fingerprint(rows: list, process_number: str, fingerprint: str) -> bool:
+    """True si las filas recargadas son las que se firmaron en el preview."""
+    expected = str(fingerprint or "").strip()
+    if not expected:
+        return True
+    return _payload_fingerprint(rows, process_number) == expected
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -55,6 +63,8 @@ class PreviewRecord:
     erp_import_token: Optional[str] = None
     # True when rows were not loaded (portable token → caller must re-fetch)
     rows_pending_reload: bool = False
+    # odoo | excel | holistor — same destinations as the matching UI
+    destination: str = "odoo"
 
 
 @dataclass
@@ -99,6 +109,7 @@ class ConfirmStore:
             "process_number": rec.process_number,
             "empresa": rec.empresa,
             "odoo_profile": rec.odoo_profile,
+            "destination": rec.destination or "odoo",
             "fingerprint": rec.fingerprint,
             "erp_import_id": rec.erp_import_id,
             "erp_import_token": rec.erp_import_token,
@@ -108,7 +119,8 @@ class ConfirmStore:
         token = f"v1.{_b64url_encode(body)}.{self._sign(body)}"
         return token
 
-    def _parse_portable_token(self, token: str, *, now: float) -> PreviewRecord:
+    def _verified_portable_payload(self, token: str, *, now: float) -> Dict[str, Any]:
+        """Firma y vencimiento. No marca el jti como usado."""
         parts = token.split(".")
         if len(parts) != 3 or parts[0] != "v1":
             raise ConfirmationError(
@@ -126,8 +138,14 @@ class ConfirmStore:
             payload = json.loads(body.decode("utf-8"))
         except Exception as exc:
             raise ConfirmationError("confirmation_token malformado.") from exc
+        if not isinstance(payload, dict):
+            raise ConfirmationError("confirmation_token malformado.")
         if int(payload.get("exp") or 0) < int(now):
             raise ConfirmationError("La confirmación expiró. Confirmá el preview otra vez.")
+        return payload
+
+    def _parse_portable_token(self, token: str, *, now: float) -> PreviewRecord:
+        payload = self._verified_portable_payload(token, now=now)
         jti = str(payload.get("jti") or "")
         if jti and jti in self._used_jti:
             raise ConfirmationError(
@@ -147,6 +165,7 @@ class ConfirmStore:
             erp_import_id=payload.get("erp_import_id"),
             erp_import_token=payload.get("erp_import_token"),
             rows_pending_reload=True,
+            destination=str(payload.get("destination") or "odoo"),
         )
 
     def create_preview(
@@ -159,6 +178,7 @@ class ConfirmStore:
         odoo_profile: str = "default",
         erp_import_id: Optional[int] = None,
         erp_import_token: Optional[str] = None,
+        destination: str = "odoo",
     ) -> PreviewRecord:
         now = time.time()
         with self._lock:
@@ -175,6 +195,7 @@ class ConfirmStore:
                 created_at=now,
                 erp_import_id=erp_import_id,
                 erp_import_token=(erp_import_token or None),
+                destination=destination or "odoo",
             )
             self._previews[preview_id] = rec
             return rec
@@ -231,7 +252,39 @@ class ConfirmStore:
             self._tokens[token] = preview_id
             return token
 
-    def consume_for_import(self, confirmation_token: str) -> PreviewRecord:
+    def bound_destination(self, confirmation_token: str) -> str:
+        """Destino del token, sin consumirlo."""
+        now = time.time()
+        with self._lock:
+            if not confirmation_token or not str(confirmation_token).strip():
+                raise ConfirmationError(
+                    "Falta confirmation_token. Primero preview_invoice_match, "
+                    "mostrá el resumen al contador, confirm_invoice_preview, y recién importá."
+                )
+            token = str(confirmation_token).strip()
+            preview_id = self._tokens.get(token)
+            if preview_id:
+                rec = self._previews.get(preview_id)
+                if rec and rec.confirmation_token == token:
+                    if rec.confirmed_at is None or now - rec.confirmed_at > self.confirm_ttl_sec:
+                        raise ConfirmationError(
+                            "La confirmación expiró. Confirmá el preview otra vez."
+                        )
+                    return str(rec.destination or "odoo")
+            if token.startswith("v1."):
+                payload = self._verified_portable_payload(token, now=now)
+                return str(payload.get("destination") or "odoo")
+            raise ConfirmationError(
+                "confirmation_token inválido o ya usado. Pedí confirmación de nuevo."
+            )
+
+    def consume_for_import(
+        self,
+        confirmation_token: str,
+        *,
+        expected_destination: Optional[str] = None,
+        allowed_destinations: Optional[Sequence[str]] = None,
+    ) -> PreviewRecord:
         """Validate token and return the bound preview (single-use best-effort)."""
         now = time.time()
         with self._lock:
@@ -241,6 +294,22 @@ class ConfirmStore:
                     "mostrá el resumen al contador, confirm_invoice_preview, y recién importá."
                 )
             token = str(confirmation_token).strip()
+            want = (expected_destination or "").strip().lower() or None
+            allowed: Optional[List[str]] = None
+            if allowed_destinations:
+                allowed = [str(x).strip().lower() for x in allowed_destinations if str(x).strip()]
+
+            def _check_dest(dest: str) -> None:
+                d = dest or "odoo"
+                if want and d != want:
+                    raise ConfirmationError(
+                        f"Este confirmation_token es destination={d}, no {want}."
+                    )
+                if allowed is not None and d not in allowed:
+                    raise ConfirmationError(
+                        f"Este confirmation_token es destination={d}; "
+                        f"permitidos: {', '.join(allowed)}."
+                    )
 
             # Same-instance path: keep rows without re-fetch.
             preview_id = self._tokens.get(token)
@@ -254,6 +323,7 @@ class ConfirmStore:
                         raise ConfirmationError(
                             "La confirmación expiró. Confirmá el preview otra vez."
                         )
+                    _check_dest(str(rec.destination or "odoo"))
                     self._tokens.pop(token, None)
                     rec.confirmation_token = None
                     rec.confirmed_at = None
@@ -271,6 +341,8 @@ class ConfirmStore:
 
             # Cross-instance / after restart: portable HMAC token.
             if token.startswith("v1."):
+                payload = self._verified_portable_payload(token, now=now)
+                _check_dest(str(payload.get("destination") or "odoo"))
                 return self._parse_portable_token(token, now=now)
 
             self._purge_locked(now)
@@ -283,3 +355,30 @@ class ConfirmStore:
             rec = self._previews.pop(preview_id, None)
             if rec and rec.confirmation_token:
                 self._tokens.pop(rec.confirmation_token, None)
+
+    def update_preview_rows(
+        self,
+        preview_id: str,
+        rows: list,
+        summary: Dict[str, Any],
+    ) -> PreviewRecord:
+        """Reemplaza filas del preview tras edición MCP; invalida confirmación previa."""
+        now = time.time()
+        with self._lock:
+            self._purge_locked(now)
+            rec = self._previews.get(preview_id)
+            if not rec:
+                raise ConfirmationError(
+                    "preview_id inválido o expirado. Volvé a preview_invoice_match."
+                )
+            if now - rec.created_at > self.preview_ttl_sec:
+                raise ConfirmationError("El preview expiró. Generá uno nuevo.")
+            if rec.confirmation_token:
+                self._tokens.pop(rec.confirmation_token, None)
+                rec.confirmation_token = None
+                rec.confirmed_at = None
+            rec.rows = list(rows)
+            rec.summary = dict(summary)
+            rec.fingerprint = _payload_fingerprint(rows, rec.process_number)
+            rec.created_at = now  # renueva TTL tras edición
+            return rec

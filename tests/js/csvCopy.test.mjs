@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildExcelPreviewCsv,
+  buildExcelPreviewTsv,
   buildPepeGastosCsv,
   csvBodyOnly,
   excelPreviewCellValue,
@@ -111,6 +112,14 @@ describe("buildExcelPreviewCsv (modo Odoo / Copiar)", () => {
     assert.match(csv, /Servicio/);
     assert.doesNotMatch(csv, /(?:^|,)42(?:,|$)/);
     assert.doesNotMatch(csv, /tax_ids|__add_otro_impuesto/);
+  });
+
+  it("TSV usa tabs para que Sheets/Excel separen columnas al pegar", () => {
+    const tsv = buildExcelPreviewTsv(state, { includeHeader: true });
+    assert.ok(!tsv.startsWith("\ufeff"));
+    assert.match(tsv, /^Proveedor\tDescripción\r?\n/);
+    assert.match(tsv, /Proveedor Odoo SA(?: \(\d+\))?\tServicio/);
+    assert.doesNotMatch(tsv, /Proveedor,Descripción/);
   });
 });
 

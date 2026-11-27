@@ -13,6 +13,11 @@ function syncActionButtons(refs, state) {
   const hasRows = !!(state.rows && state.rows.length);
   refs.btnDescargar.disabled = !hasRows;
   if (refs.btnCopiarCsv) refs.btnCopiarCsv.disabled = !hasRows;
+  if (refs.btnEnviarGastos && !refs.btnEnviarGastos.hidden) {
+    const sel = refs.selSheetTab;
+    const tabOk = !!(sel && !sel.disabled && String(sel.value || "").trim());
+    refs.btnEnviarGastos.disabled = !hasRows || !tabOk;
+  }
   if (refs.btnOdooImport) {
     refs.btnOdooImport.disabled = !hasRows || !!state.excelUser;
     if (state.excelUser) refs.btnOdooImport.hidden = true;

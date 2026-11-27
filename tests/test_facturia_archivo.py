@@ -6,9 +6,13 @@ import unittest
 from unittest.mock import patch
 
 from facturia_matching.facturia.archivo import (
+    _basename_match_key,
+    _basename_space_underscore_variants,
+    _find_blob_by_prefix_listing,
     archivo_paths_by_comprobante,
     attach_facturia_archivo,
     build_facturia_file_url,
+    fetch_archivo_bytes_from_gcs,
     guess_content_type,
     normalize_archivo_path,
     pick_archivo_raw,
@@ -163,6 +167,42 @@ class TestGcsCandidates(unittest.TestCase):
             ],
         )
 
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    def test_soft_underscore_keeps_date_underscore(self, _stg):
+        """Regresión Central Ticket 121: json todo-_ vs blob con espacios + fecha _."""
+        variants = _basename_space_underscore_variants("la_alemana_7_10.pdf")
+        self.assertEqual(
+            variants,
+            [
+                "la_alemana_7_10.pdf",
+                "la alemana 7_10.pdf",
+                "la alemana 7 10.pdf",
+            ],
+        )
+        cands = to_gcs_blob_candidates("conversion/5/121/la_alemana_7_10.pdf")
+        self.assertIn("conversion/5/121/la alemana 7_10.pdf", cands)
+        self.assertEqual(
+            cands[:3],
+            [
+                "conversion/5/121/la_alemana_7_10.pdf",
+                "conversion/5/121/la alemana 7_10.pdf",
+                "conversion/5/121/la alemana 7 10.pdf",
+            ],
+        )
+
+    def test_basename_match_key_collapses_space_underscore(self):
+        self.assertEqual(
+            _basename_match_key("la_alemana_7_10.pdf"),
+            _basename_match_key("la alemana 7_10.pdf"),
+        )
+        self.assertEqual(
+            _basename_match_key("Gran crianza 13_10.pdf"),
+            _basename_match_key("Gran_crianza_13_10.PDF"),
+        )
+
 
 class TestAttach(unittest.TestCase):
     @patch("facturia_matching.persistence.back_check.get_process")
@@ -182,6 +222,94 @@ class TestAttach(unittest.TestCase):
         out = attach_facturia_archivo(rows, "79")
         self.assertEqual(out[0]["__fac_archivo"], "conversion/5/79/a.pdf")
         self.assertNotIn("__fac_archivo", out[1])
+
+
+class _FakeBlob:
+    def __init__(self, name, data=b"pdf", exists=True, content_type="application/pdf"):
+        self.name = name
+        self._data = data
+        self._exists = exists
+        self.content_type = content_type
+
+    def exists(self):
+        return self._exists
+
+    def download_as_bytes(self):
+        if not self._exists:
+            raise FileNotFoundError(self.name)
+        return self._data
+
+
+class _FakeBucket:
+    def __init__(self, blobs_by_name):
+        self._blobs = blobs_by_name
+
+    def blob(self, name):
+        if name in self._blobs:
+            return self._blobs[name]
+        return _FakeBlob(name, exists=False)
+
+
+class _FakeClient:
+    def __init__(self, blobs_by_name):
+        self._blobs = blobs_by_name
+        self._bucket = _FakeBucket(blobs_by_name)
+
+    def bucket(self, _name):
+        return self._bucket
+
+    def list_blobs(self, _bucket_name, prefix="", delimiter="/"):
+        for name, blob in self._blobs.items():
+            if name.startswith(prefix):
+                yield blob
+
+
+class TestFetchGcsFallback(unittest.TestCase):
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_uses_soft_variant_before_listing(self, mock_client, _stg):
+        real = "conversion/5/121/la alemana 7_10.pdf"
+        client = _FakeClient({real: _FakeBlob(real, data=b"%PDF")})
+        mock_client.return_value = client
+        data, ctype, blob_name = fetch_archivo_bytes_from_gcs(
+            "conversion/5/121/la_alemana_7_10.pdf"
+        )
+        self.assertEqual(data, b"%PDF")
+        self.assertEqual(ctype, "application/pdf")
+        self.assertEqual(blob_name, real)
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_lists_prefix_when_variants_miss(self, mock_client, _stg):
+        # Nombre con casing distinto: no está en variantes exactas, sí en listing.
+        real = "conversion/5/121/LA ALEMANA 7_10.pdf"
+        client = _FakeClient({real: _FakeBlob(real, data=b"%PDF-case")})
+        mock_client.return_value = client
+        data, _ctype, blob_name = fetch_archivo_bytes_from_gcs(
+            "conversion/5/121/la_alemana_7_10.pdf"
+        )
+        self.assertEqual(data, b"%PDF-case")
+        self.assertEqual(blob_name, real)
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    def test_find_blob_by_prefix_listing(self, _stg):
+        real = "conversion/5/121/la alemana 7_10.pdf"
+        client = _FakeClient({real: _FakeBlob(real)})
+        found = _find_blob_by_prefix_listing(
+            client,
+            "facturias-sudata",
+            "conversion/5/121/la_alemana_7_10.pdf",
+        )
+        self.assertEqual(found, real)
 
 
 if __name__ == "__main__":

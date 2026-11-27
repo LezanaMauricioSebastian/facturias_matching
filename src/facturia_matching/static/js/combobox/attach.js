@@ -1,5 +1,5 @@
 import { applyProveedorToCuit } from "../rows/index.js";
-import { findOptionLabel, filterOptions, optionValue } from "../utils/index.js";
+import { findOptionLabel } from "../utils/index.js";
 import { mergePartnerOptions, searchPartnersRemote } from "../api/partners.js";
 import { createOdooCatalogItem } from "../api/catalogCreate.js";
 import {
@@ -12,6 +12,7 @@ import {
 } from "./dropdown.js";
 
 const REMOTE_PARTNER_DEBOUNCE_MS = 280;
+const REMOTE_PARTNER_LIMIT = 50;
 
 export function attachComboboxes(tableWrap, state, onSelectionChange) {
   tableWrap.querySelectorAll(".combobox").forEach((root) => {
@@ -80,26 +81,21 @@ export function attachComboboxes(tableWrap, state, onSelectionChange) {
       const seq = ++remoteSeq;
       remoteTimer = window.setTimeout(async () => {
         try {
-          const remote = await searchPartnersRemote(state, q);
+          const remote = await searchPartnersRemote(state, q, REMOTE_PARTNER_LIMIT);
           if (seq !== remoteSeq) return;
           if (getOpenCombobox()?.root !== root) return;
           if (String(input.value || "").trim() !== q) return;
           partnerQuerySettled = q;
-          mergePartnerOptions(state, remote);
-          const local = filterOptions(getOpts(), q, 50);
-          const byId = new Map();
-          for (const o of [...remote, ...local]) {
-            const id = optionValue(o);
-            if (!id || byId.has(id)) continue;
-            byId.set(id, o);
-          }
-          openList(q, [...byId.values()].slice(0, 50));
+          // Live Odoo es autoridad: no unir con locales (fantasmas post-delete).
+          mergePartnerOptions(state, remote, { query: q, limit: REMOTE_PARTNER_LIMIT });
+          openList(q, remote);
         } catch {
           if (seq !== remoteSeq) return;
           partnerQuerySettled = q;
           if (getOpenCombobox()?.root !== root) return;
           if (String(input.value || "").trim() !== q) return;
-          openList(q);
+          // No caer a locales: un contacto borrado en Odoo seguiría listándose.
+          openList(q, []);
         }
       }, REMOTE_PARTNER_DEBOUNCE_MS);
     };
@@ -112,6 +108,14 @@ export function attachComboboxes(tableWrap, state, onSelectionChange) {
     input.addEventListener("input", () => {
       if (input.disabled) return;
       if (optKey === "proveedores") partnerQuerySettled = "";
+      const typed = String(input.value || "").trim();
+      // Con ≥2 chars: live Odoo es autoridad. No pintar catálogo local (fantasmas
+      // post-create/delete) mientras llega el remote (CT testing contacto borrado).
+      if (optKey === "proveedores" && !state.excelUser && typed.length >= 2) {
+        openList(typed, []);
+        scheduleRemotePartnerSearch(input.value);
+        return;
+      }
       openList(input.value);
       scheduleRemotePartnerSearch(input.value);
     });

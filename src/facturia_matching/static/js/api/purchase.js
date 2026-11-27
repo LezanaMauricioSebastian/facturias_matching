@@ -1,4 +1,4 @@
-import { apiContextBody, apiOdooQueryParams, buildApiQuery } from "../utils/index.js";
+import { apiContextBody } from "../utils/index.js";
 import { groupBounds } from "../singleLine/index.js";
 import { renderComprobantes } from "../comprobanteView/index.js";
 import { clearAutoSaveTimer } from "./autoSave.js";
@@ -10,29 +10,9 @@ import {
   updateSummaryFromState,
 } from "./procesoShared.js";
 import { fetchProcesoPayload } from "./proceso.js";
+import { cacheProductUoms, UOM_ROW_KEYS } from "./productUoms.js";
 
-const UOM_ROW_KEYS = [
-  "__um_proveedor",
-  "__um_empresa",
-  "__um_empresa_id",
-  "__qty_original",
-  "__qty_escalada",
-  "__um_factor",
-  "__um_note",
-  "__product_suggested",
-  "invoice_line_ids/quantity",
-  "invoice_line_ids/product_id",
-];
-
-function cacheProductUoms(state, productId, uoms) {
-  if (!state.uomOptionsByProductId) state.uomOptionsByProductId = {};
-  const pid = String(productId || "").trim();
-  if (!pid || !Array.isArray(uoms)) return;
-  state.uomOptionsByProductId[pid] = uoms.map((u) => ({
-    id: String(u.id ?? u.value ?? ""),
-    name: String(u.name ?? u.label ?? ""),
-  }));
-}
+export { fetchProductUoms } from "./productUoms.js";
 
 function applyUomRowUpdate(row, updated) {
   for (const k of UOM_ROW_KEYS) {
@@ -178,24 +158,6 @@ export async function selectOc(state, refs, setStatusFn, handlers, comprobanteId
   } finally {
     state.skipAutoSave = false;
   }
-}
-
-export async function fetchProductUoms(state, productId) {
-  const pn = String(state.processNumber || "").trim();
-  const pid = String(productId || "").trim();
-  if (!pn || !pid) return [];
-  const cached = state.uomOptionsByProductId?.[pid];
-  if (Array.isArray(cached) && cached.length) return cached;
-  const qs = buildApiQuery({
-    product_id: pid,
-    ...(state.empresa ? { empresa: state.empresa } : {}),
-    ...apiOdooQueryParams(state),
-  });
-  const res = await fetch(`/api/proceso/${encodeURIComponent(pn)}/product-uoms${qs}`);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.detail || "No se pudieron cargar las UMs");
-  cacheProductUoms(state, pid, data.uoms || []);
-  return state.uomOptionsByProductId[pid] || [];
 }
 
 export async function rematchProductUom(state, refs, setStatusFn, handlers, rowIdx) {

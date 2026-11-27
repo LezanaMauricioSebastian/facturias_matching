@@ -26,6 +26,8 @@ secrets/
 *.tmp
 *.csv
 !tests/fixtures/**/*.csv
+!docs/fixtures/holistor/**/*.csv
+!src/facturia_matching/padron/holistor/data/**/*.csv
 
 # Padron Excel local store
 data/padrones/files/

@@ -49,8 +49,8 @@ class TestIibbLabelResolution(unittest.TestCase):
                 "invoice_line_ids/price_unit": "272644,68",
             }
         ]
-        with patch("facturia_matching.padron.taxes.get_tax_id_by_name", return_value=id_by_name):
-            with patch("facturia_matching.padron.taxes.get_tax_name_by_id", return_value=by_name):
+        with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_id_by_name", return_value=id_by_name):
+            with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id", return_value=by_name):
                 amounts = collect_expected_tax_amounts_from_group(rows)
         self.assertEqual(amounts.get(2), 3271.74)
         self.assertNotIn(1, amounts)

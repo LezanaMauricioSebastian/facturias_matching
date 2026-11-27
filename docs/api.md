@@ -50,13 +50,33 @@ Carga inicial de la UI: metadata + opciones (sin padrón completo). Reusa el cat
 
 ### `GET /api/partners/search`
 
-Búsqueda **live** de proveedores en Odoo (`name` / CUIT). Complementa el catálogo precargado (Central Ticket tiene decenas de miles de contactos).
+Búsqueda **live** de proveedores en Odoo (`name` / CUIT). Complementa el catálogo precargado (Central Ticket tiene decenas de miles de contactos). En la UI de Proveedor el resultado remoto es **autoritativo** para el dropdown (≥2 chars); el catálogo en memoria se actualiza con esos hits y se podan coincidencias locales ausentes cuando `count < limit` (resultado completo).
 
 **Query**: `q` (mín. 2 chars), `limit` (1–100), más los params de perfil/`empresa` habituales.
 
 **Respuesta**:
 ```json
 { "query": "dan alan", "count": 1, "proveedores": [ { "id": 7, "name": "GORDON DAN ALAN", "vat": "20-41316809-1" } ] }
+```
+
+### `GET /api/products/search`
+
+Búsqueda **live** de productos (`name` / `default_code`).
+
+**Query**: igual que partners (`q`, `limit`, perfil/`empresa`).
+
+**Respuesta**:
+```json
+{ "query": "mozzarella", "count": 1, "productos": [ { "id": 900, "name": "LAC-MOZARELLA", "code": "LAC-MOZ" } ] }
+```
+
+### `GET /api/accounts/search`
+
+Búsqueda **live** de cuentas (`name` / `code` / `id`).
+
+**Respuesta**:
+```json
+{ "query": "147", "count": 1, "cuentas": [ { "id": 147, "name": "Compra de mercadería", "code": "…" } ] }
 ```
 
 ### `GET /api/options`
@@ -214,7 +234,7 @@ Con `excel_user=1` (o `?pepe=1`): matching contra padrón Excel/Sheets (`force` 
 }
 ```
 
-**Errores**: 503 MySQL no disponible; 400 conversión inválida o `json_data` vacío/corrupto en el proceso; 500 sin `json_data`.
+**Errores**: 503 MySQL no disponible; 400 conversión inválida o `json_data` vacío/corrupto en el proceso; 409 si no vino `empresa` y ese `process_number` existe en más de una compañía (el número es por empresa; la respuesta lista los `company_id`); 500 sin `json_data`.
 
 ### `GET /api/proceso/{process_number}/archivo`
 
@@ -225,7 +245,8 @@ Sirve el PDF/foto original del comprobante. La ruta sale de `json_data` (`factur
 1. **GCS** `gs://facturias-sudata/` (override `FACTURIA_GCS_BUCKET`):
    - staging (`PROCESS_SCHEMA` con `staging`): `conversion-staging/{company}/{process}/{file}` (fallback `conversion/…`)
    - prod: `conversion/{company}/{process}/{file}` (fallback `conversion-staging/…`)
-   - si el basename no existe, también prueba espacio ↔ `_` (ej. `PATRICIO_ALEANDRI.pdf` ↔ `PATRICIO ALEANDRI.pdf`)
+   - si el basename no existe, también prueba espacio ↔ `_` (ej. `PATRICIO_ALEANDRI.pdf` ↔ `PATRICIO ALEANDRI.pdf`) y la forma mixta que conserva `_` entre dígitos (ej. `la_alemana_7_10.pdf` ↔ `la alemana 7_10.pdf`)
+   - si sigue sin hallarse, lista la carpeta del proceso y matchea el basename ignorando espacios/`_`/mayúsculas
 2. **HTTP** opcional vía `FACTURIA_FILE_URL_TEMPLATE` si GCS no encuentra el objeto.
 
 **Query**: `comprobante_idx` (0-based), `empresa`
@@ -388,12 +409,16 @@ Página: `/static/padron_excel.html`. Detalle: [padron-excel.md](padron-excel.md
 | POST | `/api/padron-excel/match` | `field`: `proveedor` \| `producto` \| `concepto` \| `forma_pago`; opcional `cuit`, `unidades_medida` |
 | GET/POST | `/api/padron-excel/facturas` | CRUD de facturas con matching |
 | GET | `/api/padron-excel/facturas/export/csv` | Export layout Gastos Pepe (`pepe_schema.PEPE_GASTOS_COLUMNS`) |
+| POST | `/api/padron-excel/sheets/append` | Write-back filas a una pestaña elegida (`sheet_title`/`sheet_gid`); opcional `id_template` |
+| POST | `/api/padron-excel/gastos/append` | Alias: si no mandan pestaña, usa `gastos_sheet_gid` del padrón (Pepe) |
+| GET | `/api/padron-excel/holistor/plan-cuentas` | Busca cuentas imputables (`HOLISTOR_PLAN_CUENTAS` o plan demo package) |
+| POST | `/api/padron-excel/holistor/asientos` | Filas + opcional `padron_rows` → asiento Holistor (`format`: `xlsx`\|`csv`\|`json`; `include_xlsx_base64` en json) |
 
 ### `POST /api/padron-excel/sheets`
 
 Body: `{ "url": "https://docs.google.com/spreadsheets/d/<id>/edit" }` o `{ "spreadsheet_id": "<id>" }`.
 
-Respuesta: `{ "spreadsheet_id", "title", "sheets": [{ "title", "sheet_id", "gid", "index" }] }`.
+Respuesta: `{ "spreadsheet_id", "title", "source", "sheets": [{ "title", "sheet_id", "gid", "index" }] }`. `source` es `google` o `xlsx`. En un Excel subido a Drive (sin convertir), `gid` es el índice de la pestaña (`0`, `1`, …) y la lectura pasa por la Drive API.
 
 ### `POST /api/padron-excel/sheets/row`
 
@@ -401,13 +426,41 @@ Body: `{ "url"|"spreadsheet_id", "sheet_gid"?, "sheet_title"?, "skip_empty": tru
 
 Respuesta: `{ "spreadsheet_id", "sheet_title", "sheet_gid", "values": [...], "count" }` — celdas de la **fila 1** (headers).
 
+### `POST /api/padron-excel/sheets/append`
+
+Write-back genérico: el **front elige la pestaña** del Google Sheet. El `spreadsheet_id` sigue saliendo del padrón (`company_id`).
+
+Body:
+
+```json
+{
+  "company_id": 0,
+  "sheet_title": "Gastos 2026",
+  "sheet_gid": "541219037",
+  "id_template": 123,
+  "template_sheet": "Gastos",
+  "rows": [
+    ["diciembre", "San Juan", "QERCUS SA", "Alquiler", "28/12/2020", "$10.397,00", "", "", "Efectivo", "Gastos Fijos", "", "Pagado"]
+  ]
+}
+```
+
+- **Required:** `rows` (sin header); **`sheet_title` y/o `sheet_gid`**.
+- **`id_template` (opcional):** pad/trim al # de columnas de esa plantilla (`export_templates`); `template_sheet` elige la hoja de la plantilla por nombre (si no, la primera). Respuesta `columns` = `header_label`s.
+- Sin `id_template`: `n_cols` = largo máximo de las filas.
+- Escribe **justo debajo** del bloque contiguo de datos de esa pestaña. En una Hoja nativa usa `values.update` (`USER_ENTERED`). Si el archivo de Drive es un `.xlsx`, agrega las filas en esa pestaña y reemplaza el mismo archivo: el cliente lo abre en el link de siempre.
+
+Requiere SA + el archivo como **Editor** (Hoja o Excel). Alias: `POST /api/padron-excel/gastos/append` — si no mandan pestaña, usa `gastos_sheet_gid` del padrón (compat Pepe).
+
+Respuesta: `{ "ok", "appended", "spreadsheet_id", "sheet_title", "sheet_gid", "updated_range", "start_row", "company_id", "id_template", "columns" }`.
+
 ### Entrega por template
 
 `GET /api/padron-excel/entrega?id_cliente=&proceso=&id_template=`
 
 Lee `export_templates` / `export_template_sheets` / `export_template_columns` del schema `PROCESS_SCHEMA` (`deleted_at` nulo; el template es de ese `company_id` o global). Matchea el proceso como `?excel_user=1` y devuelve solo las columnas del template.
 
-`is_dropdown: true` si la columna apunta a una lista del Sheet o si el origen es un catálogo (`cabecera.proveedor.*`, `cabecera.concepto`, forma de pago, `items[].producto`, rubro, diario). `options` son los valores de `lookup_return_column`, o de `lookup_match_column` si el retorno viene vacío. La lista se lee del `spreadsheet_id` guardado en esa integración, aunque la fila tenga `deleted_at` (reconectar el Sheet crea otro id y deja el anterior borrado, con la misma URL). `is_active = 0` no lista. En cualquier columna con **Coincidir con**, la tilde `lookup_suggest` elige el modo: tildado = sugerencia IA (un prompt genérico sobre la lista vinculada, con historial de Gastos); destildado = fuzzy contra esa lista (y, si el historial ya tiene esa columna para el proveedor, el valor que más usó). No depende de que la columna se llame Concepto o Categoría. Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos, S.A./S.R.L.), se usa ese: «EFECTIVO» es «Efectivo» y no lo pisa el historial. Razón social no hereda el historial de otra empresa: «La Alemana» y «LA ALEMANA S.R.L» salen «La Alemana» si ese nombre está en la lista, aunque el match por CUIT o el historial de Gastos hayan apuntado a Gran Crianza. El resto de las columnas de esa factura usa ese proveedor. Fecha, Monto, Fecha de pago y Observación se completan con la factura del proceso (fecha, total, vencimiento, observaciones) solo si ese origen trae valor, o si la columna no tiene origen y la tilde `lookup_suggest` está prendida. Sin tilde y sin origen, quedan vacías: no se sugiere Monto ni una fecha distinta. Un total leído vacío no se inventa ni se copia a las líneas siguientes. La fecha sale en `DD/MM/YYYY` (un `YYYY-MM-DD` de la extracción se normaliza; no se reemplaza por otra fecha). Mes y Mes de pago son el mes en español de esa fecha. Forma de pago sugerida es un valor del padrón: si la extracción no matchea (p. ej. el código `AF05`), la celda queda vacía.
+`is_dropdown: true` si la columna apunta a una lista del Sheet o si el origen es un catálogo (`cabecera.proveedor.*`, `cabecera.concepto`, forma de pago, `items[].producto`, rubro, diario). `options` son los valores de `lookup_return_column`, o de `lookup_match_column` si el retorno viene vacío. La lista se lee del `spreadsheet_id` guardado en esa integración, aunque la fila tenga `deleted_at` (reconectar el Sheet crea otro id y deja el anterior borrado, con la misma URL). `is_active = 0` no lista. En cualquier columna con **Coincidir con**, la tilde `lookup_suggest` elige el modo: tildado = sugerencia IA primero (un prompt genérico sobre la lista vinculada, con historial de Gastos); si la IA está apagada, falla o el valor se rechaza, sigue historial + fuzzy. Destildado = solo fuzzy/historial (si el historial ya tiene esa columna para el proveedor, el valor que más usó). No depende de que la columna se llame Concepto o Categoría. Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos, S.A./S.R.L.), se usa ese: «EFECTIVO» es «Efectivo» y no lo pisa el historial. Razón social no hereda el historial de otra empresa: «La Alemana» y «LA ALEMANA S.R.L» salen «La Alemana» si ese nombre está en la lista, aunque el match por CUIT o el historial de Gastos hayan apuntado a Gran Crianza. «MERCADOLIBRE S.R.L» es «Mercado Libre». La sugerencia de proveedor solo se acepta si es esa empresa: un nombre que no está en la lista, o una factura sin razón social, queda vacío y no se completa con «Otros». El resto de las columnas de esa factura usa ese proveedor. Fecha, Monto, Fecha de pago y Observación se completan con la factura del proceso (fecha, total, vencimiento, observaciones) solo si ese origen trae valor, o si la columna no tiene origen y la tilde `lookup_suggest` está prendida. Sin tilde y sin origen, quedan vacías: no se sugiere Monto ni una fecha distinta. Un total leído vacío no se inventa ni se copia a las líneas siguientes. La fecha sale en `DD/MM/YYYY` (un `YYYY-MM-DD` de la extracción se normaliza; no se reemplaza por otra fecha). Mes y Mes de pago son el mes en español de esa fecha. Forma de pago sugerida es un valor del padrón: si la extracción no matchea (p. ej. el código `AF05`), la celda queda vacía.
 
 Si la hoja tiene columnas `items[]`, cada comprobante devuelve una fila por ítem y la cabecera se repite en esas líneas. **Coincidir con no abre filas.** La preview de Gastos es una fila por factura aunque Proveedor, Concepto o Forma de pago tengan lista: si devolvemos una fila por ítem, FacturIA alinea por posición, el mes muestra la fecha cruda y un total vacío muestra el monto de otra factura. Sin `items[]`, una fila por comprobante. `should_repeat=0` deja la cabecera cruda vacía desde la segunda línea de ítem. Si esa columna tiene `lookup_suggest`, el valor sugerido (matching Excel o lookup del Sheet) se llena en cada línea de ítem; si no hay match, queda vacía y no vuelve el origen crudo (el CUIT o la razón social).
 
@@ -415,7 +468,9 @@ Si la hoja tiene columnas `items[]`, cada comprobante devuelve una fila por íte
 
 #### Preview FacturIA (Gastos): una fila por factura
 
-La pantalla **Previsualización de conversión** de FacturIA (plantilla `JM - Lodepepe - Gastos` y cualquier hoja sin columnas `items[]`) genera **una fila por comprobante**. El pie dice «N filas totales» y N es la cantidad de facturas, no de ítems. **Coincidir con no cambia eso.** Proveedor, Concepto, Categoría y Forma de pago pueden tener lista y la entrega sigue siendo una fila por factura.
+La pantalla **Previsualización de conversión** de FacturIA (plantilla `JM - Lodepepe - Gastos` y cualquier hoja sin columnas `items[]` y sin el layout de asiento) genera **una fila por comprobante**. El pie dice «N filas totales» y N es la cantidad de facturas, no de ítems. **Coincidir con no cambia eso.** Proveedor, Concepto, Categoría y Forma de pago pueden tener lista y la entrega sigue siendo una fila por factura.
+
+Si la hoja tiene las columnas **Cuenta Cod**, **Debe** y **Haber** (plantilla Importar asiento de Holistor), la entrega no deja esas celdas vacías: arma el **asiento resumen por mes** (fin de mes, `HIVC` o el Tipo Cod estático, Debe de la cuenta de gasto + IVA, Haber proveedores). Una nota de crédito resta. Sin padrón `proveedor→cuenta` el neto va a la cuenta default de mercadería. El pie muestra la cantidad de líneas del asiento, no la de facturas. Ver [holistor-asientos.md](holistor-asientos.md).
 
 Si esta API devuelve una fila por ítem, FacturIA alinea por posición contra sus N facturas. A partir de la segunda línea los valores se corren. Síntomas vistos en el proceso 262:
 
@@ -431,8 +486,8 @@ Reglas de la celda (lo que tiene que devolver `/entrega`):
 | Fecha | `DD/MM/YYYY` de `cabecera.fecha`. Un `YYYY-MM-DD` se normaliza al mismo día (`2026-04-04` → `04/04/2026`). No se reemplaza por `fecha_emision` ni por otra fecha. |
 | Monto | Total de esa factura, formato `$46.084,91`. Total vacío → celda vacía. No se copia el subtotal del ítem ni el total de otra factura. |
 | Fecha de pago | Solo si la columna tiene origen con valor, o si no tiene origen y `lookup_suggest` está prendido. En Lodepepe está apagado y sin origen: queda vacía. |
-| Forma de pago | Solo un nombre del padrón (fuzzy). No hay predicción con IA. `AF05` y `CONTADO` no están en la lista → celda vacía. |
-| Concepto / Categoría | Sí pueden usar historial de Gastos e IA, si la tilde `lookup_suggest` está prendida. |
+| Forma de pago | Nombre del padrón. Si el texto de la factura no está en la lista, gana la **memoria por producto/concepto** de conversiones previas de esa plantilla (p. ej. `Panificados`→`Mercado Pago`); si no hay, fuzzy/historial Gastos. Con tilde `lookup_suggest` la IA solo corre si la memoria no aportó valor. `AF05` / `CONTADO` sin match → vacía. |
+| Concepto / Categoría | Con tilde `lookup_suggest`: IA primero; si no hay pick válido, historial de Gastos + fuzzy. Sin tilde: solo historial + fuzzy. |
 
 FacturIA pinta dos cosas distintas. El valor de la celda es el de esta API. La flechita de abajo es el texto crudo de la extracción. Si la celda viene vacía, la UI rellena el control con ese crudo: por eso un Mes vacío se ve como fecha y un Monto vacío se ve como `914730.51`. La forma de que la preview quede vacía es alinear las filas (una por factura) y no dejar el escalar vacío cuando el origen sí tiene valor.
 

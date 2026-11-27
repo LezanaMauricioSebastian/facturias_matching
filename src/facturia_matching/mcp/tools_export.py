@@ -1,0 +1,361 @@
+"""MCP finalize tools for Excel/Pepe and Holistor (parity with matching UI)."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from facturia_matching.mcp.api_client import MatchingApiError
+from facturia_matching.mcp.confirm import ConfirmationError
+from facturia_matching.mcp.preview import (
+    DESTINATION_EXCEL,
+    DESTINATION_HOLISTOR,
+    DESTINATION_ODOO,
+)
+from facturia_matching.padron.excel.pepe_schema import (
+    PEPE_GASTOS_COLUMNS,
+    month_name_es_from_date,
+    pepe_gastos_values,
+)
+
+
+def _api():
+    from facturia_matching.mcp import server as _srv
+
+    return _srv._api()
+
+
+def _err(exc: Exception) -> Dict[str, Any]:
+    from facturia_matching.mcp import server as _srv
+
+    return _srv._err(exc)
+
+
+class _StoreProxy:
+    def __getattr__(self, name: str):
+        from facturia_matching.mcp import server as _srv
+
+        return getattr(_srv._store, name)
+
+
+_store = _StoreProxy()
+
+
+def _s(row: dict, *keys: str) -> str:
+    for k in keys:
+        v = row.get(k)
+        if v is None:
+            continue
+        t = str(v).strip()
+        if t:
+            return t
+    return ""
+
+
+def _comp_idx(row: dict) -> int:
+    try:
+        return int(row.get("__comprobante_idx") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _header_row(rows: list, row: dict) -> dict:
+    """First row of the same comprobante (cabecera FacturIA)."""
+    idx = _comp_idx(row)
+    for candidate in rows or []:
+        if isinstance(candidate, dict) and _comp_idx(candidate) == idx:
+            return candidate
+    return row
+
+
+def _pepe_monto(row: dict) -> Any:
+    for key in (
+        "__fac_subtotal",
+        "invoice_line_ids/price_unit",
+        "monto",
+    ):
+        raw = row.get(key)
+        if raw is not None and str(raw).strip():
+            return raw
+    qty = _s(row, "invoice_line_ids/quantity", "__fac_item_cantidad")
+    price = _s(row, "invoice_line_ids/price_unit")
+    if qty and price:
+        try:
+            return float(str(qty).replace(".", "").replace(",", ".")) * float(
+                str(price).replace(".", "").replace(",", ".")
+            )
+        except ValueError:
+            pass
+    return ""
+
+
+def proceso_rows_to_pepe_records(rows: list) -> List[Dict[str, Any]]:
+    """Map matching-UI excel_user rows → pepe_gastos_values records."""
+    out: List[Dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        header = _header_row(rows, row)
+        fecha = _s(row, "invoice_date") or _s(header, "invoice_date")
+        fecha_pago = _s(row, "invoice_date_due") or _s(header, "invoice_date_due")
+        proveedor = (
+            _s(row, "partner_id", "__excel_proveedor", "Nombre de Proveedor")
+            or _s(header, "partner_id", "__excel_proveedor", "Nombre de Proveedor")
+        )
+        concepto = _s(row, "__excel_concepto", "concepto", "invoice_line_ids/name")
+        out.append(
+            {
+                "mes": _s(row, "__pepe_mes") or month_name_es_from_date(fecha),
+                "sucursal": _s(row, "__pepe_sucursal"),
+                "proveedor": proveedor,
+                "proveedor_match": proveedor,
+                "concepto": concepto,
+                "fecha": fecha,
+                "monto": _pepe_monto(row),
+                "fecha_pago": fecha_pago,
+                "mes_pago": _s(row, "__pepe_mes_pago")
+                or month_name_es_from_date(fecha_pago),
+                "forma_pago": _s(row, "__excel_forma_pago")
+                or _s(header, "__excel_forma_pago"),
+                "categoria": _s(row, "__excel_categoria")
+                or _s(header, "__excel_categoria"),
+                "observacion": _s(row, "__pepe_observacion"),
+                "estado_deuda": _s(row, "__pepe_estado_deuda") or "Pagado",
+            }
+        )
+    return out
+
+
+def proceso_rows_to_pepe_lists(rows: list) -> List[List[str]]:
+    return [pepe_gastos_values(r) for r in proceso_rows_to_pepe_records(rows)]
+
+
+def _rows_from_rec(rec) -> list:
+    from facturia_matching.mcp.tools_preview import confirmed_process_rows
+
+    return confirmed_process_rows(rec)
+
+
+def tool_export_csv(confirmation_token: str) -> Dict[str, Any]:
+    """
+    Tras confirm: genera CSV como Descargar CSV de la UI.
+    destination=odoo → POST /api/csv (layout import Odoo).
+    destination=excel → layout Gastos Pepe (12 columnas).
+    Requiere confirmation_token.
+    """
+    try:
+        rec = _store.consume_for_import(
+            confirmation_token,
+            allowed_destinations=(DESTINATION_ODOO, DESTINATION_EXCEL),
+        )
+    except ConfirmationError as exc:
+        return _err(exc)
+
+    dest = str(getattr(rec, "destination", None) or DESTINATION_ODOO)
+    try:
+        rows = _rows_from_rec(rec)
+    except ConfirmationError as exc:
+        return _err(exc)
+    except MatchingApiError as exc:
+        return {
+            "ok": False,
+            "error": f"No se pudo recargar el proceso: {exc}",
+            "process_number": rec.process_number,
+        }
+
+    if dest == DESTINATION_EXCEL:
+        pepe_rows = proceso_rows_to_pepe_lists(rows)
+        lines = [",".join(PEPE_GASTOS_COLUMNS)]
+        for cells in pepe_rows:
+            lines.append(",".join(f'"{c.replace(chr(34), chr(34)+chr(34))}"' for c in cells))
+        csv_text = "\ufeff" + "\r\n".join(lines) + "\r\n"
+        return {
+            "ok": True,
+            "destination": dest,
+            "process_number": rec.process_number,
+            "format": "pepe_gastos_csv",
+            "columns": list(PEPE_GASTOS_COLUMNS),
+            "row_count": len(pepe_rows),
+            "csv": csv_text,
+            "message": "CSV Pepe listo. El contador puede pegarlo o usá append_gastos_sheet.",
+        }
+
+    try:
+        csv_text = _api().export_csv(rows)
+    except MatchingApiError as exc:
+        return _err(exc)
+    return {
+        "ok": True,
+        "destination": DESTINATION_ODOO,
+        "process_number": rec.process_number,
+        "format": "odoo_import_csv",
+        "csv": csv_text,
+        "message": "CSV Odoo listo (mismo que Descargar CSV en la UI).",
+    }
+
+
+def tool_append_gastos_sheet(
+    confirmation_token: str,
+    company_id: int = 0,
+    sheet_title: str = "",
+    sheet_gid: str = "",
+    id_template: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Tras confirm (destination=excel): escribe las filas en el archivo del padrón
+    (POST /api/padron-excel/gastos/append), igual que “Enviar al Sheet”.
+    Si el archivo es un .xlsx de Drive, queda en ese mismo archivo y pestaña.
+    Si no pasás sheet_title/gid, usa gastos_sheet_gid del padrón.
+    """
+    try:
+        rec = _store.consume_for_import(
+            confirmation_token, expected_destination=DESTINATION_EXCEL
+        )
+    except ConfirmationError as exc:
+        return _err(exc)
+
+    try:
+        rows = _rows_from_rec(rec)
+    except ConfirmationError as exc:
+        return _err(exc)
+    except MatchingApiError as exc:
+        return {
+            "ok": False,
+            "error": f"No se pudo recargar el proceso: {exc}",
+            "process_number": rec.process_number,
+        }
+
+    pepe_lists = proceso_rows_to_pepe_lists(rows)
+    if not pepe_lists:
+        return {"ok": False, "error": "No hay filas para enviar al Sheet."}
+
+    cid = int(company_id or 0)
+    if not cid and rec.empresa:
+        try:
+            cid = int(str(rec.empresa).strip())
+        except ValueError:
+            cid = 0
+
+    try:
+        result = _api().append_gastos_sheet(
+            pepe_lists,
+            company_id=cid,
+            sheet_title=sheet_title or "",
+            sheet_gid=sheet_gid or "",
+            id_template=id_template,
+            use_gastos_alias=True,
+        )
+    except MatchingApiError as exc:
+        return _err(exc)
+
+    return {
+        "ok": True,
+        "destination": DESTINATION_EXCEL,
+        "process_number": rec.process_number,
+        "appended": result.get("appended"),
+        "sheet_title": result.get("sheet_title"),
+        "sheet_gid": result.get("sheet_gid"),
+        "updated_range": result.get("updated_range"),
+        "message": "Filas enviadas al archivo del cliente, en la misma pestaña, debajo de los datos.",
+        "result": result,
+    }
+
+
+def tool_download_holistor_asientos(
+    confirmation_token: str,
+    year_month: Optional[str] = None,
+    numero_asiento: int = 1,
+    leyenda: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Tras confirm (destination=holistor): arma el asiento resumen y devuelve
+    preview Debe/Haber + XLSX en base64 (POST /api/padron-excel/holistor/asientos).
+    El contador descarga e importa en Holistor Útiles → Importar → Asiento.
+    """
+    try:
+        rec = _store.consume_for_import(
+            confirmation_token, expected_destination=DESTINATION_HOLISTOR
+        )
+    except ConfirmationError as exc:
+        return _err(exc)
+
+    try:
+        rows = _rows_from_rec(rec)
+    except ConfirmationError as exc:
+        return _err(exc)
+    except MatchingApiError as exc:
+        return {
+            "ok": False,
+            "error": f"No se pudo recargar el proceso: {exc}",
+            "process_number": rec.process_number,
+        }
+    if not rows:
+        return {"ok": False, "error": "Sin filas para armar el asiento Holistor."}
+
+    try:
+        preview, _raw_json, _ = _api().holistor_asientos(
+            rows,
+            year_month=year_month,
+            numero_asiento=numero_asiento,
+            leyenda=leyenda,
+            fmt="json",
+        )
+        _pj, xlsx_bytes, ctype = _api().holistor_asientos(
+            rows,
+            year_month=year_month,
+            numero_asiento=numero_asiento,
+            leyenda=leyenda,
+            fmt="xlsx",
+        )
+    except MatchingApiError as exc:
+        return _err(exc)
+
+    raw = xlsx_bytes or b""
+    b64 = _api().bytes_as_base64(raw)
+    from facturia_matching.mcp.holistor_download import publish_xlsx
+
+    link = publish_xlsx(
+        raw,
+        "holistor_asientos.xlsx",
+        sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
+    )
+    return {
+        "ok": True,
+        "destination": DESTINATION_HOLISTOR,
+        "process_number": rec.process_number,
+        "preview": preview or {},
+        "xlsx_base64": b64,
+        "xlsx_bytes": len(raw),
+        "content_type": ctype,
+        "filename": link.get("filename") or "holistor_asientos.xlsx",
+        "download_url": link.get("download_url") or "",
+        "message": (
+            "XLSX listo. Mostrá download_url como link: al abrirlo se descarga "
+            "el Excel. No digas que hay que esperar. El Importar en Holistor sigue siendo manual."
+        ),
+        "next_step": "Si unbalanced o unclassified, corregí cuentas y regenerá preview.",
+    }
+
+
+def tool_search_holistor_cuenta(
+    query: str,
+    limit: int = 20,
+    imputable_only: bool = True,
+) -> Dict[str, Any]:
+    """Busca cuentas imputables del plan Holistor (fixture Tambo / plan cargado)."""
+    q = (query or "").strip()
+    if len(q) < 1:
+        return {"ok": False, "error": "Pasá query (código o nombre de cuenta)."}
+    try:
+        data = _api().holistor_plan_cuentas(
+            q, imputable_only=imputable_only, limit=limit
+        )
+    except MatchingApiError as exc:
+        return _err(exc)
+    return {
+        "ok": True,
+        "query": q,
+        "count": data.get("count") if isinstance(data, dict) else None,
+        "accounts": (data.get("accounts") if isinstance(data, dict) else None) or [],
+        "next_step": "Usá el código en assign_line_fields(account_id=...) del preview holistor.",
+    }
+

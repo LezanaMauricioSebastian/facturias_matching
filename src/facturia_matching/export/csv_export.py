@@ -68,7 +68,8 @@ def _collect_dynamic_otro_monto_keys(rows: List[Any]) -> List[str]:
     return [k for k in dyn_otro_monto if _dyn_monto_used(rows, k)]
 
 
-def build_csv_response(rows: List[Dict[str, Any]]) -> StreamingResponse:
+def build_csv_bytes(rows: List[Dict[str, Any]]) -> bytes:
+    """Mismo CSV que ``POST /api/csv``, sin pasar por HTTP."""
     dyn_otro_monto = _collect_dynamic_otro_monto_keys(rows)
 
     base_headers = output_headers_for_profile()
@@ -87,9 +88,11 @@ def build_csv_response(rows: List[Dict[str, Any]]) -> StreamingResponse:
         dyn_monto_row = [csv_export_cell(r, h) for h in dyn_otro_monto]
         tax_ids_cell = build_csv_tax_ids_dot_id(r)
         w.writerow([*base_row, *dyn_monto_row, tax_ids_cell])
-    buf.seek(0)
+    return buf.getvalue().encode("utf-8-sig")
 
-    content = buf.getvalue().encode("utf-8-sig")
+
+def build_csv_response(rows: List[Dict[str, Any]]) -> StreamingResponse:
+    content = build_csv_bytes(rows)
     return StreamingResponse(
         io.BytesIO(content),
         media_type="text/csv; charset=utf-8",

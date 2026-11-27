@@ -1,4 +1,10 @@
-import { computeRowTotal, clearStickyLineIvaOnPriceQtyEdit, ADD_OTRO_IMPUESTO_KEY } from "../rows/index.js";
+import {
+  computeRowTotal,
+  clearStickyLineIvaOnPriceQtyEdit,
+  ADD_OTRO_IMPUESTO_KEY,
+  filterOtrosImpuestoOptions,
+  otrosLabelIsClaimedIva,
+} from "../rows/index.js";
 import { showIvaMontoColumn, classifyComprobanteTaxMode, syncFacIvaMontosFromLines, lineBase } from "../comprobanteTax/index.js";
 import {
   formatMoney,
@@ -24,7 +30,7 @@ import {
   isComboboxLoading,
   renderComboboxCellHtml,
 } from "../combobox/index.js";
-import { fetchProductUoms } from "../api/purchase.js";
+import { fetchProductUoms } from "../api/productUoms.js";
 import { buildColWidths, colCellAttrs, DOC_NUM_KEY } from "./constants.js";
 import { columnsForTaxMode, otroImpuestoNFromNameKey, otrosImpuestoKey } from "./columns.js";
 import { mergeDomRefs, updateRowTotals } from "./totals.js";
@@ -243,7 +249,10 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "readonly")}>${val}</td>`);
       } else if (c.type === "selection") {
         const optKey = c.options_key;
-        const opts = state.options && state.options[optKey] ? state.options[optKey] : [];
+        const isOtrosName =
+          key === "otros_impuestos" || /^otros_impuestos_\d+$/.test(key);
+        let opts = state.options && state.options[optKey] ? state.options[optKey] : [];
+        if (isOtrosName) opts = filterOtrosImpuestoOptions(opts, state.rows, rIdx);
         const cellVal = key === "iva_pct" ? normalizeIvaPctValue(rawVal) : val;
         if (key === "iva_pct" && cellVal !== val) r[key] = cellVal;
         const loading = isComboboxLoading(state, optKey);
@@ -285,7 +294,9 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
             if (cellVal && !values.has(cellVal)) {
               // No inyectar opciones huérfanas de otro tenant (ids inválidos en Odoo activo).
               // Excepción: IVA % y otros impuestos usan valores libres / labels no-id.
-              if (key === "iva_pct" || String(key).startsWith("otros_impuestos")) {
+              // La alícuota ya elegida en Impuesto IVA no vuelve a entrar por acá.
+              const claimedIva = isOtrosName && otrosLabelIsClaimedIva(cellVal, state.rows, rIdx);
+              if (!claimedIva && (key === "iva_pct" || String(key).startsWith("otros_impuestos"))) {
                 const orphanLab = findOptionLabel(opts, cellVal).replaceAll('"', "&quot;");
                 html.push(
                   `<option selected value="${cellVal.replaceAll('"', "&quot;")}">${orphanLab}</option>`

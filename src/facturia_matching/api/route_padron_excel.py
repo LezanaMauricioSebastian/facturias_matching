@@ -14,12 +14,13 @@ from facturia_matching.padron import padron_config_store as cfg_store
 from facturia_matching.padron.catalog_excel import invalidate_data_cache, load_padron
 from facturia_matching.padron.excel import (
     match_bulk,
-    match_forma_pago,
-    match_one,
     match_producto,
     match_proveedor_excel,
 )
+from facturia_matching.padron.excel_match import match_excel_invoice
+from facturia_matching.padron.gastos_history import clear_gastos_history_cache
 from facturia_matching.padron.google_sheets import (
+    append_gastos_rows,
     extract_gid,
     extract_spreadsheet_id,
     fetch_first_row,
@@ -106,75 +107,33 @@ class InvoiceInput(BaseModel):
     company_id: int = 0
 
 
+class SheetsAppendRequest(BaseModel):
+    """Write reviewed rows under the last data row of a Google Sheet tab.
+
+    Front must send ``sheet_title`` and/or ``sheet_gid``. Optional ``id_template``
+    pads/trims rows to that plantilla sheet's column count.
+
+    Optional ``spreadsheet_id`` / ``sheet_url`` override the per-company padrón
+    config so FacturIAs can target any saved destination (n cases).
+    """
+
+    company_id: int = 0
+    rows: List[List[str]] = Field(default_factory=list)
+    sheet_title: str = ""
+    sheet_gid: str = ""
+    id_template: Optional[int] = None
+    template_sheet: str = ""
+    spreadsheet_id: Optional[str] = None
+    sheet_url: str = ""
+
+
+# Back-compat alias name used by older clients / tests.
+GastosAppendRequest = SheetsAppendRequest
+
+
 def _match_invoice(inv: InvoiceInput, force_refresh: bool = True) -> Dict[str, Any]:
-    padron = load_padron(inv.company_id, force=force_refresh)
-    prov_hit = (
-        match_proveedor_excel(inv.proveedor, inv.cuit, padron["proveedores"])
-        if (inv.proveedor or inv.cuit)
-        else None
-    )
-
-    best_concepto = None
-    best_concepto_score = 0.0
-    best_producto = None
-    line_matches = []
-    conceptos = padron.get("conceptos") or []
-    productos = padron.get("productos") or []
-    cat_map = padron.get("categoria_map") or {}
-
-    for i, line in enumerate(inv.lineas):
-        um = inv.unidades_medida[i] if i < len(inv.unidades_medida) else ""
-        lm: Dict[str, Any] = {"query": line, "unidad_medida_factura": um}
-        conc = match_one(line, conceptos) if line.strip() else None
-        if conc:
-            lm["concepto"] = conc[0]
-            lm["concepto_score"] = conc[1]
-            lm["categoria"] = cat_map.get(conc[0], "")
-            if conc[1] > best_concepto_score:
-                best_concepto = conc[0]
-                best_concepto_score = conc[1]
-        prod = match_producto(line, um, productos) if line.strip() else None
-        if prod:
-            lm["producto"] = prod
-            if best_producto is None or prod["score"] > best_producto["score"]:
-                best_producto = prod
-        line_matches.append(lm)
-
-    fp_hit = match_forma_pago(inv.forma_pago, padron["formas_pago"]) if inv.forma_pago else None
-    categoria = cat_map.get(best_concepto, "") if best_concepto else ""
-
-    return {
-        "mes": inv.mes,
-        "sucursal": inv.sucursal,
-        "proveedor": inv.proveedor,
-        "cuit": inv.cuit,
-        "proveedor_match": (prov_hit or {}).get("match", ""),
-        "proveedor_razon_social": (prov_hit or {}).get("razon_social", ""),
-        "proveedor_nombre_fantasia": (prov_hit or {}).get("nombre_fantasia", ""),
-        "proveedor_cuit": (prov_hit or {}).get("cuit", ""),
-        "proveedor_score": (prov_hit or {}).get("score", 0.0),
-        "concepto": best_concepto or "",
-        "concepto_score": best_concepto_score,
-        "categoria": categoria,
-        "producto": (best_producto or {}).get("match", ""),
-        "producto_score": (best_producto or {}).get("score", 0.0),
-        "unidad_medida": (best_producto or {}).get("unidad_medida", ""),
-        "um_match": (best_producto or {}).get("um_match"),
-        "forma_pago": inv.forma_pago,
-        "forma_pago_match": fp_hit[0] if fp_hit else "",
-        "forma_pago_score": fp_hit[1] if fp_hit else 0.0,
-        "estado_deuda": inv.estado_deuda,
-        "tipo_comprobante": inv.tipo_comprobante,
-        "fecha": inv.fecha,
-        "fecha_pago": inv.fecha_pago,
-        "mes_pago": inv.mes_pago,
-        "monto": inv.monto,
-        "observacion": inv.observacion,
-        "lineas": inv.lineas,
-        "unidades_medida": inv.unidades_medida,
-        "line_matches": line_matches,
-        "company_id": inv.company_id,
-    }
+    """Alias para patches de tests. La ruta llama ``match_excel_invoice``."""
+    return match_excel_invoice(inv, force_refresh=force_refresh)
 
 
 @router.get("/config")
@@ -490,7 +449,7 @@ def get_proceso_matched(
     # Una sola lectura forzada; el resto reusa el cache recién llenado.
     load_padron(cid, force=bool(force_refresh))
     matched = [
-        _match_invoice(InvoiceInput(**d), force_refresh=False) for d in drafts
+        match_excel_invoice(InvoiceInput(**d), force_refresh=False) for d in drafts
     ]
     padron = load_padron(cid, force=False)
     return {
@@ -561,13 +520,13 @@ def match(body: MatchRequest):
 
 @router.post("/facturas")
 def create_factura(body: InvoiceInput):
-    matched = _match_invoice(body)
+    matched = match_excel_invoice(body)
     return excel_store.add_record(matched)
 
 
 @router.post("/facturas/batch")
 def create_facturas_batch(items: List[InvoiceInput]):
-    matched = [_match_invoice(inv) for inv in items]
+    matched = [match_excel_invoice(inv) for inv in items]
     return excel_store.add_many(matched)
 
 
@@ -592,6 +551,155 @@ def export_csv():
     )
 
 
+def _plantilla_columns(
+    company_id: int,
+    id_template: Optional[int],
+    template_sheet: str = "",
+) -> Optional[List[str]]:
+    """Header labels from export_template sheet, or None if no template."""
+    if id_template is None:
+        return None
+    from facturia_matching.persistence.export_template_store import (
+        ExportTemplateNotFound,
+        load_export_template,
+    )
+
+    try:
+        template = load_export_template(int(id_template), int(company_id))
+    except ExportTemplateNotFound as e:
+        raise HTTPException(404, str(e)) from e
+
+    sheets = template.get("sheets") or []
+    if not sheets:
+        raise HTTPException(400, f"El template {id_template} no tiene hojas")
+
+    want = (template_sheet or "").strip().lower()
+    chosen = None
+    if want:
+        for sh in sheets:
+            if str(sh.get("name") or "").strip().lower() == want:
+                chosen = sh
+                break
+        if chosen is None:
+            names = [str(s.get("name") or "") for s in sheets]
+            raise HTTPException(
+                400,
+                f"template_sheet={template_sheet!r} no está en el template. "
+                f"Hojas: {names}",
+            )
+    else:
+        chosen = sheets[0]
+
+    cols = [
+        str(c.get("header_label") or "").strip() or f"col_{i}"
+        for i, c in enumerate(chosen.get("columns") or [])
+    ]
+    if not cols:
+        raise HTTPException(
+            400,
+            f"La hoja de plantilla {chosen.get('name')!r} no tiene columnas",
+        )
+    return cols
+
+
+def _append_to_sheet(
+    body: SheetsAppendRequest,
+    *,
+    allow_gastos_gid_fallback: bool = False,
+) -> Dict[str, Any]:
+    """Shared write-back: selected Google tab + optional plantilla column width."""
+    if not service_account_configured():
+        raise HTTPException(
+            400,
+            "GOOGLE_SERVICE_ACCOUNT_JSON no configurado; no se puede escribir en Sheets.",
+        )
+    if not body.rows:
+        raise HTTPException(400, "rows vacío: no hay filas para enviar al Sheet")
+
+    cfg = cfg_store.get_config(body.company_id)
+    sid = (body.spreadsheet_id or "").strip()
+    if not sid:
+        sid = extract_spreadsheet_id((body.sheet_url or "").strip()) or ""
+    if not sid:
+        sid = (cfg.get("spreadsheet_id") or "").strip()
+    if not sid:
+        url = (cfg.get("sheet_url") or "").strip()
+        sid = extract_spreadsheet_id(url) or ""
+    if not sid:
+        raise HTTPException(
+            400,
+            "Config del padrón sin spreadsheet_id. Guardá el Sheet en /padron-excel "
+            "o enviá spreadsheet_id / sheet_url en el request.",
+        )
+
+    sheet_title = (body.sheet_title or "").strip() or None
+    sheet_gid = (body.sheet_gid or "").strip() or None
+    if not sheet_title and not sheet_gid and allow_gastos_gid_fallback:
+        sheet_gid = (cfg.get("gastos_sheet_gid") or "").strip() or None
+    if not sheet_title and not sheet_gid:
+        raise HTTPException(
+            400,
+            "Pasá sheet_title y/o sheet_gid (pestaña destino del Google Sheet).",
+        )
+
+    plantilla_cols = _plantilla_columns(
+        body.company_id, body.id_template, body.template_sheet
+    )
+    if plantilla_cols is not None:
+        n_cols = len(plantilla_cols)
+        columns_out = plantilla_cols
+    else:
+        n_cols = max((len(r) for r in body.rows if isinstance(r, (list, tuple))), default=0)
+        if n_cols < 1:
+            raise HTTPException(400, "rows sin celdas")
+        columns_out = []
+
+    try:
+        result = append_gastos_rows(
+            sid,
+            body.rows,
+            sheet_gid=sheet_gid,
+            sheet_title=sheet_title,
+            n_cols=n_cols,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:
+        raise HTTPException(
+            502,
+            friendly_sheet_access_error(e, spreadsheet_id=sid, for_write=True),
+        ) from e
+
+    reset_cache()
+    clear_gastos_history_cache()
+    invalidate_data_cache(body.company_id)
+
+    return {
+        "ok": True,
+        "appended": result.get("appended", 0),
+        "spreadsheet_id": result.get("spreadsheet_id") or sid,
+        "sheet_title": result.get("sheet_title") or sheet_title or "",
+        "sheet_gid": sheet_gid or "",
+        "updated_range": result.get("updated_range") or "",
+        "start_row": result.get("start_row"),
+        "company_id": body.company_id,
+        "id_template": body.id_template,
+        "columns": columns_out,
+    }
+
+
+@router.post("/sheets/append")
+def append_sheet_rows(body: SheetsAppendRequest):
+    """Write rows under the last data row of a front-selected Google Sheet tab."""
+    return _append_to_sheet(body, allow_gastos_gid_fallback=False)
+
+
+@router.post("/gastos/append")
+def append_gastos(body: SheetsAppendRequest):
+    """Alias of ``/sheets/append``; if tab omitted, uses config ``gastos_sheet_gid``."""
+    return _append_to_sheet(body, allow_gastos_gid_fallback=True)
+
+
 @router.get("/facturas/{record_id}")
 def get_factura(record_id: str):
     r = excel_store.get_record(record_id)
@@ -605,7 +713,7 @@ def update_factura(record_id: str, body: InvoiceInput):
     """Re-match + replace fields of an existing invoice (keeps id / created_at)."""
     if not excel_store.get_record(record_id):
         raise HTTPException(404, "Record not found")
-    matched = _match_invoice(body)
+    matched = match_excel_invoice(body)
     r = excel_store.update_record(record_id, matched)
     if not r:
         raise HTTPException(404, "Record not found")
@@ -637,3 +745,130 @@ def invalidate_cache(company_id: int = Query(0)):
         "sheet_error": padron.get("sheet_error"),
         "google_sa_email": service_account_email(),
     }
+
+
+class HolistorAsientoRequest(BaseModel):
+    """Filas clasificadas (gastos) → asiento resumen Holistor.
+
+    Padrón por estudio: preferí ``padron_rows`` (inline). Si no, path/env/package.
+    """
+
+    rows: List[Dict[str, Any]] = Field(default_factory=list)
+    padron_rows: List[Dict[str, Any]] = Field(default_factory=list)
+    year_month: Optional[str] = None  # YYYY-MM
+    numero_asiento: int = 1
+    tipo_cod: Optional[str] = None
+    leyenda: Optional[str] = None
+    proveedores_cuenta: Optional[str] = None
+    iva_cuenta: Optional[str] = None
+    default_cuenta: Optional[str] = None
+    padron_path: Optional[str] = None
+    format: str = "xlsx"  # xlsx | csv | json
+    include_xlsx_base64: bool = False  # solo con format=json
+
+
+@router.get("/holistor/plan-cuentas")
+def holistor_plan_cuentas(
+    q: str = Query(""),
+    imputable_only: bool = Query(True),
+    limit: int = Query(50, ge=1, le=500),
+):
+    """Lista / busca cuentas del plan (env ``HOLISTOR_PLAN_CUENTAS`` o demo package)."""
+    from facturia_matching.padron.holistor_plan import (
+        default_plan_path,
+        imputable_accounts,
+        plan_as_dicts,
+        suggest_codes,
+    )
+
+    if q.strip():
+        rows = suggest_codes(q, limit=limit)
+    elif imputable_only:
+        rows = imputable_accounts()[:limit]
+    else:
+        rows = plan_as_dicts()[:limit]
+    return {
+        "ok": True,
+        "count": len(rows),
+        "accounts": rows,
+        "plan_path": str(default_plan_path()),
+    }
+
+
+def export_holistor_asiento_parts(
+    body: HolistorAsientoRequest,
+) -> tuple:
+    """Arma el asiento sin HTTP.
+
+    Devuelve ``(json_payload, raw_bytes, content_type, headers)``.
+    JSON: payload y bytes en None. CSV/XLSX: payload None y los bytes.
+    """
+    import base64
+
+    from facturia_matching.padron.holistor_asientos import (
+        build_asiento_resumen_compras,
+        build_preview_payload,
+        lines_to_csv_string,
+        lines_to_xlsx_bytes,
+        resolve_padron,
+    )
+
+    if not body.rows:
+        raise HTTPException(400, "rows vacío")
+    padron = resolve_padron(
+        padron_rows=body.padron_rows or None,
+        padron_path=body.padron_path,
+        use_default_file=True,
+    )
+    result = build_asiento_resumen_compras(
+        body.rows,
+        padron=padron,
+        year_month=body.year_month,
+        numero_asiento=body.numero_asiento,
+        tipo_cod=body.tipo_cod,
+        leyenda=body.leyenda,
+        proveedores_cuenta=body.proveedores_cuenta,
+        iva_cuenta=body.iva_cuenta,
+        default_cuenta=body.default_cuenta,
+    )
+    balanced = "1" if result.balanced else "0"
+    fmt = (body.format or "xlsx").strip().lower()
+    if fmt == "json":
+        payload = build_preview_payload(result)
+        payload["padron_size"] = len(padron)
+        if body.include_xlsx_base64:
+            raw = lines_to_xlsx_bytes(result.lines)
+            payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
+            payload["filename"] = "holistor_asientos.xlsx"
+        return payload, None, "application/json", {}
+    if fmt == "csv":
+        data = lines_to_csv_string(result.lines).encode("utf-8")
+        return (
+            None,
+            data,
+            "text/csv",
+            {
+                "Content-Disposition": "attachment; filename=holistor_asientos.csv",
+                "X-Holistor-Balanced": balanced,
+            },
+        )
+    raw = lines_to_xlsx_bytes(result.lines)
+    return (
+        None,
+        raw,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        {
+            "Content-Disposition": "attachment; filename=holistor_asientos.xlsx",
+            "X-Holistor-Balanced": balanced,
+            "X-Holistor-Warnings": str(len(result.warnings)),
+        },
+    )
+
+
+@router.post("/holistor/asientos")
+def holistor_asientos(body: HolistorAsientoRequest):
+    """Arma el asiento resumen de compras y lo devuelve como XLSX/CSV/JSON."""
+    payload, raw, ctype, headers = export_holistor_asiento_parts(body)
+    if payload is not None:
+        return payload
+    return StreamingResponse(io.BytesIO(raw or b""), media_type=ctype, headers=headers)

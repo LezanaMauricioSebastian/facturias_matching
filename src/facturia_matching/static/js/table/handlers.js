@@ -1,4 +1,4 @@
-import { applyProveedorToCuit } from "../rows/index.js";
+import { applyProveedorToCuit, stripDuplicatedIvaFromOtros } from "../rows/index.js";
 import {
   allContentLinesExplicitZeroIva,
   classifyComprobanteTaxMode,
@@ -136,6 +136,7 @@ export function handleSelectionChange(state, r, k, ctx) {
       state.rows[r][ivaKey] = "IVA No Corresponde";
       state.rows[r].__iva_monto_manual = false;
       syncFacIvaFooterAfterIvaChange(state, r);
+      stripDuplicatedIvaFromOtros(state.rows);
       const ivaSel = tableWrap?.querySelector(`select[data-r="${r}"][data-k="${ivaKey}"]`);
       if (ivaSel) ivaSel.value = "IVA No Corresponde";
       handlers.onRerender?.();
@@ -145,9 +146,11 @@ export function handleSelectionChange(state, r, k, ctx) {
   if (k === "iva_pct") {
     state.rows[r].__iva_monto_manual = false;
     syncFacIvaFooterAfterIvaChange(state, r);
+    stripDuplicatedIvaFromOtros(state.rows);
     updateRowTotals(state, refs, r);
     if (!maybeRerenderOnTaxModeChange(state, r, handlers)) {
-      handlers.onUpdateComprobanteFooters?.();
+      if (handlers.onRerender) handlers.onRerender();
+      else handlers.onUpdateComprobanteFooters?.();
     }
     return;
   }

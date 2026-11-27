@@ -49,6 +49,7 @@ class TestProductVals(unittest.TestCase):
 
 
 class TestCreateSupplierPartner(unittest.TestCase):
+    @patch("facturia_matching.odoo.catalog.invalidate_catalog_cache")
     @patch(
         "facturia_matching.odoo.catalog_create.odoo_execute_kw_with_config",
         return_value=55,
@@ -62,7 +63,7 @@ class TestCreateSupplierPartner(unittest.TestCase):
         "facturia_matching.odoo.catalog_create.get_odoo_import_config",
         return_value={"db": "aliare", "base_url": "https://odoo.example"},
     )
-    def test_create_sends_name_and_cuit(self, _cfg, _ready, _fields, mock_rpc):
+    def test_create_sends_name_and_cuit(self, _cfg, _ready, _fields, mock_rpc, mock_inv):
         with odoo_profile_context("aliare"):
             out = create_supplier_partner("RAMASSOTTO", "20-11111111-1")
         self.assertEqual(out, {"id": 55, "name": "RAMASSOTTO", "vat": "20-11111111-1"})
@@ -70,6 +71,7 @@ class TestCreateSupplierPartner(unittest.TestCase):
         self.assertEqual(vals["name"], "RAMASSOTTO")
         self.assertEqual(vals["vat"], "20-11111111-1")
         self.assertEqual(vals["supplier_rank"], 1)
+        mock_inv.assert_called_once_with()
 
     def test_rejects_non_aliare(self):
         with odoo_profile_context("default"):

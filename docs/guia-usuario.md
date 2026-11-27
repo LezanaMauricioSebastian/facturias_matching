@@ -69,7 +69,7 @@ La UI acepta formato argentino: `53.515,40`, `350.000,00`, etc. Al importar, el 
   - Si FacturIA trajo montos y en las líneas no cubrís todos (p.ej. falta Impuesto Interno), el pie muestra un **aviso**: «No asignaste en las líneas todos los impuestos de la factura…».
 - Al editar un monto del pie, se **reparte** entre las filas que tienen ese impuesto asignado (proporcional a cantidad × precio). Si nadie lo tiene, el monto queda guardado en la primera fila para el pie, pero la columna **Total** de la línea **solo suma** los “otros” cuyo impuesto está **asignado en esa fila**.
 - Los montos (repartidos en las filas) al importar pisan las líneas tax de Odoo (junto con los `tax_ids` de IIBB del padrón).
-- El dropdown se arma **desde Odoo del perfil activo**: **todos** los impuestos del tenant (orden alfabético).
+- El dropdown se arma **desde Odoo del perfil activo**: **todos** los impuestos del tenant (orden alfabético). La alícuota ya elegida en **Impuesto IVA** de ese comprobante no aparece en Otros Impuestos, en ninguna línea (`IVA 21%` si el IVA es 21; `IVA 10,5%` si es 10,5). El resto de alícuotas, `IVA Adicional` y las percepciones siguen en la lista.
 
 ## Solo encabezado / 1 línea
 
@@ -91,7 +91,7 @@ Al abrir un proceso **nuevo** (sin conversión propia de ese proceso):
 3. La conversión más reciente gana. Se miran unas 100 conversiones recientes. No hay tabla aparte: se lee `process_conversions`.
 4. El id aprendido solo se aplica si sigue existiendo en el catálogo de Odoo del perfil activo. Si no, queda la sugerencia del padrón.
 
-Si corregís el diario y el autosave guarda la conversión, la próxima factura de ese proveedor en otro proceso reusa ese diario. Recargar **el mismo** proceso no vuelve al padrón: manda la conversión guardada.
+Si corregís el diario y el autosave guarda la conversión, la próxima factura de ese proveedor en otro proceso reusa ese diario **en todas las líneas del comprobante** (no solo la primera). Recargar **el mismo** proceso no vuelve al padrón: manda la conversión guardada.
 
 Qué **no** hace este aprendizaje:
 
@@ -113,7 +113,7 @@ Si en **Proveedor** o **Producto** escribís al menos 2 caracteres y ese nombre 
 
 El id nuevo queda elegido en la fila y entra al catálogo del combobox.
 
-En Proveedor, **Crear** aparece **después** de la búsqueda en vivo (`GET /api/partners/search`), para no duplicar un contacto que ya existe. Si el nombre coincide exactamente con uno del catálogo, no se ofrece crear.
+En Proveedor, **Crear** aparece **después** de la búsqueda en vivo (`GET /api/partners/search`), para no duplicar un contacto que ya existe. Si el nombre coincide exactamente con uno del catálogo, no se ofrece crear. Tras crear, se invalida el catálogo Odoo en cache. Al tipear ≥2 caracteres, la lista la manda la búsqueda live (no el catálogo local): un contacto borrado en Odoo **deja de listarse**.
 
 Endpoints: `POST /api/partners` y `POST /api/products`. En otro perfil responden error. Ver [api.md](api.md#post-apipartners).
 
@@ -220,6 +220,15 @@ Cualquier apunte contable en una cuenta por pagar debe tener una fecha límite�
 ```
 
 Completar **fecha de vencimiento** en FacturIA. El import propaga `invoice_date_due` y completa `date_maturity` en apuntes AP/AR. Si sigue fallando, revisar el tipo de cuenta del impuesto IIBB en Odoo.
+
+### Total del proceso mayor que el total en Odoo (falta IIBB / percepción)
+
+**Síntoma (MERITI / 1 línea):** FacturIA trae p.ej. base + IVA 21 % + IIBB → **Total del proceso** correcto, pero Odoo solo queda con base + IVA (falta la percepción).
+
+| Causa | Qué hacer |
+|-------|-----------|
+| Factura de **1 línea** (sin pie): el aviso de impuestos no asignados antes no se veía | Elegí el impuesto en **Otros impuestos** (p.ej. P. IIBB CABA). El aviso amarillo debajo de la tabla lo pide; el **import se bloquea** hasta asignarlo |
+| Monto FacturIA en el total, sin label Odoo en la columna | Mismo: asignar en **Otros impuestos** y reimportar el borrador `draft` |
 
 ### Percepción IIBB (CABA, ARBA, …) no coincide al primer import
 

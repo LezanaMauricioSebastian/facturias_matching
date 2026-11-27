@@ -5,6 +5,7 @@ import {
   tryParseNumericString,
 } from "../utils/index.js";
 import { classifyComprobanteTaxMode } from "../comprobanteTax/totals.js";
+import { missingFacOtrosAssignments } from "../comprobanteTax/otrosBreakdown.js";
 import { groupBounds, isFirstRowOfComprobante } from "../singleLine/index.js";
 import { normalizeComprobanteNumber } from "./documentNumber.js";
 
@@ -102,6 +103,25 @@ export function validateRows(state) {
         return `Fecha inválida en ${k} (fila ${idx + 1}): "${v0}". Debe tener formato ${requiredDateFormat} (también se acepta DD-MM-YYYY o YYYY-MM-DD al cargar).`;
       }
       row[k] = formatDateDDMMYYYY(parts);
+    }
+  }
+
+  // FacturIA trajo IIBB / Perc. IVA / Interno: hay que asignar el impuesto Odoo
+  // en Otros impuestos. Sin eso el total UI incluye el monto y Odoo queda corto
+  // (MERITI 1 línea: pie oculto → aviso invisible → import silencioso).
+  if (!state.excelUser) {
+    for (let idx = 0; idx < rows.length; idx++) {
+      if (!isFirstRowOfComprobante(rows, idx)) continue;
+      const [s, e] = groupBounds(rows, idx);
+      const groupRows = rows.slice(s, e);
+      const missing = missingFacOtrosAssignments(groupRows);
+      if (!missing.length) continue;
+      const doc =
+        String(rows[idx]?.[INV_KEY] ?? "").trim() || `comprobante fila ${idx + 1}`;
+      return (
+        `${doc}: faltan impuestos de la factura en Otros impuestos (${missing.join(", ")}). ` +
+        "Asignalos en la columna antes de importar; si no, el total en Odoo queda corto."
+      );
     }
   }
 

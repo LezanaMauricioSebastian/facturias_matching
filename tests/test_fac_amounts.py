@@ -53,6 +53,26 @@ class TestFacAmounts(unittest.TestCase):
         self.assertEqual(format_fac_amount_for_ui(-0.19), "-0,19")
         self.assertEqual(format_fac_amount_for_ui("15,175"), "15,175")
 
+    def test_format_fac_amount_collapses_es_ar_thousands(self):
+        """CT 121: conversión guardó ``1.550``; no debe reparsearse como 1,55."""
+        from facturia_matching.core.amounts import (
+            canonicalize_row_amounts,
+            format_fac_amount_for_ui,
+            parse_amount_loose,
+        )
+
+        self.assertEqual(format_fac_amount_for_ui("1.550"), "1550")
+        self.assertEqual(format_fac_amount_for_ui("12.257,92"), "12257,92")
+        self.assertAlmostEqual(parse_amount_loose(format_fac_amount_for_ui("1.550")), 1550.0)
+        rows = [
+            {
+                "invoice_line_ids/quantity": "5,095",
+                "invoice_line_ids/price_unit": "1.550",
+            }
+        ]
+        self.assertGreaterEqual(canonicalize_row_amounts(rows), 1)
+        self.assertEqual(rows[0]["invoice_line_ids/price_unit"], "1550")
+
     def test_resolve_fac_item_formats_for_ui(self):
         qty, price = resolve_fac_item_qty_price(
             {"cantidad": 15.175, "precio_unitario": 1457.256, "subtotal_sin_iva": 22113.86}
@@ -60,6 +80,23 @@ class TestFacAmounts(unittest.TestCase):
         self.assertEqual(qty, "15,175")
         self.assertEqual(price, "1457,256")
         self.assertAlmostEqual(parse_amount(price.replace(",", ".")), 1457.256)
+
+    def test_resolve_fac_item_fixes_qty_one_vs_line_net(self):
+        """CT 121 PICADA: OCR cantidad=1 con subtotal ≫ precio unitario."""
+        qty, price = resolve_fac_item_qty_price(
+            {
+                "cantidad": 1,
+                "precio_unitario": 12257.92,
+                "subtotal_sin_iva": 161559.37,
+            }
+        )
+        self.assertEqual(price, "12257,92")
+        from facturia_matching.core.amounts import parse_amount_loose
+
+        q = parse_amount_loose(qty)
+        self.assertIsNotNone(q)
+        self.assertAlmostEqual(q, 161559.37 / 12257.92, places=2)
+        self.assertGreater(q, 1.5)
 
     def test_fac_iva_monto_str_sums_rates(self):
         self.assertEqual(fac_iva_monto_str(FAC_216), "57255.38")

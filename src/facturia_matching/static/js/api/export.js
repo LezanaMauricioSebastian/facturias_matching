@@ -12,11 +12,18 @@ import {
   normalizeIvaPctValue,
 } from "../utils/index.js";
 import {
-  isPepeGastosMode,
   monthNameEsFromDate,
   pepeMontoNumber,
   PEPE_DEFAULT_ESTADO_DEUDA,
 } from "../pepe/gastosUi.js";
+import {
+  loadSheetTabsForAppend,
+  pepePadronCompanyId,
+  selectedSheetTab,
+  usesPepeGastosExport,
+} from "./sheetAppend.js";
+
+export { loadSheetTabsForAppend, selectedSheetTab, usesPepeGastosExport };
 
 const EXCEL_CSV_SKIP_KEYS = new Set(["__add_otro_impuesto", "__solo_encabezado"]);
 
@@ -40,6 +47,14 @@ function csvEscapeCell(value) {
   const s = String(value ?? "");
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+/** Celda para pegar en Excel/Sheets (TSV): sin tabs ni saltos que rompan columnas/filas. */
+function tsvEscapeCell(value) {
+  return String(value ?? "")
+    .replace(/\r\n|\r|\n/g, " ")
+    .replace(/\t/g, " ")
+    .trim();
 }
 
 /** Columnas de la grilla excel_user (sin acciones UI). */
@@ -122,9 +137,6 @@ function pepeConcepto(row) {
 }
 
 /** true si el export debe usar layout Gastos Pepe. */
-export function usesPepeGastosExport(state) {
-  return isPepeGastosMode(state);
-}
 
 /**
  * Una fila de la grilla → valores Pepe Gastos (12 cols).
@@ -160,18 +172,23 @@ export function pepeGastosValuesFromRow(state, row, rIdx = 0) {
   ];
 }
 
-export function buildPepeGastosCsv(state, { includeHeader = true } = {}) {
+function buildPepeGastosText(state, { includeHeader = true, delimiter = ",", bom = true } = {}) {
+  const escape = delimiter === "\t" ? tsvEscapeCell : csvEscapeCell;
   const rows = state?.rows || [];
   const lines = [];
   if (includeHeader) {
-    lines.push(PEPE_GASTOS_COLUMNS.map(csvEscapeCell).join(","));
+    lines.push(PEPE_GASTOS_COLUMNS.map(escape).join(delimiter));
   }
   for (let i = 0; i < rows.length; i++) {
-    lines.push(pepeGastosValuesFromRow(state, rows[i], i).map(csvEscapeCell).join(","));
+    lines.push(pepeGastosValuesFromRow(state, rows[i], i).map(escape).join(delimiter));
   }
   const body = lines.join("\r\n");
-  if (!body) return includeHeader ? "\ufeff" : "";
-  return (includeHeader ? "\ufeff" : "") + body + "\r\n";
+  if (!body) return bom && includeHeader ? "\ufeff" : "";
+  return (bom ? "\ufeff" : "") + body + "\r\n";
+}
+
+export function buildPepeGastosCsv(state, { includeHeader = true } = {}) {
+  return buildPepeGastosText(state, { includeHeader, delimiter: ",", bom: true });
 }
 
 /**
@@ -180,22 +197,35 @@ export function buildPepeGastosCsv(state, { includeHeader = true } = {}) {
  * No usa el formato import Odoo de `/api/csv`.
  */
 export function buildExcelPreviewCsv(state, { includeHeader = true } = {}) {
+  return buildExcelPreviewText(state, { includeHeader, delimiter: ",", bom: true });
+}
+
+/**
+ * TSV de la grilla para pegar en Excel / Google Sheets (Ctrl+V separa columnas).
+ * Sin BOM: en Sheets el BOM queda como carácter raro en A1.
+ */
+export function buildExcelPreviewTsv(state, { includeHeader = true } = {}) {
+  return buildExcelPreviewText(state, { includeHeader, delimiter: "\t", bom: false });
+}
+
+function buildExcelPreviewText(state, { includeHeader = true, delimiter = ",", bom = true } = {}) {
   if (usesPepeGastosExport(state)) {
-    return buildPepeGastosCsv(state, { includeHeader });
+    return buildPepeGastosText(state, { includeHeader, delimiter, bom });
   }
+  const escape = delimiter === "\t" ? tsvEscapeCell : csvEscapeCell;
   const cols = excelPreviewColumns(state);
   const rows = state?.rows || [];
   const lines = [];
   if (includeHeader) {
-    lines.push(cols.map((c) => csvEscapeCell(c.label || c.key)).join(","));
+    lines.push(cols.map((c) => escape(c.label || c.key)).join(delimiter));
   }
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    lines.push(cols.map((c) => csvEscapeCell(excelPreviewCellValue(state, c, row, i))).join(","));
+    lines.push(cols.map((c) => escape(excelPreviewCellValue(state, c, row, i))).join(delimiter));
   }
   const body = lines.join("\r\n");
-  if (!body) return includeHeader ? "\ufeff" : "";
-  return (includeHeader ? "\ufeff" : "") + body + "\r\n";
+  if (!body) return bom && includeHeader ? "\ufeff" : "";
+  return (bom ? "\ufeff" : "") + body + "\r\n";
 }
 
 async function fetchOdooCsvText(state) {
@@ -291,6 +321,88 @@ export async function descargarCsv(state, setStatusFn, validateFn, refs) {
  * En Odoo no usa el CSV de import (`/api/csv`); eso queda para Descargar.
  * @param {{ includeHeader?: boolean }} [opts] — `false` = solo body (sin fila de encabezados).
  */
+/** company_id del padrón Excel (Pepe → 0 si no hay excelPadron). */
+
+/**
+ * Envía las filas de la grilla Pepe a la pestaña elegida vía SA.
+ * Solo `?pepe=1`. Copiar/Descargar CSV sigue disponible como fallback.
+ */
+export async function enviarAGastos(state, setStatusFn, validateFn, refs) {
+  if (!usesPepeGastosExport(state)) {
+    setStatusFn("Enviar al Sheet solo está disponible con ?pepe=1.", "bad");
+    return;
+  }
+  const err = validateFn(state);
+  if (err) {
+    setStatusFn(err, "bad");
+    return;
+  }
+  if (!state.rows?.length) {
+    setStatusFn("No hay filas para enviar al Sheet.", "bad");
+    return;
+  }
+  const tab = selectedSheetTab(refs);
+  if (!tab?.sheet_gid && !tab?.sheet_title) {
+    setStatusFn("Elegí la pestaña del Sheet destino.", "bad");
+    return;
+  }
+  await flushAutoSave(state, refs, setStatusFn);
+  const rows = [];
+  for (let i = 0; i < state.rows.length; i++) {
+    rows.push(pepeGastosValuesFromRow(state, state.rows[i], i));
+  }
+  setStatusFn("Enviando al Sheet…");
+  if (refs?.btnEnviarGastos) refs.btnEnviarGastos.disabled = true;
+  if (refs?.selSheetTab) refs.selSheetTab.disabled = true;
+  if (refs?.btnCopiarCsv) refs.btnCopiarCsv.disabled = true;
+  if (refs?.btnDescargar) refs.btnDescargar.disabled = true;
+  try {
+    const res = await fetch("/api/padron-excel/sheets/append", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        company_id: pepePadronCompanyId(state),
+        rows,
+        sheet_gid: tab.sheet_gid || "",
+        sheet_title: tab.sheet_title || "",
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = data?.detail;
+      const msg =
+        typeof detail === "string"
+          ? detail
+          : Array.isArray(detail)
+            ? detail.map((d) => d?.msg || d).join("; ")
+            : data?.message || `Error HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    const n = data?.appended ?? rows.length;
+    const sheet = data?.sheet_title || tab.sheet_title || "Sheet";
+    setStatusFn(
+      `${n} fila${n === 1 ? "" : "s"} enviada${n === 1 ? "" : "s"} a ${sheet}.`,
+      "ok"
+    );
+  } catch (e) {
+    setStatusFn(e?.message || String(e), "bad");
+  } finally {
+    const hasRows = !!(state.rows && state.rows.length);
+    const tabOk = !!(refs?.selSheetTab && !refs.selSheetTab.hidden && refs.selSheetTab.options?.length);
+    if (refs?.selSheetTab && tabOk) refs.selSheetTab.disabled = false;
+    if (refs?.btnEnviarGastos && !refs.btnEnviarGastos.hidden) {
+      refs.btnEnviarGastos.disabled = !hasRows || !selectedSheetTab(refs);
+    }
+    if (refs?.btnCopiarCsv && hasRows) refs.btnCopiarCsv.disabled = false;
+    if (refs?.btnDescargar && hasRows) refs.btnDescargar.disabled = false;
+  }
+}
+
+/**
+ * Copia la grilla al portapapeles como TSV (tabs) para que Excel/Sheets
+ * separe columnas al pegar. En Odoo no usa el CSV de import (`/api/csv`).
+ * @param {{ includeHeader?: boolean }} [opts] — `false` = solo body (sin fila de encabezados).
+ */
 export async function copiarCsv(state, setStatusFn, validateFn, refs, opts = {}) {
   const includeHeader = opts.includeHeader !== false;
   const err = validateFn(state);
@@ -306,8 +418,8 @@ export async function copiarCsv(state, setStatusFn, validateFn, refs, opts = {})
   setStatusFn("Copiando…");
   if (refs?.btnCopiarCsv) refs.btnCopiarCsv.disabled = true;
   try {
-    // Siempre preview de grilla (labels visibles), también en modo Odoo.
-    const full = buildExcelPreviewCsv(state, { includeHeader: true });
+    // TSV: Ctrl+V en Sheets/Excel abre cada campo en su columna.
+    const full = buildExcelPreviewTsv(state, { includeHeader: true });
     const text = includeHeader ? full : csvBodyOnly(full);
     if (!text.trim()) {
       throw new Error("No hay filas de datos para copiar.");

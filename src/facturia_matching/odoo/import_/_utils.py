@@ -84,11 +84,17 @@ def _date_ddmm_to_iso(raw: Any) -> Optional[str]:
     s = _normalize(raw)
     if not s:
         return None
+    # ISO antes de pasar guiones a barras: si no, 2026-01-15 deja de matchear.
+    iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", s)
+    if iso:
+        yyyy, mm, dd = int(iso.group(1)), int(iso.group(2)), int(iso.group(3))
+        try:
+            return date(yyyy, mm, dd).isoformat()
+        except ValueError:
+            return None
     s = s.replace("-", "/")
     m = _DATE_DD_MM.match(s)
     if not m:
-        if re.match(r"^\d{4}-\d{1,2}-\d{1,2}$", s):
-            return s
         return None
     dd, mm, yyyy = int(m.group(1)), int(m.group(2)), int(m.group(3))
     try:

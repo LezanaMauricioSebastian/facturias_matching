@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from facturia_matching.padron.column_suggest import build_lookup_decisions
 from facturia_matching.padron.template_entrega import (
     facturas_from_json_data,
     project_template,
@@ -1175,3 +1176,274 @@ class TestIntegrationCanList(unittest.TestCase):
         self.assertFalse(
             integration_can_list({"spreadsheet_id": "", "is_active": 1, "deleted_at": None})
         )
+
+
+def _asiento_col(label: str, *, static: str = "") -> dict:
+    return {
+        "header_label": label,
+        "source_type": "static" if static or label != "Fecha" else "canonical",
+        "source_value": static if label != "Fecha" else "cabecera.fecha",
+        "should_repeat": 1,
+        "lookup_suggest": 0,
+    }
+
+
+class TestHolistorAsientoEntrega(unittest.TestCase):
+    def test_plantilla_asiento_cuadra_por_mes(self):
+        columns = [
+            _asiento_col("Fecha"),
+            _asiento_col("Orden"),
+            _asiento_col("Leyenda"),
+            _asiento_col("Numero Asiento"),
+            _asiento_col("Tipo Cod", static="HIVC"),
+            _asiento_col("Cuenta Cod"),
+            _asiento_col("Debe"),
+            _asiento_col("Haber"),
+            _asiento_col("Concepto"),
+        ]
+        template = {"id": 132, "name": "", "sheets": [{"name": "hoja1", "columns": columns}]}
+        facturas = [
+            {
+                "fecha": "29/05/2026",
+                "tipo_comprobante": "A",
+                "subtotal": 100,
+                "iva": 21,
+                "total": 121,
+                "proveedor": {"razon_social": "MERCADOLIBRE S.R.L.", "cuit": "30703088534"},
+            },
+            {
+                "fecha": "29/05/2026",
+                "tipo_comprobante": "NC B",
+                "subtotal": 0,
+                "iva": 0,
+                "total": 50,
+                "proveedor": {"razon_social": "MERCADOLIBRE S.R.L.", "cuit": "30703088534"},
+            },
+            {
+                "fecha": "06/06/2026",
+                "tipo_comprobante": "B",
+                "subtotal": 0,
+                "iva": 0,
+                "total": 80,
+                "proveedor": {"razon_social": "SALA OSVALDO OSCAR", "cuit": "20323316024"},
+            },
+        ]
+        with patch(
+            "facturia_matching.padron.holistor.holistor_asientos.resolve_padron",
+            return_value=[],
+        ):
+            sheets = project_template(template, facturas, [])
+        rows = sheets[0]["rows"]
+        self.assertEqual(len(rows), 5)
+        mayo = [r for r in rows if r["Numero Asiento"] == "1"]
+        junio = [r for r in rows if r["Numero Asiento"] == "2"]
+        self.assertEqual(
+            [(r["Cuenta Cod"], r["Debe"], r["Haber"]) for r in mayo],
+            [
+                ("1.1.5.01.000", "50,00", ""),
+                ("1.1.4.02.001", "21,00", ""),
+                ("2.1.1.01.001", "", "71,00"),
+            ],
+        )
+        self.assertTrue(all(r["Tipo Cod"] == "HIVC" and r["Fecha"] == "31/05/2026" for r in mayo))
+        self.assertEqual(
+            [(r["Cuenta Cod"], r["Debe"], r["Haber"], r["Fecha"]) for r in junio],
+            [
+                ("1.1.5.01.000", "80,00", "", "30/06/2026"),
+                ("2.1.1.01.001", "", "80,00", "30/06/2026"),
+            ],
+        )
+
+
+class TestProveedorNoCaeEnOtros(unittest.TestCase):
+    def test_ia_no_elige_otros_si_no_es_la_empresa(self):
+        columns = [
+            {
+                "header_label": "Proveedor",
+                "source_type": "canonical",
+                "source_value": "cabecera.proveedor.razon_social",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Proveedores",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "proveedores", "proveedores"): {
+                "by_key": {},
+                "options": ["Mercado Libre", "Otros", "BAI Logistica", "FEMSA"],
+            }
+        }
+        facturas = [
+            {"proveedor": {"razon_social": "DON GASTON SA"}},
+            {"proveedor": {}},
+            {"proveedor": {"razon_social": "MERCADOLIBRE S.R.L."}},
+            {"proveedor": {"razon_social": "BAI Logistica S.A."}},
+            {"proveedor": {"razon_social": "Coca-Cola FEMSA de Buenos Aires S.A."}},
+        ]
+
+        def fake_ai(*, columns, proveedor, descripciones, examples, company_id=0):
+            name = columns[0]["name"]
+            invoice = str(columns[0].get("invoice_name") or proveedor).upper().replace(" ", "")
+            if "MERCADOLIBRE" in invoice:
+                return {name: "Mercado Libre"}
+            if "FEMSA" in invoice:
+                return {name: "FEMSA"}
+            return {name: "Otros"}
+
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            side_effect=fake_ai,
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Proveedor")], "")
+        self.assertEqual(decisions[(1, "Proveedor")], "")
+        self.assertEqual(decisions[(2, "Proveedor")], "Mercado Libre")
+        self.assertEqual(decisions[(3, "Proveedor")], "BAI Logistica")
+        self.assertEqual(decisions[(4, "Proveedor")], "FEMSA")
+
+    def test_tilde_ia_vacia_cae_a_fuzzy_concepto(self):
+        """Tilde ON + IA apagada/vacía → historial/fuzzy, no celda amarilla vacía."""
+        columns = [
+            {
+                "header_label": "Concepto",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Conceptos",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "alquiler de local"}],
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={},
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Concepto")], "Alquiler")
+
+    def test_tilde_ia_vacia_cae_a_historial_concepto(self):
+        columns = [
+            {
+                "header_label": "Concepto",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Conceptos",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "factura sin match fuzzy"}],
+            }
+        ]
+        gastos = [
+            {
+                "proveedor": "ACME",
+                "concepto": "Servicios",
+                "categoria": "",
+                "descripcion": "",
+                "valores": {"concepto": "Servicios"},
+            },
+            {
+                "proveedor": "ACME",
+                "concepto": "Servicios",
+                "categoria": "",
+                "descripcion": "",
+                "valores": {"concepto": "Servicios"},
+            },
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={},
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=gastos,
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Concepto")], "Servicios")
+
+    def test_tilde_ia_otros_cae_a_fuzzy_proveedor_misma_empresa(self):
+        """IA elige «Otros»; si fuzzy reconoce la empresa, se llena. DON GASTON sigue vacío."""
+        columns = [
+            {
+                "header_label": "Proveedor",
+                "source_type": "canonical",
+                "source_value": "cabecera.proveedor.razon_social",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Proveedores",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "proveedores", "proveedores"): {
+                "by_key": {},
+                "options": ["Mercado Libre", "Otros", "FEMSA"],
+            }
+        }
+        facturas = [
+            {"proveedor": {"razon_social": "DON GASTON SA"}},
+            {"proveedor": {"razon_social": "Coca-Cola FEMSA de Buenos Aires S.A."}},
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Proveedor": "Otros"},
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Proveedor")], "")
+        self.assertEqual(decisions[(1, "Proveedor")], "FEMSA")

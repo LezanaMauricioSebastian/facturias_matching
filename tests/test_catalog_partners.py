@@ -90,11 +90,11 @@ class TestPartnerCatalogPagination(unittest.TestCase):
         ids = {r["id"] for r in rows}
         self.assertEqual(ids, {1, 2, 3, 99})
 
-    @patch("facturia_matching.odoo.catalog.odoo_search_read")
-    @patch("facturia_matching.odoo.catalog.get_odoo_uid_from_config", return_value=2)
-    @patch("facturia_matching.odoo.catalog.is_odoo_config_ready", return_value=True)
-    @patch("facturia_matching.odoo.catalog.get_odoo_main_config", return_value={"db": "x"})
-    @patch("facturia_matching.odoo.catalog.current_odoo_profile", return_value="aliare")
+    @patch("facturia_matching.odoo.catalog_resolve.odoo_search_read")
+    @patch("facturia_matching.odoo.catalog_resolve.get_odoo_uid_from_config", return_value=2)
+    @patch("facturia_matching.odoo.catalog_resolve.is_odoo_config_ready", return_value=True)
+    @patch("facturia_matching.odoo.catalog_resolve.get_odoo_main_config", return_value={"db": "x"})
+    @patch("facturia_matching.odoo.catalog_resolve.current_odoo_profile", return_value="aliare")
     def test_search_partners_by_query_tokens(self, *_mocks):
         from facturia_matching.odoo.catalog import search_partners_by_query
 
@@ -104,11 +104,12 @@ class TestPartnerCatalogPagination(unittest.TestCase):
             captured["domain"] = domain
             return [{"id": 7, "name": "GORDON DAN ALAN", "vat": "20-41316809-1"}]
 
-        with patch("facturia_matching.odoo.catalog.odoo_search_read", side_effect=fake_sr):
+        with patch("facturia_matching.odoo.catalog_resolve.odoo_search_read", side_effect=fake_sr):
             rows = search_partners_by_query("dan alan")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["name"], "GORDON DAN ALAN")
         self.assertIn("&", captured["domain"])
+        self.assertIn(("active", "=", True), captured["domain"])
         self.assertTrue(any(t[0] == "name" and t[2] == "dan" for t in captured["domain"] if isinstance(t, tuple)))
 
 

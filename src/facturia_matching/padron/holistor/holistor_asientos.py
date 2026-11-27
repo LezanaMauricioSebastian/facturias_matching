@@ -1,0 +1,748 @@
+"""Asiento resumen mensual Holistor (Importar → Asientos).
+
+CSV canónico / filas clasificadas → líneas Debe/Haber → XLSX plantilla Holistor.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from openpyxl import Workbook
+
+from facturia_matching.padron.holistor.holistor_plan import is_imputable, plan_loaded
+from facturia_matching.padron.holistor.paths import resolve_holistor_file
+
+HOLISTOR_ASIENTO_COLUMNS: List[str] = [
+    "Fecha",
+    "Orden",
+    "Leyenda",
+    "Número Asiento",
+    "Tipo Cód.",
+    "Cuenta Cód.",
+    "Debe",
+    "Haber",
+    "Fecha Alternativa",
+    "CC Cód.",
+    "Anticuación",
+    "Unidades",
+    "Concepto",
+]
+
+HOLISTOR_TIPOS: Dict[str, str] = {
+    "HAPE": "Apertura",
+    "HAUT": "Automático",
+    "HCIE": "Cierre",
+    "HCMV": "Costo",
+    "HIMPO": "Importado",
+    "HIVC": "IVA Compras",
+    "HIVV": "IVA Ventas",
+    "HOTR": "Otro",
+    "HRPG": "Refundición de Pérdidas y Ganancias",
+    "HRT6": "Ajuste por Inflación",
+    "HSYJ": "Sueldos y Jornales",
+    "HUSR": "Manual",
+}
+
+_MONEY_Q = Decimal("0.01")
+_NUM_RE = re.compile(
+    r"[-+]?\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|"
+    r"[-+]?\d+(?:,\d+)?|"
+    r"[-+]?\d+(?:\.\d+)?"
+)
+
+
+def _env(name: str, *aliases: str, default: str = "") -> str:
+    for key in (name, *aliases):
+        val = (os.getenv(key) or "").strip()
+        if val:
+            return val
+    return default
+
+
+def default_proveedores_cuenta() -> str:
+    return _env("HOLISTOR_PROVEEDORES_CUENTA", default="2.1.1.01.001")
+
+
+def default_iva_cuenta() -> str:
+    return _env("HOLISTOR_IVA_CUENTA", default="1.1.4.02.001")
+
+
+def default_mercaderia_cuenta() -> str:
+    return _env("HOLISTOR_MERCADERIA_CUENTA", default="1.1.5.01.000")
+
+
+def default_tipo_asiento() -> str:
+    return _env("HOLISTOR_TIPO_ASIENTO", default="HIVC")
+
+
+def parse_money(raw: Any) -> Decimal:
+    if raw is None or raw == "":
+        return Decimal("0")
+    if isinstance(raw, Decimal):
+        return raw.quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    if isinstance(raw, (int, float)):
+        return Decimal(str(raw)).quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    s = str(raw).strip().replace("$", "").replace(" ", "")
+    if not s:
+        return Decimal("0")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return Decimal(s).quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    except Exception:
+        m = _NUM_RE.search(str(raw))
+        return parse_money(m.group(0)) if m else Decimal("0")
+
+
+def format_holistor_money(amount: Decimal) -> str:
+    """Holistor suele aceptar decimal con coma; exportamos string es-AR sin símbolo."""
+    n = amount.quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    neg = n < 0
+    n = abs(n)
+    ints, frac = f"{n:.2f}".split(".")
+    groups: List[str] = []
+    while ints:
+        groups.insert(0, ints[-3:])
+        ints = ints[:-3]
+    body = ".".join(groups) + "," + frac
+    return ("-" if neg else "") + body
+
+
+def parse_date(raw: Any) -> Optional[date]:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    s = str(raw).strip()
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y", "%d-%m-%y"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def month_end(d: date) -> date:
+    if d.month == 12:
+        return date(d.year, 12, 31)
+    first_next = date(d.year, d.month + 1, 1)
+    return first_next.fromordinal(first_next.toordinal() - 1)
+
+
+def format_date_holistor(d: date) -> str:
+    return d.strftime("%d/%m/%Y")
+
+
+def _norm_cuit(raw: Any) -> str:
+    return re.sub(r"\D+", "", str(raw or ""))
+
+
+# AFIP códigos frecuentes de nota de crédito (compras / ventas).
+_AFIP_CREDIT_NOTE_CODES = {
+    "3",
+    "8",
+    "13",
+    "21",
+    "28",
+    "33",
+    "43",
+    "44",
+    "45",
+    "49",
+    "53",
+    "61",
+    "63",
+    "70",
+    "83",
+    "90",
+    "110",
+    "113",
+    "203",
+    "208",
+    "213",
+}
+
+
+def _truthy_flag(raw: Any) -> bool:
+    if raw is True or raw == 1:
+        return True
+    s = str(raw or "").strip().lower()
+    return s in {"1", "true", "yes", "si", "sí", "nc", "credit_note"}
+
+
+def _is_credit_note(row: Mapping[str, Any]) -> bool:
+    """Detecta NC por flag, texto, código AFIP o voucher_type."""
+    for key in (
+        "es_nc",
+        "is_credit_note",
+        "is_nc",
+        "nota_credito",
+        "credit_note",
+    ):
+        if key in row and _truthy_flag(row.get(key)):
+            return True
+
+    for key in (
+        "tipo_comprobante",
+        "tipo",
+        "doc_type",
+        "Tipo",
+        "voucher_type",
+        "comprobante_tipo",
+        "tipo_cbte",
+        "CbteTipo",
+        "cbte_tipo",
+        "__fac_tipo",
+    ):
+        val = str(row.get(key) or "").strip().lower()
+        if not val:
+            continue
+        if val in _AFIP_CREDIT_NOTE_CODES:
+            return True
+        if val in {"nc", "n/c", "n.c.", "n.c", "credit_note", "creditnote", "nota_credito"}:
+            return True
+        # ARCA manda «NC B», «NC A», «NCB» (no el texto «nota de crédito»).
+        compact = val.replace(" ", "").replace("-", "").replace("_", "")
+        if compact in {"nc", "nca", "ncb", "ncc", "ncm", "nce"}:
+            return True
+        if "credit" in val:
+            return True
+        if "crédito" in val or "credito" in val:
+            return True
+        if "nota" in val and "cred" in val:
+            return True
+
+    letra = str(row.get("letra") or row.get("Letra") or "").strip().upper()
+    if letra == "NC":
+        return True
+    return False
+
+
+def _normalize_nc_amounts(
+    row: Mapping[str, Any],
+    total: Decimal,
+    neto: Decimal,
+    iva: Decimal,
+) -> Tuple[bool, Decimal, Decimal, Decimal]:
+    """Una sola inversión: abs(montos) + flag NC.
+
+    Evita el doble negativo cuando Claude manda NC tipada **y** importes < 0.
+    """
+    typed = _is_credit_note(row)
+    signed = total < 0 or (neto < 0 and iva <= 0)
+    is_nc = typed or signed
+    return is_nc, abs(total), abs(neto), abs(iva)
+
+
+@dataclass
+class PadronCuentaRow:
+    cuit: str = ""
+    razon_social: str = ""
+    cuenta_cod: str = ""
+    cuenta_nombre: str = ""
+    concepto_default: str = ""
+
+
+def padron_row_from_mapping(raw: Mapping[str, Any]) -> PadronCuentaRow:
+    return PadronCuentaRow(
+        cuit=_norm_cuit(
+            raw.get("cuit")
+            or raw.get("CUIT")
+            or raw.get("cuit_proveedor")
+            or raw.get("vat")
+            or raw.get("Vat")
+        ),
+        razon_social=str(
+            raw.get("razon_social")
+            or raw.get("proveedor")
+            or raw.get("nombre")
+            or raw.get("name")
+            or ""
+        ).strip(),
+        cuenta_cod=str(
+            raw.get("cuenta_cod")
+            or raw.get("cuenta_contable")
+            or raw.get("Cuenta Cód.")
+            or raw.get("account_code")
+            or ""
+        ).strip(),
+        cuenta_nombre=str(
+            raw.get("cuenta_nombre") or raw.get("cuenta") or raw.get("account_name") or ""
+        ).strip(),
+        concepto_default=str(
+            raw.get("concepto_default") or raw.get("concepto") or ""
+        ).strip(),
+    )
+
+
+def padron_from_rows(rows: Sequence[Mapping[str, Any]]) -> List[PadronCuentaRow]:
+    """Padrón inline (cualquier estudio): lista de dicts → filas tipadas."""
+    out: List[PadronCuentaRow] = []
+    for raw in rows or ():
+        if not isinstance(raw, Mapping):
+            continue
+        row = padron_row_from_mapping(raw)
+        if row.cuenta_cod and (row.cuit or row.razon_social):
+            out.append(row)
+    return out
+
+
+def load_padron_proveedores_cuentas(path: Path) -> List[PadronCuentaRow]:
+    rows: List[PadronCuentaRow] = []
+    with Path(path).open(newline="", encoding="utf-8") as f:
+        for raw in csv.DictReader(f):
+            rows.append(padron_row_from_mapping(raw))
+    return rows
+
+
+def resolve_padron(
+    *,
+    padron_rows: Optional[Sequence[Mapping[str, Any]]] = None,
+    padron_path: Optional[str | Path] = None,
+    use_default_file: bool = True,
+) -> List[PadronCuentaRow]:
+    """Prioridad: ``padron_rows`` → path explícito → archivo default (si existe)."""
+    if padron_rows:
+        return padron_from_rows(padron_rows)
+    if padron_path:
+        p = Path(padron_path)
+        return load_padron_proveedores_cuentas(p) if p.is_file() else []
+    if use_default_file:
+        p = default_padron_path()
+        return load_padron_proveedores_cuentas(p) if p.is_file() else []
+    return []
+
+
+def match_cuenta_for_row(
+    row: Mapping[str, Any],
+    padron: Sequence[PadronCuentaRow],
+) -> Tuple[str, str, str]:
+    """Devuelve (cuenta_cod, cuenta_nombre, match_source)."""
+    explicit = str(
+        row.get("cuenta_cod")
+        or row.get("cuenta_contable")
+        or row.get("Cuenta Cód.")
+        or row.get("invoice_line_ids/account_id")
+        or row.get("account_id")
+        or ""
+    ).strip()
+    if explicit:
+        name = str(row.get("cuenta_nombre") or row.get("cuenta") or "").strip()
+        return explicit, name, "explicit"
+
+    cuit = _norm_cuit(
+        row.get("cuit")
+        or row.get("CUIT")
+        or row.get("cuit_proveedor")
+        or row.get("vat")
+        or row.get("Vat")
+        or row.get("__fac_cuit")
+    )
+    if cuit:
+        for p in padron:
+            if p.cuit and p.cuit == cuit and p.cuenta_cod:
+                return p.cuenta_cod, p.cuenta_nombre, "cuit"
+
+    nombre = str(
+        row.get("proveedor_match")
+        or row.get("proveedor")
+        or row.get("Nombre de Proveedor")
+        or row.get("__excel_proveedor")
+        or row.get("partner_name")
+        or row.get("razon_social")
+        or ""
+    ).strip().lower()
+    if nombre:
+        for p in padron:
+            rs = p.razon_social.lower()
+            if not rs:
+                continue
+            if rs == nombre or rs in nombre or nombre in rs:
+                if p.cuenta_cod:
+                    return p.cuenta_cod, p.cuenta_nombre, "nombre"
+    return "", "", ""
+
+
+@dataclass
+class AsientoLine:
+    fecha: str
+    orden: int
+    leyenda: str
+    numero_asiento: int
+    tipo_cod: str
+    cuenta_cod: str
+    debe: Decimal = Decimal("0")
+    haber: Decimal = Decimal("0")
+    concepto: str = ""
+    fecha_alternativa: str = ""
+    cc_cod: str = ""
+    anticuacion: str = ""
+    unidades: str = ""
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "Fecha": self.fecha,
+            "Orden": self.orden,
+            "Leyenda": self.leyenda,
+            "Número Asiento": self.numero_asiento,
+            "Tipo Cód.": self.tipo_cod,
+            "Cuenta Cód.": self.cuenta_cod,
+            "Debe": format_holistor_money(self.debe) if self.debe else "",
+            "Haber": format_holistor_money(self.haber) if self.haber else "",
+            "Fecha Alternativa": self.fecha_alternativa,
+            "CC Cód.": self.cc_cod,
+            "Anticuación": self.anticuacion,
+            "Unidades": self.unidades,
+            "Concepto": self.concepto,
+        }
+
+    def as_row_list(self) -> List[Any]:
+        d = self.as_dict()
+        return [d[c] for c in HOLISTOR_ASIENTO_COLUMNS]
+
+
+@dataclass
+class BuildResult:
+    lines: List[AsientoLine] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    unclassified: List[Dict[str, Any]] = field(default_factory=list)
+    totals: Dict[str, str] = field(default_factory=dict)
+
+    @property
+    def balanced(self) -> bool:
+        debe = sum((ln.debe for ln in self.lines), Decimal("0"))
+        haber = sum((ln.haber for ln in self.lines), Decimal("0"))
+        return debe == haber
+
+
+def _row_amounts(row: Mapping[str, Any]) -> Tuple[Decimal, Decimal, Decimal]:
+    """(total, neto, iva)."""
+    total = parse_money(
+        row.get("total")
+        or row.get("monto")
+        or row.get("Monto")
+        or row.get("amount_total")
+        or row.get("importe_total")
+        or row.get("__fac_total")
+    )
+    iva = parse_money(
+        row.get("iva")
+        or row.get("iva_monto")
+        or row.get("amount_tax")
+        or row.get("IVA")
+        or row.get("__fac_iva_monto")
+    )
+    neto = parse_money(
+        row.get("neto")
+        or row.get("subtotal")
+        or row.get("Subtotal")
+        or row.get("amount_untaxed")
+        or row.get("importe_neto")
+        or row.get("__fac_subtotal")
+        or row.get("__fac_neto")
+    )
+    if neto == 0 and total:
+        neto = (total - iva).quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    if total == 0 and (neto or iva):
+        total = (neto + iva).quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    return total, neto, iva
+
+
+def build_asiento_resumen_compras(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    padron: Sequence[PadronCuentaRow] = (),
+    fecha: Optional[date] = None,
+    numero_asiento: int = 1,
+    tipo_cod: Optional[str] = None,
+    leyenda: Optional[str] = None,
+    proveedores_cuenta: Optional[str] = None,
+    iva_cuenta: Optional[str] = None,
+    default_cuenta: Optional[str] = None,
+    year_month: Optional[str] = None,
+) -> BuildResult:
+    """Agrega filas clasificadas a un asiento resumen Holistor (un mes).
+
+    year_month: ``YYYY-MM`` para filtrar; si None usa todas las filas con fecha parseable
+    y toma el mes de la primera / de ``fecha``.
+    """
+    result = BuildResult()
+    tipo = (tipo_cod or default_tipo_asiento()).strip() or "HIVC"
+    prov_cta = (proveedores_cuenta or default_proveedores_cuenta()).strip()
+    iva_cta = (iva_cuenta or default_iva_cuenta()).strip()
+    fallback_cta = (default_cuenta or default_mercaderia_cuenta()).strip()
+
+    filtered: List[Mapping[str, Any]] = []
+    inferred_month: Optional[Tuple[int, int]] = None
+    if year_month:
+        try:
+            y, m = year_month.split("-", 1)
+            inferred_month = (int(y), int(m))
+        except ValueError:
+            result.warnings.append(f"year_month inválido: {year_month}")
+
+    for row in rows:
+        d = parse_date(row.get("fecha") or row.get("Fecha") or row.get("invoice_date"))
+        if inferred_month and d and (d.year, d.month) != inferred_month:
+            continue
+        if d and inferred_month is None and year_month is None:
+            inferred_month = (d.year, d.month)
+        filtered.append(row)
+
+    if not filtered:
+        result.warnings.append("No hay filas para el período.")
+        return result
+
+    if fecha is None:
+        if inferred_month:
+            fecha = month_end(date(inferred_month[0], inferred_month[1], 1))
+        else:
+            fechas = [
+                parse_date(r.get("fecha") or r.get("Fecha") or r.get("invoice_date"))
+                for r in filtered
+            ]
+            fechas = [d for d in fechas if d]
+            fecha = month_end(max(fechas)) if fechas else date.today()
+
+    fecha_s = format_date_holistor(fecha)
+    mes_nombre = (
+        "enero febrero marzo abril mayo junio julio agosto "
+        "septiembre octubre noviembre diciembre"
+    ).split()[fecha.month - 1]
+    ley = leyenda or f"Compras ARCA {mes_nombre} {fecha.year}"
+
+    total_proveedores = Decimal("0")
+    total_iva = Decimal("0")
+    por_cuenta: Dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    cuenta_names: Dict[str, str] = {}
+
+    for row in filtered:
+        total, neto, iva = _row_amounts(row)
+        is_nc, total, neto, iva = _normalize_nc_amounts(row, total, neto, iva)
+        sign = Decimal("-1") if is_nc else Decimal("1")
+        total_proveedores += sign * total
+        total_iva += sign * iva
+
+        cuenta_cod, cuenta_nombre, src = match_cuenta_for_row(row, padron)
+        if not cuenta_cod:
+            if not fallback_cta:
+                result.unclassified.append(
+                    {
+                        "proveedor": (
+                            row.get("proveedor_match")
+                            or row.get("proveedor")
+                            or row.get("Nombre de Proveedor")
+                        ),
+                        "cuit": row.get("cuit") or row.get("CUIT"),
+                        "total": str(total),
+                        "motivo": "sin_match_padron",
+                    }
+                )
+                result.warnings.append(
+                    "Fila sin cuenta y sin default_cuenta: no se imputó el neto."
+                )
+                continue
+            cuenta_cod = fallback_cta
+            cuenta_nombre = cuenta_nombre or "Cuenta default (sin match padrón)"
+            src = "default"
+            result.unclassified.append(
+                {
+                    "proveedor": (
+                        row.get("proveedor_match")
+                        or row.get("proveedor")
+                        or row.get("Nombre de Proveedor")
+                    ),
+                    "cuit": row.get("cuit") or row.get("CUIT"),
+                    "total": str(total),
+                    "tipo": row.get("tipo_comprobante") or row.get("tipo") or "",
+                    "motivo": "sin_match_padron",
+                }
+            )
+        # Solo validar imputable si hay plan cargado (evita falsos positivos en Cloud Run).
+        if plan_loaded() and cuenta_cod and not is_imputable(cuenta_cod):
+            result.warnings.append(
+                f"Cuenta {cuenta_cod} no figura como imputable en el plan de cuentas."
+            )
+        por_cuenta[cuenta_cod] += sign * neto
+        if cuenta_nombre:
+            cuenta_names[cuenta_cod] = cuenta_nombre
+        elif src:
+            cuenta_names.setdefault(cuenta_cod, src)
+
+    # Armar líneas: Debe (cuentas + IVA) / Haber (proveedores)
+    lines: List[AsientoLine] = []
+    orden = 1
+    for cta, monto in sorted(por_cuenta.items(), key=lambda kv: kv[0]):
+        if monto == 0:
+            continue
+        if monto > 0:
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=cta,
+                    debe=monto,
+                    concepto=cuenta_names.get(cta, ""),
+                )
+            )
+        else:
+            # NC neta: cuenta al haber
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=cta,
+                    haber=abs(monto),
+                    concepto=cuenta_names.get(cta, ""),
+                )
+            )
+        orden += 1
+
+    if total_iva != 0:
+        if total_iva > 0:
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=iva_cta,
+                    debe=total_iva,
+                    concepto="IVA Crédito Fiscal",
+                )
+            )
+        else:
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=iva_cta,
+                    haber=abs(total_iva),
+                    concepto="IVA Crédito Fiscal",
+                )
+            )
+        orden += 1
+
+    if total_proveedores != 0:
+        if total_proveedores > 0:
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=prov_cta,
+                    haber=total_proveedores,
+                    concepto="Proveedores",
+                )
+            )
+        else:
+            lines.append(
+                AsientoLine(
+                    fecha=fecha_s,
+                    orden=orden,
+                    leyenda=ley,
+                    numero_asiento=numero_asiento,
+                    tipo_cod=tipo,
+                    cuenta_cod=prov_cta,
+                    debe=abs(total_proveedores),
+                    concepto="Proveedores",
+                )
+            )
+
+    result.lines = lines
+    debe = sum((ln.debe for ln in lines), Decimal("0"))
+    haber = sum((ln.haber for ln in lines), Decimal("0"))
+    result.totals = {
+        "debe": format_holistor_money(debe),
+        "haber": format_holistor_money(haber),
+        "diferencia": format_holistor_money(debe - haber),
+        "fecha": fecha_s,
+        "leyenda": ley,
+        "tipo_cod": tipo,
+        "filas_origen": str(len(filtered)),
+    }
+    if debe != haber:
+        result.warnings.append(
+            f"Asiento descuadrado: Debe {result.totals['debe']} ≠ Haber {result.totals['haber']}"
+        )
+    if plan_loaded():
+        for cta in (prov_cta, iva_cta):
+            if cta and not is_imputable(cta):
+                result.warnings.append(
+                    f"Cuenta sistema {cta} no imputable en el plan de cuentas."
+                )
+    return result
+
+
+def lines_to_xlsx_bytes(lines: Sequence[AsientoLine]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Asientos"
+    ws.append(HOLISTOR_ASIENTO_COLUMNS)
+    for ln in lines:
+        ws.append(ln.as_row_list())
+
+    ws2 = wb.create_sheet("Tipos de asiento")
+    for cod, nombre in HOLISTOR_TIPOS.items():
+        ws2.append([cod, nombre])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def lines_to_csv_string(lines: Sequence[AsientoLine]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(HOLISTOR_ASIENTO_COLUMNS)
+    for ln in lines:
+        writer.writerow(ln.as_row_list())
+    return buf.getvalue()
+
+
+def build_preview_payload(result: BuildResult) -> Dict[str, Any]:
+    return {
+        "ok": result.balanced and not any("descuadrado" in w.lower() for w in result.warnings),
+        "balanced": result.balanced,
+        "totals": result.totals,
+        "warnings": result.warnings,
+        "unclassified": result.unclassified,
+        "lines": [ln.as_dict() for ln in result.lines],
+        "columns": HOLISTOR_ASIENTO_COLUMNS,
+    }
+
+
+def default_padron_path() -> Path:
+    """Padrón CSV: ``HOLISTOR_PADRON_CUENTAS`` → package data → docs/fixtures."""
+    return resolve_holistor_file(
+        "padron_proveedores_cuentas.csv",
+        env_var="HOLISTOR_PADRON_CUENTAS",
+    )

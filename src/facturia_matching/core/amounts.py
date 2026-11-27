@@ -178,6 +178,7 @@ def format_fac_amount_for_ui(raw: Any) -> str:
     """
     Número FacturIA → string inequívoco para la UI / parse_amount_loose.
     Usa coma decimal (sin separador de miles) para que `15.175` no se lea como 15175.
+    Strings es-AR con miles (``1.550``) pasan por ``parse_amount_loose`` → ``1550``.
     """
     if raw is None:
         return ""
@@ -189,17 +190,52 @@ def format_fac_amount_for_ui(raw: Any) -> str:
         s = normalize(raw)
         if not s or s.lower() == "nan":
             return ""
+        # Con coma ya es UI inequívoca; no re-formatear (conserva decimales tipeados).
         if "," in s:
-            return s
-        n = parse_amount(s)
-        if n is None:
-            return s
+            # Igual colapsar miles si vino ``1.550,00`` → reescribir sin miles.
+            n = parse_amount_loose(s)
+            if n is None:
+                return s
+        else:
+            # ``1.550`` (miles) o ``1457.256`` (decimal US): loose, no parse_amount.
+            n = parse_amount_loose(s)
+            if n is None:
+                return s
     if abs(n) < 1e-12:
         return "0"
     formatted = f"{n:.6f}".rstrip("0").rstrip(".")
     if not formatted or formatted == "-":
         return "0"
     return formatted.replace(".", ",")
+
+
+_AMOUNT_ROW_KEYS_CANON = (
+    "invoice_line_ids/quantity",
+    "invoice_line_ids/price_unit",
+    "iva_monto",
+    "otros_impuestos_monto",
+)
+
+
+def canonicalize_row_amounts(rows: List[Dict[str, Any]]) -> int:
+    """Reescribe montos de conversión vieja a formato UI sin miles (CT 121: ``1.550``→``1550``)."""
+    fixed = 0
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        keys = list(_AMOUNT_ROW_KEYS_CANON)
+        for k in list(row.keys()):
+            if is_otros_monto_row_key(str(k)) and k not in keys:
+                keys.append(str(k))
+        for key in keys:
+            raw = row.get(key)
+            if raw is None or str(raw).strip() == "":
+                continue
+            canon = format_fac_amount_for_ui(raw)
+            if canon != str(raw).strip():
+                row[key] = canon
+                fixed += 1
+    return fixed
 
 
 def format_amount_for_odoo_csv(raw: Any, *, money: bool = False) -> str:
@@ -264,6 +300,8 @@ def resolve_fac_item_qty_price(item: Dict[str, Any]) -> tuple[str, str]:
     """
     Cantidad y precio unitario para fila UI desde ítem FacturIA.
     Si precio_unitario falta, deriva de subtotal_sin_iva ÷ cantidad.
+    Si OCR dejó ``cantidad=1`` pero el neto de línea implica otra cantidad
+    (CT 121 PICADA: 1 × 12257,92 vs subtotal ~161559), corrige la cantidad.
     """
     if not isinstance(item, dict):
         return "", ""
@@ -277,6 +315,20 @@ def resolve_fac_item_qty_price(item: Dict[str, Any]) -> tuple[str, str]:
     line_net = parse_amount(item.get("subtotal_sin_iva"))
     if line_net is None:
         line_net = parse_amount(item.get("subtotal"))
+
+    if (
+        price is not None
+        and price != 0
+        and line_net is not None
+        and line_net > 0
+        and qty is not None
+        and abs(qty - 1.0) < 1e-9
+    ):
+        implied_qty = round(line_net / price, 4)
+        product = qty * price
+        if implied_qty > 1.5 and abs(product - line_net) / line_net > 0.05:
+            qty = implied_qty
+            qty_raw = implied_qty
 
     if price is not None and price != 0:
         q_out = (
@@ -346,6 +398,99 @@ def fac_iva_monto_str(fac: Dict[str, Any]) -> str:
 
 def otros_impuesto_monto_key(n: int) -> str:
     return "otros_impuestos_monto" if n == 1 else f"otros_impuestos_{n}_monto"
+
+
+def otros_impuesto_label_key(n: int) -> str:
+    return "otros_impuestos" if n == 1 else f"otros_impuestos_{n}"
+
+
+FAC_AMOUNT_LABELS: Dict[str, str] = {
+    "percepcion_iibb": "IIBB",
+    "percepcion_iva": "Percepción IVA",
+    "otros_tributos": "Impuesto Interno",
+}
+
+
+def _slot_n_from_monto_key(mk: Any) -> Optional[int]:
+    key = str(mk or "").strip()
+    if key == "otros_impuestos_monto":
+        return 1
+    m = re.match(r"^otros_impuestos_(\d+)_monto$", key)
+    return int(m.group(1)) if m else None
+
+
+def _slot_label(row: Dict[str, Any], n: int) -> str:
+    return normalize(row.get(otros_impuesto_label_key(n)))
+
+
+def _is_pie_mirror_slot(row: Dict[str, Any], n: int, group_rows: List[Dict[str, Any]]) -> bool:
+    if not group_rows or row is not group_rows[0]:
+        return False
+    return bool(row.get(f"__otros_pie_mirror_{n}"))
+
+
+def _slot_covers_fac_amount_key(
+    group_rows: List[Dict[str, Any]],
+    slot_n: int,
+    amount_key: str,
+) -> bool:
+    for row in group_rows:
+        if not isinstance(row, dict):
+            continue
+        if _is_pie_mirror_slot(row, slot_n, group_rows):
+            continue
+        lab = _slot_label(row, slot_n)
+        if not lab:
+            continue
+        key = amount_key_for_odoo_label(lab)
+        if not key or key == amount_key:
+            return True
+    return False
+
+
+def missing_fac_otros_assignments(group_rows: List[Dict[str, Any]]) -> List[str]:
+    """
+    Impuestos FacturIA (__fac_percepciones) sin label Odoo cubriendo el amount_key.
+    Paridad con missingFacOtrosAssignments (static/js/comprobanteTax/otrosBreakdown.js).
+    """
+    if not group_rows:
+        return []
+    first = group_rows[0]
+    if not isinstance(first, dict):
+        return []
+    percs = first.get("__fac_percepciones")
+    if not isinstance(percs, list) or not percs:
+        return []
+
+    covered: set = set()
+    for row in group_rows:
+        if not isinstance(row, dict):
+            continue
+        for n in range(1, 21):
+            if _is_pie_mirror_slot(row, n, group_rows):
+                continue
+            lab = _slot_label(row, n)
+            if not lab:
+                continue
+            key = amount_key_for_odoo_label(lab)
+            if key:
+                covered.add(key)
+
+    missing: List[str] = []
+    for p in percs:
+        if not isinstance(p, dict):
+            continue
+        monto = parse_amount(p.get("monto"))
+        if monto is None or monto <= 0:
+            continue
+        key = p.get("amount_key")
+        if not key or key in covered:
+            continue
+        slot_n = _slot_n_from_monto_key(p.get("ui_monto_key"))
+        if slot_n and _slot_covers_fac_amount_key(group_rows, slot_n, str(key)):
+            continue
+        missing.append(FAC_AMOUNT_LABELS.get(str(key), str(key)))
+    return missing
 
 
 def apply_fac_percepciones_to_row(fac: Dict[str, Any], row_out: Dict[str, Any]) -> None:

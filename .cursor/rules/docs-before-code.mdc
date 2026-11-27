@@ -24,6 +24,7 @@ La lógica de negocio (orden del sync, modos IVA, IIBB, OC, perfiles Odoo) está
 | Frontend / pie comprobante | `docs/modulos-frontend.md` |
 | Tests y regresiones | `docs/import-odoo/testing.md`, `docs/tests-y-scripts.md` |
 | Uso / síntomas en prod | `docs/guia-usuario.md` |
+| Holistor / asientos | `docs/holistor-asientos.md` |
 
 ## Flujo obligatorio
 

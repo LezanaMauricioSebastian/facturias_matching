@@ -93,6 +93,7 @@ def parse_process_json(
     excel_user: bool = False,
     excel_company_id: Optional[int] = None,
     excel_concept_ai: bool = False,
+    apply_purchase: bool = True,
 ) -> Tuple[List[Dict[str, Any]], List[str], Dict[str, Any]]:
     t0 = time.perf_counter()
     excel_padron: Optional[Dict[str, Any]] = None
@@ -479,7 +480,11 @@ def parse_process_json(
                 "invoice_line_ids/product_id": (
                     producto_nombre if (excel_user and excel_prod and excel_prod.get("match")) else ""
                 ),
-                "journal_id": "" if mismo_comprobante else journal_id,
+                # Diario en todas las líneas: la UI y el aprendizaje lo muestran por
+                # fila; import ya propaga headers. Blankear solo la 1ª hacía que
+                # en un proceso nuevo (CT 128) el journal aprendido pareciera
+                # aplicarse solo a la primera fila.
+                "journal_id": journal_id,
                 "invoice_line_ids/account_id": "" if mismo_comprobante else account_id,
                 "invoice_line_ids/quantity": "" if qty is None else format_fac_amount_for_ui(qty),
                 "invoice_line_ids/price_unit": "" if price is None else format_fac_amount_for_ui(price),
@@ -546,10 +551,18 @@ def parse_process_json(
             "sheet_error": sheet_error or None,
             "company_id": int(padron_cid),
         }
-    elif odoo_ok and out_rows:
+    elif apply_purchase and odoo_ok and out_rows:
         purchase_summary = enrich_rows_with_purchase_data(
             out_rows, fetch_candidates=False, company_id=company_id
         )
+    elif odoo_ok and out_rows:
+        # load_session enriquece después. La marca no sale en la respuesta HTTP:
+        # load_session la consume y reemplaza purchase_summary.
+        purchase_summary = {
+            "enabled": False,
+            "_defer_purchase": True,
+            "_company_id": company_id,
+        }
     t_enrich = time.perf_counter()
 
     sanitize_inflated_line_amounts(out_rows)

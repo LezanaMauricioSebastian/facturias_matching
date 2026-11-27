@@ -113,6 +113,9 @@ def create_supplier_partner(name: str, vat: str = "") -> Dict[str, Any]:
     config = _require_aliare()
     vals = _filter_vals("res.partner", supplier_partner_vals(name, vat), config)
     new_id = odoo_execute_kw_with_config(config, "res.partner", "create", [vals])
+    from facturia_matching.odoo.catalog import invalidate_catalog_cache
+
+    invalidate_catalog_cache()
     out: Dict[str, Any] = {"id": int(new_id), "name": vals["name"]}
     if vals.get("vat"):
         out["vat"] = vals["vat"]
@@ -124,4 +127,7 @@ def create_purchase_product(name: str) -> Dict[str, Any]:
     uom_id = resolve_unidades_uom_id(config)
     vals = _filter_vals("product.product", product_create_vals(name, uom_id), config)
     new_id = odoo_execute_kw_with_config(config, "product.product", "create", [vals])
+    from facturia_matching.odoo.catalog import invalidate_catalog_cache
+
+    invalidate_catalog_cache()
     return {"id": int(new_id), "name": vals["name"]}
