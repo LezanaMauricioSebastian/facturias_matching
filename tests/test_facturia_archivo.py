@@ -203,6 +203,13 @@ class TestGcsCandidates(unittest.TestCase):
             _basename_match_key("Gran_crianza_13_10.PDF"),
         )
 
+    def test_basename_match_key_strips_copy_suffix(self):
+        """user1 269: json uuid.pdf vs blob ``uuid (1).pdf``."""
+        self.assertEqual(
+            _basename_match_key("e4fceab4-cb98-4fb6-bf1c-61e8d45dab01.pdf"),
+            _basename_match_key("e4fceab4-cb98-4fb6-bf1c-61e8d45dab01 (1).pdf"),
+        )
+
 
 class TestAttach(unittest.TestCase):
     @patch("facturia_matching.persistence.back_check.get_process")
@@ -310,6 +317,52 @@ class TestFetchGcsFallback(unittest.TestCase):
             "conversion/5/121/la_alemana_7_10.pdf",
         )
         self.assertEqual(found, real)
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_matches_copy_suffix_pdf(self, mock_client, _stg):
+        real = "conversion/1/269/e4fceab4-cb98-4fb6-bf1c-61e8d45dab01 (1).pdf"
+        client = _FakeClient({real: _FakeBlob(real, data=b"%PDF-dup")})
+        mock_client.return_value = client
+        data, _ctype, blob_name = fetch_archivo_bytes_from_gcs(
+            "conversion/1/269/e4fceab4-cb98-4fb6-bf1c-61e8d45dab01.pdf"
+        )
+        self.assertEqual(data, b"%PDF-dup")
+        self.assertEqual(blob_name, real)
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_skips_csv_and_picks_pdf_in_folder(self, mock_client, _stg):
+        pdf = "conversion/1/262/Bai 10_10.pdf"
+        client = _FakeClient({pdf: _FakeBlob(pdf, data=b"%PDF-bai")})
+        mock_client.return_value = client
+        data, _ctype, blob_name = fetch_archivo_bytes_from_gcs(
+            "conversion/1/262/ARCA-1009-00017319.csv"
+        )
+        self.assertEqual(data, b"%PDF-bai")
+        self.assertEqual(blob_name, pdf)
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_empty_folder_friendly_message(self, mock_client, _stg):
+        client = _FakeClient({})
+        mock_client.return_value = client
+        with self.assertRaises(FileNotFoundError) as ctx:
+            fetch_archivo_bytes_from_gcs(
+                "conversion/1/263/ARCA-1009-00017319.csv"
+            )
+        msg = str(ctx.exception)
+        self.assertIn("No hay PDF ni foto", msg)
+        self.assertNotIn("probados:", msg)
 
 
 if __name__ == "__main__":

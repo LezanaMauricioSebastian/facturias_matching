@@ -415,12 +415,10 @@ def search_partners_by_query(
         inner = ["|"] + clauses[0] + clauses[1]
 
     # Explicit active (same as product search): avoid archived / stale ghosts.
+    # Always flatten: appending a [leaf] nests a list and Odoo 18 raises
+    # IndexError in expression.is_false (seen live on CT partner search).
     domain: Any = ["&", ("active", "=", True)]
-    if isinstance(inner, list) and inner and isinstance(inner[0], str) and inner[0] in (
-        "&",
-        "|",
-        "!",
-    ):
+    if isinstance(inner, list):
         domain.extend(inner)
     else:
         domain.append(inner)
@@ -503,7 +501,7 @@ def search_products_by_query(
         code_dom = ["&"] * (len(tokens) - 1) + [("default_code", "ilike", t) for t in tokens]
     inner = _polish_or_domain(name_dom, code_dom)
     domain: Any = ["&", ("active", "=", True)]
-    if isinstance(inner, list) and inner and isinstance(inner[0], str) and inner[0] in ("&", "|", "!"):
+    if isinstance(inner, list):
         domain.extend(inner)
     else:
         domain.append(inner)

@@ -246,7 +246,8 @@ Sirve el PDF/foto original del comprobante. La ruta sale de `json_data` (`factur
    - staging (`PROCESS_SCHEMA` con `staging`): `conversion-staging/{company}/{process}/{file}` (fallback `conversion/…`)
    - prod: `conversion/{company}/{process}/{file}` (fallback `conversion-staging/…`)
    - si el basename no existe, también prueba espacio ↔ `_` (ej. `PATRICIO_ALEANDRI.pdf` ↔ `PATRICIO ALEANDRI.pdf`) y la forma mixta que conserva `_` entre dígitos (ej. `la_alemana_7_10.pdf` ↔ `la alemana 7_10.pdf`)
-   - si sigue sin hallarse, lista la carpeta del proceso y matchea el basename ignorando espacios/`_`/mayúsculas
+   - si sigue sin hallarse, lista la carpeta del proceso y matchea el basename ignorando espacios/`_`/mayúsculas y el sufijo de copia ` (N)` (ej. `uuid.pdf` ↔ `uuid (1).pdf`)
+   - si FacturIA apunta a un no-visual (p. ej. CSV ARCA) o el nombre no matchea, toma un PDF/foto de esa carpeta (único archivo, o el que mejor matchea el stem); si la carpeta está vacía, 404 con mensaje legible (sin volcar `gs://…`)
 2. **HTTP** opcional vía `FACTURIA_FILE_URL_TEMPLATE` si GCS no encuentra el objeto.
 
 **Query**: `comprobante_idx` (0-based), `empresa`
@@ -464,7 +465,7 @@ Lee `export_templates` / `export_template_sheets` / `export_template_columns` de
 
 Si la hoja tiene columnas `items[]`, cada comprobante devuelve una fila por ítem y la cabecera se repite en esas líneas. **Coincidir con no abre filas.** La preview de Gastos es una fila por factura aunque Proveedor, Concepto o Forma de pago tengan lista: si devolvemos una fila por ítem, FacturIA alinea por posición, el mes muestra la fecha cruda y un total vacío muestra el monto de otra factura. Sin `items[]`, una fila por comprobante. `should_repeat=0` deja la cabecera cruda vacía desde la segunda línea de ítem. Si esa columna tiene `lookup_suggest`, el valor sugerido (matching Excel o lookup del Sheet) se llena en cada línea de ítem; si no hay match, queda vacía y no vuelve el origen crudo (el CUIT o la razón social).
 
-`sheet_error` avisa si no se pudo leer el Sheet. Para ver los templates de staging el server tiene que correr con `PROCESS_SCHEMA=sudataco_staging`.
+`sheet_error` avisa si no se pudo leer el Sheet **y** no hay `sheets` útiles. Si el padrón company-level falla pero la proyección/lookups igual arman hojas, se loguea el soft error y `sheet_error` queda `null` (FacturIA no debe spamear toast). Para ver los templates de staging el server tiene que correr con `PROCESS_SCHEMA=sudataco_staging`.
 
 #### Preview FacturIA (Gastos): una fila por factura
 

@@ -168,7 +168,6 @@ def get_proceso_archivo(
         fetch_archivo_bytes_from_gcs,
         guess_content_type,
         resolve_file_url_template,
-        resolve_gcs_bucket,
     )
     from facturia_matching.infra.config import PROCESS_SCHEMA
     from facturia_matching.persistence.back_check import (
@@ -229,13 +228,14 @@ def get_proceso_archivo(
 
     # 2) Fallback HTTP template (si está configurado)
     if not resolve_file_url_template():
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                f"Archivo no encontrado en gs://{resolve_gcs_bucket()}/ "
-                f"({gcs_miss})"
-            ),
-        )
+        # Mensaje legible para el panel; evitá volcar paths gs:// crudos.
+        detail = gcs_miss or "No hay PDF ni foto para este comprobante."
+        if detail.startswith("Archivo no encontrado en gs://"):
+            detail = (
+                "No hay PDF ni foto para este comprobante en GCS "
+                "(proceso sin imagen subida, o el nombre no matchea el archivo)."
+            )
+        raise HTTPException(status_code=404, detail=detail)
 
     import requests
 

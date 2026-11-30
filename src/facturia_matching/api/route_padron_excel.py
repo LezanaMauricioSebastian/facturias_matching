@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -42,6 +43,7 @@ from facturia_matching.padron.sheet_loader import (
 )
 
 router = APIRouter(prefix="/api/padron-excel", tags=["padron-excel"])
+logger = logging.getLogger(__name__)
 
 PADRON_KINDS = cfg_store.PADRON_KINDS
 
@@ -391,21 +393,42 @@ def entrega_template(
     except Exception:
         padron = {}
 
+    lookups = build_lookup_index(template)
+    sheets = project_template(
+        template,
+        facturas,
+        excel_rows,
+        padron,
+        lookups=lookups,
+        gastos_records=_gastos_records(int(id_cliente)),
+        company_id=int(id_cliente),
+    )
+
+    # El padrón company-level (SA / spreadsheet del config) puede fallar aunque
+    # los lookups de company_google_sheets_integrations proyecten bien.
+    # FacturIA trataba sheet_error como fallo duro → toast de “datos externos”.
+    # Si hay sheets útiles, no devolver sheet_error (solo log).
+    raw_err = (purchase or {}).get("sheet_error") or (padron or {}).get("sheet_error")
+    sheet_error = None
+    if raw_err:
+        logger.warning(
+            "entrega soft sheet_error id_cliente=%s id_template=%s lookups=%s sheets=%s: %s",
+            id_cliente,
+            template.get("id"),
+            len(lookups or {}),
+            len(sheets or []),
+            raw_err,
+        )
+        if not sheets:
+            sheet_error = raw_err
+
     return {
         "id_cliente": int(id_cliente),
         "proceso": str(pn),
         "id_template": int(template["id"]),
         "template_name": template.get("name") or "",
-        "sheets": project_template(
-            template,
-            facturas,
-            excel_rows,
-            padron,
-            lookups=build_lookup_index(template),
-            gastos_records=_gastos_records(int(id_cliente)),
-            company_id=int(id_cliente),
-        ),
-        "sheet_error": (purchase or {}).get("sheet_error") or (padron or {}).get("sheet_error"),
+        "sheets": sheets,
+        "sheet_error": sheet_error,
     }
 
 

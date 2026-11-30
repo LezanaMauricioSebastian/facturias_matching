@@ -19,6 +19,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
@@ -32,6 +33,15 @@ logger = logging.getLogger(__name__)
 _FILE_URL_TEMPLATE_ENV = "FACTURIA_FILE_URL_TEMPLATE"
 _GCS_BUCKET_ENV = "FACTURIA_GCS_BUCKET"
 _DEFAULT_GCS_BUCKET = "facturias-sudata"
+
+# Extensiones que el panel "Ver factura" puede mostrar.
+_VIEWABLE_EXTS = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif"}
+# Sufijo típico de copia (Chrome/Windows): ``foo (1).pdf`` ↔ ``foo.pdf``.
+_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+_MISSING_ARCHIVO_MSG = (
+    "No hay PDF ni foto para este comprobante en GCS "
+    "(proceso sin imagen subida, o el nombre en FacturIA no matchea el archivo)."
+)
 
 
 def pick_archivo_raw(fac_wrap_json: Dict[str, Any]) -> str:
@@ -169,15 +179,26 @@ def _basename_space_underscore_variants(basename: str) -> List[str]:
     return deduped
 
 
+def _strip_copy_suffix(stem: str) -> str:
+    """``e4fceab4… (1)`` → ``e4fceab4…`` (copias al subir/descargar)."""
+    return _COPY_SUFFIX_RE.sub("", str(stem or "")).strip()
+
+
+def is_viewable_archivo_basename(basename: str) -> bool:
+    ext = os.path.splitext(str(basename or ""))[1].lower()
+    return ext in _VIEWABLE_EXTS
+
+
 def _basename_match_key(basename: str) -> str:
-    """Clave para igualar basenames ignorando espacios/``_`` y mayúsculas."""
+    """Clave para igualar basenames ignorando espacios/``_``, `` (N)`` y mayúsculas."""
     name = str(basename or "")
     if not name:
         return ""
     if "." in name:
         stem, ext = name.rsplit(".", 1)
+        stem = _strip_copy_suffix(stem)
         return f"{_collapse_space_underscore(stem).casefold()}.{ext.casefold()}"
-    return _collapse_space_underscore(name).casefold()
+    return _collapse_space_underscore(_strip_copy_suffix(name)).casefold()
 
 
 def _collapse_space_underscore(text: str) -> str:
@@ -309,6 +330,40 @@ def _gcs_client():
     return storage.Client()
 
 
+def _iter_prefix_basenames(
+    client: Any,
+    bucket_name: str,
+    logical_path: str,
+    *,
+    process_schema: Optional[str] = None,
+    tried: Optional[set] = None,
+) -> List[Tuple[str, str]]:
+    """Lista ``(blob_name, basename)`` directos en las carpetas prod/staging del proceso."""
+    path = str(logical_path or "").strip().lstrip("/")
+    if not path or "/" not in path:
+        return []
+    tried = tried or set()
+    out: List[Tuple[str, str]] = []
+    seen: set = set()
+    for prefix in _gcs_dir_prefixes(path, process_schema=process_schema):
+        try:
+            for blob in client.list_blobs(bucket_name, prefix=prefix, delimiter="/"):
+                name = getattr(blob, "name", "") or ""
+                if not name or name in tried or name.endswith("/") or name in seen:
+                    continue
+                rest = name[len(prefix) :] if name.startswith(prefix) else ""
+                if not rest or "/" in rest:
+                    continue
+                seen.add(name)
+                out.append((name, rest))
+        except Exception as e:
+            logger.warning(
+                "GCS list failed gs://%s/%s: %s", bucket_name, prefix, e
+            )
+            continue
+    return out
+
+
 def _find_blob_by_prefix_listing(
     client: Any,
     bucket_name: str,
@@ -317,32 +372,69 @@ def _find_blob_by_prefix_listing(
     process_schema: Optional[str] = None,
     tried: Optional[set] = None,
 ) -> Optional[str]:
-    """Si el basename exacto falla, lista la carpeta y matchea ignorando espacio/``_``/case."""
+    """Si el basename exacto falla, lista la carpeta y matchea ignorando espacio/``_``/`` (N)``/case."""
     path = str(logical_path or "").strip().lstrip("/")
     if not path or "/" not in path:
         return None
     target_key = _basename_match_key(path.rsplit("/", 1)[-1])
     if not target_key:
         return None
-    tried = tried or set()
-    for prefix in _gcs_dir_prefixes(path, process_schema=process_schema):
-        try:
-            for blob in client.list_blobs(bucket_name, prefix=prefix, delimiter="/"):
-                name = getattr(blob, "name", "") or ""
-                if not name or name in tried or name.endswith("/"):
-                    continue
-                # Solo archivos directos del prefijo (no subcarpetas).
-                rest = name[len(prefix) :] if name.startswith(prefix) else ""
-                if not rest or "/" in rest:
-                    continue
-                if _basename_match_key(rest) == target_key:
-                    return name
-        except Exception as e:
-            logger.warning(
-                "GCS list failed gs://%s/%s: %s", bucket_name, prefix, e
-            )
-            continue
+    for name, rest in _iter_prefix_basenames(
+        client,
+        bucket_name,
+        logical_path,
+        process_schema=process_schema,
+        tried=tried,
+    ):
+        if _basename_match_key(rest) == target_key:
+            return name
     return None
+
+
+def _find_viewable_blob_by_prefix_listing(
+    client: Any,
+    bucket_name: str,
+    logical_path: str,
+    *,
+    process_schema: Optional[str] = None,
+    tried: Optional[set] = None,
+) -> Optional[str]:
+    """Fallback UI: PDF/foto en la carpeta del proceso (ARCA csv o UUID sin `` (1)``)."""
+    path = str(logical_path or "").strip().lstrip("/")
+    if not path or "/" not in path:
+        return None
+    target_base = path.rsplit("/", 1)[-1]
+    target_key = _basename_match_key(target_base)
+    target_stem_key = target_key.rsplit(".", 1)[0] if target_key else ""
+    media: List[Tuple[str, str]] = []
+    for name, rest in _iter_prefix_basenames(
+        client,
+        bucket_name,
+        logical_path,
+        process_schema=process_schema,
+        tried=tried,
+    ):
+        if is_viewable_archivo_basename(rest):
+            media.append((name, rest))
+    if not media:
+        return None
+    # 1) Misma clave (uuid.pdf ↔ uuid (1).pdf).
+    for name, rest in media:
+        if target_key and _basename_match_key(rest) == target_key:
+            return name
+    # 2) Mismo stem ignorando extensión (csv ARCA ↔ pdf con mismo número).
+    if target_stem_key:
+        for name, rest in media:
+            if _basename_match_key(rest).rsplit(".", 1)[0] == target_stem_key:
+                return name
+    # 3) Un solo media en la carpeta → ese.
+    if len(media) == 1:
+        return media[0][0]
+    # 4) Preferir PDF; si hay varios, el primero estable por nombre.
+    pdfs = [m for m in media if m[1].lower().endswith(".pdf")]
+    pool = pdfs or media
+    pool.sort(key=lambda m: m[1].casefold())
+    return pool[0][0]
 
 
 def fetch_archivo_bytes_from_gcs(
@@ -370,8 +462,14 @@ def fetch_archivo_bytes_from_gcs(
 
     last_err: Optional[BaseException] = None
     tried: set = set()
+    logical_base = str(logical_path or "").rsplit("/", 1)[-1]
+    want_viewable = is_viewable_archivo_basename(logical_base)
+
     for blob_name in candidates:
         tried.add(blob_name)
+        # No servir CSV/ARCA u otros no visuales al panel de factura.
+        if not is_viewable_archivo_basename(blob_name):
+            continue
         try:
             blob = bucket.blob(blob_name)
             if not blob.exists():
@@ -387,7 +485,8 @@ def fetch_archivo_bytes_from_gcs(
             continue
 
     # Fallback: listar la carpeta del proceso y matchear basename normalizado
-    # (Central Ticket 121: json ``la_alemana_7_10.pdf`` vs blob ``la alemana 7_10.pdf``).
+    # (CT 121: ``la_alemana_7_10.pdf`` ↔ ``la alemana 7_10.pdf``;
+    #  user1 269: ``uuid.pdf`` ↔ ``uuid (1).pdf``).
     listed = _find_blob_by_prefix_listing(
         client,
         bucket_name,
@@ -395,7 +494,7 @@ def fetch_archivo_bytes_from_gcs(
         process_schema=process_schema,
         tried=tried,
     )
-    if listed:
+    if listed and is_viewable_archivo_basename(listed):
         try:
             blob = bucket.blob(listed)
             data = blob.download_as_bytes()
@@ -405,12 +504,35 @@ def fetch_archivo_bytes_from_gcs(
             last_err = e
             logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, listed, e)
 
+    # Último recurso: cualquier PDF/foto en la carpeta (ARCA csv sin imagen
+    # dedicada, o carpeta con un solo escaneo).
+    viewable = _find_viewable_blob_by_prefix_listing(
+        client,
+        bucket_name,
+        logical_path,
+        process_schema=process_schema,
+        tried=tried,
+    )
+    if viewable:
+        try:
+            blob = bucket.blob(viewable)
+            data = blob.download_as_bytes()
+            ctype = blob.content_type or guess_content_type(viewable)
+            logger.info(
+                "archivo GCS viewable-fallback logical=%s blob=%s",
+                logical_path,
+                viewable,
+            )
+            return data, ctype, viewable
+        except Exception as e:
+            last_err = e
+            logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, viewable, e)
+
     if last_err is not None:
         raise RuntimeError(f"Error leyendo gs://{bucket_name}/…: {last_err}") from last_err
-    raise FileNotFoundError(
-        f"Archivo no encontrado en gs://{bucket_name}/ "
-        f"(probados: {', '.join(candidates)})"
-    )
+    hint = "" if want_viewable else " (FacturIA apuntó a un CSV/dato, no a PDF/foto)"
+    raise FileNotFoundError(f"{_MISSING_ARCHIVO_MSG}{hint}")
+
 
 
 def attach_facturia_archivo(

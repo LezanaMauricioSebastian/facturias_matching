@@ -160,7 +160,7 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 | Archivo | Rol |
 |---------|-----|
 | `erp_import_webhook.py` | **`notify_erp_import_webhook`**: `POST /api/erp-imports/webhook` a FacturIA (staging/prod) con `import_id` + `token` tras import Odoo. |
-| `archivo.py` | Rutas `archivo_original` / `file_name` → `__fac_archivo`; lectura GCS `facturias-sudata` (`conversion` / `conversion-staging`); candidatos con espacio↔`_` (incluye forma mixta que conserva `_` en fechas); si falla, lista la carpeta y matchea basename normalizado; fallback `FACTURIA_FILE_URL_TEMPLATE`. |
+| `archivo.py` | Rutas `archivo_original` / `file_name` → `__fac_archivo`; lectura GCS `facturias-sudata` (`conversion` / `conversion-staging`); candidatos con espacio↔`_` (incluye forma mixta que conserva `_` en fechas); lista carpeta matcheando basename (también ` (N)` de copias) o PDF/foto si el path es CSV/ARCA; 404 legible si no hay media; fallback `FACTURIA_FILE_URL_TEMPLATE`. |
 | `__init__.py` | Marcador. |
 
 ---
