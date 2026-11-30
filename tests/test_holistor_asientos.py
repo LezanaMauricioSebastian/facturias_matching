@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from decimal import Decimal
 from pathlib import Path
 
@@ -86,6 +87,67 @@ def test_asiento_resumen_balanced_with_padron():
     xlsx = lines_to_xlsx_bytes(result.lines)
     assert xlsx[:2] == b"PK"  # zip/xlsx
     assert len(result.lines[0].as_row_list()) == len(HOLISTOR_ASIENTO_COLUMNS)
+
+
+def test_xlsx_uses_excel_date_and_non_negative_numbers():
+    """Holistor Validar rechaza fecha texto / montos es-AR / signos negativos."""
+    from datetime import date
+
+    from openpyxl import load_workbook
+
+    from facturia_matching.padron.holistor_asientos import format_cuenta_cod_export
+
+    assert format_cuenta_cod_export("1.1.5.01.000") == "11501000"
+    assert format_cuenta_cod_export("1.1.4.02.001") == "11402001"
+
+    result = build_asiento_resumen_compras(
+        [
+            {
+                "fecha": "05/01/2026",
+                "cuit": "30712345678",
+                "proveedor": "AGUIAR S.A.",
+                "neto": "100000",
+                "iva": "21000",
+                "total": "121000",
+            },
+            {
+                "fecha": "20/01/2026",
+                "cuit": "30555555555",
+                "proveedor": "POSNER S.A.",
+                "neto": "5000",
+                "iva": "1050",
+                "total": "6050",
+                "tipo_comprobante": "Nota de Crédito",
+            },
+        ],
+        padron=load_padron_proveedores_cuentas(_PADRON),
+        year_month="2026-01",
+    )
+    assert result.balanced, result.warnings
+    assert len(result.lines) >= 2
+    # Internamente seguimos numerando líneas 1..N; el XLSX no debe partir el asiento.
+    assert [ln.orden for ln in result.lines] == list(range(1, len(result.lines) + 1))
+    wb = load_workbook(io.BytesIO(lines_to_xlsx_bytes(result.lines)))
+    ws = wb["Asientos"]
+    ordens = []
+    numeros = []
+    for row in ws.iter_rows(min_row=2, max_row=ws.max_row, max_col=8):
+        fecha, orden, _ley, num, _tipo, cuenta, debe, haber = row
+        assert isinstance(fecha.value, date)
+        assert fecha.number_format == "DD/MM/YYYY"
+        assert isinstance(cuenta.value, str)
+        assert "." not in str(cuenta.value)
+        assert str(cuenta.value).isdigit()
+        ordens.append(orden.value)
+        numeros.append(num.value)
+        for cell in (debe, haber):
+            if cell.value is None:
+                continue
+            assert isinstance(cell.value, (int, float))
+            assert cell.value >= 0
+            assert not isinstance(cell.value, str)
+    assert ordens and len(set(ordens)) == 1
+    assert set(numeros) == set(ordens)
 
 
 def test_padron_rows_inline_general_estudio():

@@ -702,13 +702,107 @@ def build_asiento_resumen_compras(
     return result
 
 
+def _xlsx_money_cell(amount: Decimal) -> Optional[float]:
+    """Holistor Validar: montos como número ≥ 0 (no string es-AR ni signos)."""
+    n = amount.quantize(_MONEY_Q, rounding=ROUND_HALF_UP)
+    if n == 0:
+        return None
+    return float(abs(n))
+
+
+def format_cuenta_cod_export(codigo: str) -> str:
+    """Código de cuenta para XLSX Holistor WEB.
+
+    La máscara ``9.9.9.99.999`` se exporta **sin puntos** (``11501000``).
+    Si se manda ``1.1.5.01.000`` como celda Excel, el importador lo coerce a
+    número y busca la cuenta ``1`` → «La cuenta no existe…».
+    """
+    raw = str(codigo or "").strip()
+    if not raw:
+        return ""
+    if raw.isdigit():
+        return raw
+    parts = raw.split(".")
+    if len(parts) != 5 or not all(p.isdigit() for p in parts):
+        return raw
+    widths = (1, 1, 1, 2, 3)
+    return "".join(p.zfill(w) for p, w in zip(parts, widths))
+
+
+# Encabezados del ODS oficial (Orden/Leyenda con espacio final).
+_HOLISTOR_XLSX_HEADERS: List[str] = [
+    "Fecha",
+    "Orden ",
+    "Leyenda ",
+    "Número Asiento",
+    "Tipo Cód.",
+    "Cuenta Cód.",
+    "Debe",
+    "Haber",
+    "Fecha Alternativa",
+    "CC Cód.",
+    "Anticuación",
+    "Unidades",
+    "Concepto",
+]
+
+
+def _holistor_export_orden_y_numero(ln: AsientoLine) -> Tuple[int, int]:
+    """Mapeo columnas Orden / Número Asiento para Holistor WEB.
+
+    En CTB WEB la columna **Orden** es el n° de asiento dentro de la fecha
+    (lo que en UI aparece como Orden 0001). Si mandamos 1..N por línea,
+    Holistor crea N asientos de una línea (desbalanceados). Todas las líneas
+    del resumen mensual comparten ``numero_asiento``; el orden de línea es el
+    de las filas del archivo.
+    """
+    n = int(ln.numero_asiento or 1)
+    return n, n
+
+
 def lines_to_xlsx_bytes(lines: Sequence[AsientoLine]) -> bytes:
+    """XLSX listo para Útiles → Importar → Asiento (Holistor acepta xls/xlsx, no ods).
+
+    Fecha como date Excel ``DD/MM/YYYY``; Debe/Haber como float positivo
+    (vacío si 0). Encabezados alineados al ODS oficial. Evita falsos
+    «formato de fecha inválido» / «valor negativo» por strings es-AR.
+    Cuenta sin puntos; Orden = Número Asiento = id de asiento (mismo en todas
+    las líneas del mes).
+    """
     wb = Workbook()
     ws = wb.active
     ws.title = "Asientos"
-    ws.append(HOLISTOR_ASIENTO_COLUMNS)
+    ws.append(_HOLISTOR_XLSX_HEADERS)
     for ln in lines:
-        ws.append(ln.as_row_list())
+        d = parse_date(ln.fecha) or ln.fecha
+        debe = _xlsx_money_cell(ln.debe)
+        haber = _xlsx_money_cell(ln.haber)
+        orden_asiento, numero_asiento = _holistor_export_orden_y_numero(ln)
+        row = [
+            d,
+            orden_asiento,
+            ln.leyenda,
+            numero_asiento,
+            ln.tipo_cod,
+            format_cuenta_cod_export(ln.cuenta_cod),
+            debe,
+            haber,
+            ln.fecha_alternativa or None,
+            ln.cc_cod or None,
+            ln.anticuacion or None,
+            ln.unidades or None,
+            ln.concepto or None,
+        ]
+        ws.append(row)
+        r = ws.max_row
+        if isinstance(d, date):
+            ws.cell(r, 1).number_format = "DD/MM/YYYY"
+        # Cuenta como texto (máscara 9.9.9.99.999); evita coerción numérica.
+        ws.cell(r, 6).number_format = "@"
+        if debe is not None:
+            ws.cell(r, 7).number_format = "#,##0.00"
+        if haber is not None:
+            ws.cell(r, 8).number_format = "#,##0.00"
 
     ws2 = wb.create_sheet("Tipos de asiento")
     for cod, nombre in HOLISTOR_TIPOS.items():
@@ -724,7 +818,12 @@ def lines_to_csv_string(lines: Sequence[AsientoLine]) -> str:
     writer = csv.writer(buf)
     writer.writerow(HOLISTOR_ASIENTO_COLUMNS)
     for ln in lines:
-        writer.writerow(ln.as_row_list())
+        orden_asiento, numero_asiento = _holistor_export_orden_y_numero(ln)
+        d = ln.as_dict()
+        d["Orden"] = orden_asiento
+        d["Número Asiento"] = numero_asiento
+        d["Cuenta Cód."] = format_cuenta_cod_export(ln.cuenta_cod)
+        writer.writerow([d[c] for c in HOLISTOR_ASIENTO_COLUMNS])
     return buf.getvalue()
 
 

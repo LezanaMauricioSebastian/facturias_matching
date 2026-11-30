@@ -33,14 +33,14 @@ Fixture: [`fixtures/holistor/importacion_asientos.ods`](fixtures/holistor/import
 
 | Columna | Obligatorio | Notas |
 |---------|-------------|--------|
-| Fecha | Sí | Preferir `DD/MM/YYYY` (fin de mes del período) |
-| Orden | Sí | Orden de línea dentro del asiento (1, 2, 3…) |
+| Fecha | Sí | Fin de mes del período. En el XLSX exportado va como **fecha Excel** (`DD/MM/YYYY`), no como texto |
+| Orden | Sí | En Holistor WEB es el **n° de asiento dentro de la fecha** (UI: Orden 0001). Todas las líneas del resumen mensual llevan el **mismo** valor. El orden de línea es el de las filas del Excel |
 | Leyenda | No | Texto del asiento (ej. `Compras ARCA enero 2026`) |
-| Número Asiento | Sí | Orden del asiento **dentro de esa fecha** (no el del Libro Diario) |
+| Número Asiento | Sí | Mismo id de asiento que `Orden` en el export (si `Orden` va 1..N por línea, Holistor parte el asiento y queda desbalanceado) |
 | Tipo Cód. | Sí | Ver hoja `Tipos de asiento` |
-| Cuenta Cód. | Sí | Código del plan (debe existir e imputable) |
-| Debe | Condicional | Importe debe (vacío o 0 si va al haber) |
-| Haber | Condicional | Importe haber |
+| Cuenta Cód. | Sí | Código del plan (debe existir e imputable). En el XLSX exportado va **sin puntos** (`11501000`, no `1.1.5.01.000`): Holistor WEB coerce el código con puntos a número y busca la cuenta `1` |
+| Debe | Condicional | Importe debe (vacío si va al haber). En XLSX: **número ≥ 0**, nunca string `150.000,00` ni signo `-` |
+| Haber | Condicional | Importe haber (mismo criterio). NC = monto en el otro lado, no negativo |
 | Fecha Alternativa | No | |
 | CC Cód. | No | Centro de costo |
 | Anticuación | No | |
@@ -74,6 +74,16 @@ Empresa: **TAMBO PANIFICADOS Y FIAMBRES SAS**, ejercicio 6 (`01/02/25`–`31/01/
 
 - PDF origen: `Plan_de_Cuentas_EmpELTPF_Ej6_010225_310126.pdf`
 - CSV parseado: [`fixtures/holistor/plan_cuentas_tambo.csv`](fixtures/holistor/plan_cuentas_tambo.csv)
+
+## Plan de cuentas testing (GRUCA)
+
+Empresa: **GRUPO CITMAT S.A.S. (GRUCA)**, ejercicio 2 (`01/01/26`–`31/12/26`).
+
+- PDF: `Plan_de_Cuentas_EmpGRUCA_Ej2_010126_311226.pdf`
+- CSV: [`fixtures/holistor/plan_cuentas_gruca.csv`](fixtures/holistor/plan_cuentas_gruca.csv)
+- Demo import: [`demo_asiento_gruca_enero_2026.xlsx`](fixtures/holistor/demo_asiento_gruca_enero_2026.xlsx) / [`.ods`](fixtures/holistor/demo_asiento_gruca_enero_2026.ods)
+
+Las cuentas clave del asiento de compras (IVA `1.1.4.02.001`, Mercaderías `1.1.5.01.000`, Proveedor 1 `2.1.1.01.001`, Embalaje `4.2.2.03.000`, Gastos admin `4.2.3.05.000`) **coinciden** con Tambo y figuran Imputable en el PDF GRUCA. El diálogo «Agregar archivo» de Importar asientos acepta **xls/xlsx**, no `.ods` (el ODS es solo la plantilla de referencia). Si Holistor igual dice «la cuenta no existe» con esos códigos, verificar ejercicio 2 activo y que el explorador de cuentas del ejercicio liste esos códigos.
 
 Cuentas clave del asiento de compras:
 
@@ -145,7 +155,7 @@ Cuentas de sistema (proveedores / IVA / default) y plan: env `HOLISTOR_*` o par�
 |------|-------|------------|
 | 192.550,00 | 192.550,00 | 0,00 |
 
-Validar en Holistor: Contabilidad → Útiles → Importar → Asiento → Validar → Importar (empresa Tambo, ejercicio 6).
+Validar en Holistor: Contabilidad → Útiles → Importar → Asiento → Validar → Importar (**empresa Tambo**, ejercicio 6). Las cuentas del demo son del plan Tambo: en otra empresa (p. ej. GRUCA) Holistor marca «la cuenta no existe». Para un diario ficticio distinto hay que remapear `Cuenta Cód.` al plan de esa empresa.
 
 ## Gaps conocidos (demo)
 
