@@ -149,6 +149,38 @@ def format_date_holistor(d: date) -> str:
     return d.strftime("%d/%m/%Y")
 
 
+_MES_NOMBRES = (
+    "enero febrero marzo abril mayo junio julio agosto "
+    "septiembre octubre noviembre diciembre"
+).split()
+
+
+def mes_nombre(d: date) -> str:
+    return _MES_NOMBRES[d.month - 1]
+
+
+def holistor_asiento_filename(
+    *,
+    fecha: Optional[date] = None,
+    fecha_s: Optional[str] = None,
+    year_month: Optional[str] = None,
+    ext: str = "xlsx",
+) -> str:
+    """Nombre de descarga: ``holistor_asiento_febrero.xlsx``."""
+    d = fecha
+    if d is None and fecha_s:
+        d = parse_date(fecha_s)
+    if d is None and year_month:
+        try:
+            y, m = year_month.split("-", 1)
+            d = date(int(y), int(m), 1)
+        except ValueError:
+            d = None
+    mes = mes_nombre(d) if d else "asiento"
+    suffix = (ext or "xlsx").lstrip(".") or "xlsx"
+    return f"holistor_asiento_{mes}.{suffix}"
+
+
 def _norm_cuit(raw: Any) -> str:
     return re.sub(r"\D+", "", str(raw or ""))
 
@@ -521,11 +553,7 @@ def build_asiento_resumen_compras(
             fecha = month_end(max(fechas)) if fechas else date.today()
 
     fecha_s = format_date_holistor(fecha)
-    mes_nombre = (
-        "enero febrero marzo abril mayo junio julio agosto "
-        "septiembre octubre noviembre diciembre"
-    ).split()[fecha.month - 1]
-    ley = leyenda or f"Compras ARCA {mes_nombre} {fecha.year}"
+    ley = leyenda or f"Compras ARCA {mes_nombre(fecha)} {fecha.year}"
 
     total_proveedores = Decimal("0")
     total_iva = Decimal("0")
@@ -758,6 +786,45 @@ def _holistor_export_orden_y_numero(ln: AsientoLine) -> Tuple[int, int]:
     """
     n = int(ln.numero_asiento or 1)
     return n, n
+
+
+def asiento_line_from_dict(raw: Mapping[str, Any]) -> AsientoLine:
+    """Reconstruye una línea desde ``as_dict()`` / JSON del preview.
+
+    El link de descarga firma filas ya serializadas (fecha texto, montos es-AR,
+    cuenta con puntos). Hay que volver a ``AsientoLine`` para exportar con
+    ``lines_to_xlsx_bytes`` (fecha Excel, montos ≥ 0, cuenta sin puntos).
+    """
+    return AsientoLine(
+        fecha=str(raw.get("Fecha") or raw.get("fecha") or "").strip(),
+        orden=int(raw.get("Orden") or raw.get("orden") or 1),
+        leyenda=str(raw.get("Leyenda") or raw.get("leyenda") or "").strip(),
+        numero_asiento=int(
+            raw.get("Número Asiento") or raw.get("numero_asiento") or raw.get("Orden") or 1
+        ),
+        tipo_cod=str(raw.get("Tipo Cód.") or raw.get("tipo_cod") or "HIVC").strip(),
+        cuenta_cod=str(raw.get("Cuenta Cód.") or raw.get("cuenta_cod") or "").strip(),
+        debe=parse_money(raw.get("Debe") if raw.get("Debe") not in (None, "") else 0),
+        haber=parse_money(raw.get("Haber") if raw.get("Haber") not in (None, "") else 0),
+        concepto=str(raw.get("Concepto") or raw.get("concepto") or "").strip(),
+        fecha_alternativa=str(
+            raw.get("Fecha Alternativa") or raw.get("fecha_alternativa") or ""
+        ).strip(),
+        cc_cod=str(raw.get("CC Cód.") or raw.get("cc_cod") or "").strip(),
+        anticuacion=str(raw.get("Anticuación") or raw.get("anticuacion") or "").strip(),
+        unidades=str(raw.get("Unidades") or raw.get("unidades") or "").strip(),
+    )
+
+
+def lines_from_export_dicts(rows: Sequence[Mapping[str, Any]]) -> List[AsientoLine]:
+    out: List[AsientoLine] = []
+    for raw in rows or ():
+        if not isinstance(raw, Mapping):
+            continue
+        if not any(raw.get(col) not in (None, "") for col in HOLISTOR_ASIENTO_COLUMNS):
+            continue
+        out.append(asiento_line_from_dict(raw))
+    return out
 
 
 def lines_to_xlsx_bytes(lines: Sequence[AsientoLine]) -> bytes:

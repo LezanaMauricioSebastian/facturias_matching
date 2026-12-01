@@ -89,6 +89,79 @@ def test_asiento_resumen_balanced_with_padron():
     assert len(result.lines[0].as_row_list()) == len(HOLISTOR_ASIENTO_COLUMNS)
 
 
+def test_download_rows_roundtrip_uses_lines_to_xlsx_bytes():
+    """El link MCP firma as_dict(); al bajar debe aplicar el mismo XLSX válido."""
+    from datetime import date
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from facturia_matching.padron.holistor_asientos import (
+        lines_from_export_dicts,
+        lines_to_xlsx_bytes,
+    )
+
+    serialized = [
+        {
+            "Fecha": "28/02/2026",
+            "Orden": 1,
+            "Leyenda": "Compras ARCA febrero 2026",
+            "Número Asiento": 1,
+            "Tipo Cód.": "HIVC",
+            "Cuenta Cód.": "1.1.5.01.000",
+            "Debe": "174.309,84",
+            "Haber": "",
+            "Fecha Alternativa": "",
+            "CC Cód.": "",
+            "Anticuación": "",
+            "Unidades": "",
+            "Concepto": "Mercaderías",
+        },
+        {
+            "Fecha": "28/02/2026",
+            "Orden": 2,
+            "Leyenda": "Compras ARCA febrero 2026",
+            "Número Asiento": 1,
+            "Tipo Cód.": "HIVC",
+            "Cuenta Cód.": "1.1.4.02.001",
+            "Debe": "28.940,49",
+            "Haber": "",
+            "Fecha Alternativa": "",
+            "CC Cód.": "",
+            "Anticuación": "",
+            "Unidades": "",
+            "Concepto": "IVA Crédito Fiscal",
+        },
+        {
+            "Fecha": "28/02/2026",
+            "Orden": 3,
+            "Leyenda": "Compras ARCA febrero 2026",
+            "Número Asiento": 1,
+            "Tipo Cód.": "HIVC",
+            "Cuenta Cód.": "2.1.1.01.001",
+            "Debe": "",
+            "Haber": "203.250,33",
+            "Fecha Alternativa": "",
+            "CC Cód.": "",
+            "Anticuación": "",
+            "Unidades": "",
+            "Concepto": "Proveedores",
+        },
+    ]
+    rebuilt = lines_from_export_dicts(serialized)
+    assert len(rebuilt) == 3
+    assert rebuilt[0].debe == Decimal("174309.84")
+    wb = load_workbook(BytesIO(lines_to_xlsx_bytes(rebuilt)))
+    ws = wb["Asientos"]
+    assert ws.cell(2, 1).value.date() == date(2026, 2, 28)
+    assert ws.cell(2, 6).value == "11501000"
+    assert ws.cell(3, 6).value == "11402001"
+    assert ws.cell(4, 6).value == "21101001"
+    assert ws.cell(2, 7).value == 174309.84
+    assert ws.cell(4, 8).value == 203250.33
+    assert ws.cell(2, 2).value == ws.cell(3, 2).value == ws.cell(4, 2).value == 1
+
+
 def test_xlsx_uses_excel_date_and_non_negative_numbers():
     """Holistor Validar rechaza fecha texto / montos es-AR / signos negativos."""
     from datetime import date
@@ -423,8 +496,19 @@ def test_mcp_export_includes_xlsx_with_inline_padron():
     assert out["unclassified"] == []
     assert out["padron_source"] == "padron_rows"
     assert out["xlsx_base64"]
-    assert out["filename"] == "holistor_asientos.xlsx"
+    assert out["filename"] == "holistor_asiento_enero.xlsx"
+    assert out.get("download_url")
     assert len(out["lines"]) >= 4
+
+
+def test_holistor_asiento_filename_mes():
+    from datetime import date
+
+    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
+
+    assert holistor_asiento_filename(fecha=date(2026, 2, 28)) == "holistor_asiento_febrero.xlsx"
+    assert holistor_asiento_filename(year_month="2026-03") == "holistor_asiento_marzo.xlsx"
+    assert holistor_asiento_filename(fecha_s="31/01/2026", ext="csv") == "holistor_asiento_enero.csv"
 
 
 def test_arca_shape_factura_b_y_nc_b():

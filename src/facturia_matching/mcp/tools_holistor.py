@@ -55,6 +55,7 @@ def tool_export_holistor_asientos(
     from facturia_matching.padron.holistor_asientos import (
         build_asiento_resumen_compras,
         build_preview_payload,
+        holistor_asiento_filename,
         lines_to_xlsx_bytes,
         resolve_padron,
     )
@@ -99,15 +100,19 @@ def tool_export_holistor_asientos(
         "padron_rows" if padron_rows else ("default_file" if padron else "empty")
     )
     if include_xlsx:
-        raw = lines_to_xlsx_bytes(result.lines)
-        payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
-        payload["filename"] = "holistor_asientos.xlsx"
         from facturia_matching.mcp.holistor_download import publish_xlsx
 
+        raw = lines_to_xlsx_bytes(result.lines)
+        fname = holistor_asiento_filename(
+            fecha_s=(result.totals or {}).get("fecha"),
+            year_month=year_month,
+        )
+        payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
+        payload["filename"] = fname
         payload.update(
             publish_xlsx(
                 raw,
-                "holistor_asientos.xlsx",
+                fname,
                 sheet_rows=[ln.as_dict() for ln in result.lines],
             )
         )
@@ -120,6 +125,6 @@ def tool_export_holistor_asientos(
     else:
         payload["next_step"] = (
             "Mostrá lines y totales. Para el XLSX pedí include_xlsx=true "
-            "o usá download_holistor_asientos tras confirm."
+            "o usá download_holistor_asientos(preview_id=...)."
         )
     return payload

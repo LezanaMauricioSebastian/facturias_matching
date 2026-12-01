@@ -43,14 +43,14 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_product_label_memory.py` | Aprendizaje producto + UM |
 | `test_padron_taxes_iibb.py` | Impuestos padrón, IIBB, percepciones |
 | `test_concept_ai.py` | Concepto/Categoría Excel vía DeepSeek + parse historial Gastos |
-| `test_holistor_asientos.py` | Asiento resumen Holistor (balance Debe/Haber, padrón proveedor→cuenta, XLSX) |
+| `test_holistor_asientos.py` | Asiento resumen Holistor (balance Debe/Haber, padrón, XLSX Validar: fecha Excel / cuenta sin puntos / montos ≥ 0; roundtrip link descarga) |
 | `test_template_sheet_memory.py` | Forma de pago por producto desde conversiones de plantilla (130→143 Panificados/Mercado Pago) |
 | `test_options_otros_impuestos.py` | Opciones otros impuestos desde Odoo (filtro + extras dinámicos purchase incl. IVA; alias Perc Gananc/IVA) |
 | `test_db_resolve.py` / `test_infra_db_resolve.py` | Resolución nombre DB Postgres/MySQL |
 | `test_routes_odoo_cloud.py` | Rutas con perfil sudata / odoo_cloud |
 | `test_rubro_profile.py` | Columnas rubro según perfil |
 | `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
-| `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, CSV/Sheet/XLSX |
+| `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
 | `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
 
 ### Integración

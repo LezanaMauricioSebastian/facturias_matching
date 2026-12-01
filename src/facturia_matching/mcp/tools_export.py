@@ -261,32 +261,52 @@ def tool_append_gastos_sheet(
 
 
 def tool_download_holistor_asientos(
-    confirmation_token: str,
+    confirmation_token: str = "",
+    preview_id: str = "",
     year_month: Optional[str] = None,
     numero_asiento: int = 1,
     leyenda: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Tras confirm (destination=holistor): arma el asiento resumen y devuelve
-    preview Debe/Haber + XLSX en base64 (POST /api/padron-excel/holistor/asientos).
+    Destination=holistor: arma el asiento resumen y devuelve preview Debe/Haber
+    + XLSX (POST /api/padron-excel/holistor/asientos).
+    Preferí preview_id del preview_invoice_match — Holistor no usa
+    confirm_invoice_preview. confirmation_token sigue valiendo si ya lo tenés.
     El contador descarga e importa en Holistor Útiles → Importar → Asiento.
     """
+    pid = (preview_id or "").strip()
+    token = (confirmation_token or "").strip()
+    rec = None
+    rows: list = []
     try:
-        rec = _store.consume_for_import(
-            confirmation_token, expected_destination=DESTINATION_HOLISTOR
-        )
-    except ConfirmationError as exc:
-        return _err(exc)
-
-    try:
-        rows = _rows_from_rec(rec)
+        if pid:
+            rec = _store.get_preview(pid)
+            dest = str(getattr(rec, "destination", None) or "")
+            if dest != DESTINATION_HOLISTOR:
+                raise ConfirmationError(
+                    f"Este preview_id es destination={dest or 'odoo'}, no holistor."
+                )
+            rows = list(rec.rows or [])
+            if not rows and getattr(rec, "rows_pending_reload", False):
+                rows = _rows_from_rec(rec)
+        elif token:
+            rec = _store.consume_for_import(
+                token, expected_destination=DESTINATION_HOLISTOR
+            )
+            rows = _rows_from_rec(rec)
+        else:
+            raise ConfirmationError(
+                "Falta preview_id. Tras preview_invoice_match(destination=holistor) "
+                "llamá download_holistor_asientos(preview_id=...). "
+                "No uses confirm_invoice_preview en Holistor."
+            )
     except ConfirmationError as exc:
         return _err(exc)
     except MatchingApiError as exc:
         return {
             "ok": False,
             "error": f"No se pudo recargar el proceso: {exc}",
-            "process_number": rec.process_number,
+            "process_number": getattr(rec, "process_number", None),
         }
     if not rows:
         return {"ok": False, "error": "Sin filas para armar el asiento Holistor."}
@@ -312,10 +332,16 @@ def tool_download_holistor_asientos(
     raw = xlsx_bytes or b""
     b64 = _api().bytes_as_base64(raw)
     from facturia_matching.mcp.holistor_download import publish_xlsx
+    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
 
+    totals = (preview or {}).get("totals") if isinstance(preview, dict) else None
+    fname = holistor_asiento_filename(
+        fecha_s=(totals or {}).get("fecha") if isinstance(totals, dict) else None,
+        year_month=year_month,
+    )
     link = publish_xlsx(
         raw,
-        "holistor_asientos.xlsx",
+        fname,
         sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
     )
     return {
@@ -326,7 +352,7 @@ def tool_download_holistor_asientos(
         "xlsx_base64": b64,
         "xlsx_bytes": len(raw),
         "content_type": ctype,
-        "filename": link.get("filename") or "holistor_asientos.xlsx",
+        "filename": link.get("filename") or fname,
         "download_url": link.get("download_url") or "",
         "message": (
             "XLSX listo. Mostrá download_url como link: al abrirlo se descarga "

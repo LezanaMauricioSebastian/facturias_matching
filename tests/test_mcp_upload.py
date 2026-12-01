@@ -19,6 +19,7 @@ from facturia_matching.mcp.facturia_client import (
     extract_process_number,
     record_matches_process_number,
     rows_from_facturia_record,
+    validated_cuit_delegados,
 )
 from facturia_matching.mcp import server as mcp_server
 
@@ -168,6 +169,42 @@ class TestCreateArcaProcess(unittest.TestCase):
             auth_context.reset_auth_context(token)
 
 
+class TestValidatedCuitDelegados(unittest.TestCase):
+    def test_keeps_validated_unique_digits(self):
+        cuits = validated_cuit_delegados(
+            [
+                {"cuit_delegado": "20-42263226-4", "validado": 1},
+                {"cuit_delegado": "20422632264", "validado": "1"},
+                {"cuit_delegado": "30718873858", "validado": 0},
+                {"cuit_delegado": "30-71887385-8", "validado": True},
+            ]
+        )
+        self.assertEqual(cuits, ["20422632264", "30718873858"])
+
+
+class TestListArcaConnections(unittest.TestCase):
+    def test_gets_connections_with_oauth_cookie(self):
+        token = auth_context.set_auth_context(username="alice", session_cookie="abc123")
+        try:
+            client = FacturiaApiClient(base_url="https://facturia.sudata.co")
+            session = mock.MagicMock()
+            client.session = session
+            resp = mock.MagicMock()
+            resp.status_code = 200
+            resp.content = b"{}"
+            resp.json.return_value = {
+                "status": True,
+                "data": [{"cuit_delegado": "20422632264", "validado": 1}],
+            }
+            session.get.return_value = resp
+            out = client.list_arca_connections()
+            self.assertEqual(out[0]["cuit_delegado"], "20422632264")
+            self.assertEqual(session.get.call_args.kwargs["headers"]["Cookie"], "ci_session=abc123")
+            self.assertTrue(session.get.call_args.args[0].endswith("/api/arca"))
+        finally:
+            auth_context.reset_auth_context(token)
+
+
 class TestStartArcaTool(unittest.TestCase):
     def test_returns_process_number_without_waiting(self):
         with mock.patch.object(mcp_server, "_facturia_api") as api_factory:
@@ -193,7 +230,67 @@ class TestStartArcaTool(unittest.TestCase):
         self.assertIn("no lo trates como terminado", result["next_step"].lower())
         self.assertNotIn("proceso arca 88 listo", result["next_step"].lower())
         api.create_arca_process.assert_called_once()
+        api.list_arca_connections.assert_not_called()
         api.session_company_id.assert_called_once()
+
+    def test_fills_cuit_from_single_validated_connection(self):
+        with mock.patch.object(mcp_server, "_facturia_api") as api_factory:
+            api = mock.MagicMock()
+            api.base_url = "https://facturia.sudata.co"
+            api.list_arca_connections.return_value = [
+                {"cuit_delegado": "20-42263226-4", "validado": 1},
+            ]
+            api.list_process_records.return_value = []
+            api.create_arca_process.return_value = {
+                "status": True,
+                "data": {"process_number": 91, "status": "pending"},
+            }
+            api.session_company_id.return_value = "37"
+            api_factory.return_value = api
+            result = mcp_server.tool_start_arca_process(
+                fecha_desde="01/02/2026",
+                fecha_hasta="01/04/2026",
+                wait_seconds=0,
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["process_number"], 91)
+        api.list_arca_connections.assert_called_once()
+        api.create_arca_process.assert_called_once_with(
+            fecha_desde="2026-02-01",
+            fecha_hasta="2026-04-01",
+            cuit_delegado="20422632264",
+        )
+
+    def test_returns_candidates_when_several_connections(self):
+        with mock.patch.object(mcp_server, "_facturia_api") as api_factory:
+            api = mock.MagicMock()
+            api.list_arca_connections.return_value = [
+                {"cuit_delegado": "20422632264", "validado": 1},
+                {"cuit_delegado": "30718873858", "validado": 1},
+            ]
+            api_factory.return_value = api
+            result = mcp_server.tool_start_arca_process(
+                fecha_desde="01/02/2026",
+                fecha_hasta="01/04/2026",
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["candidates"], ["20422632264", "30718873858"])
+        api.create_arca_process.assert_not_called()
+
+    def test_errors_when_no_validated_connection(self):
+        with mock.patch.object(mcp_server, "_facturia_api") as api_factory:
+            api = mock.MagicMock()
+            api.list_arca_connections.return_value = [
+                {"cuit_delegado": "20422632264", "validado": 0},
+            ]
+            api_factory.return_value = api
+            result = mcp_server.tool_start_arca_process(
+                fecha_desde="01/02/2026",
+                fecha_hasta="01/04/2026",
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("no hay conexión", result["error"].lower())
+        api.create_arca_process.assert_not_called()
 
 
 class TestSessionCompany(unittest.TestCase):
@@ -562,7 +659,11 @@ class TestHolistorSkipsMatchingDb(unittest.TestCase):
 
 class TestHolistorDownloadLink(unittest.TestCase):
     def test_link_downloads_xlsx_more_than_once(self):
+        from datetime import date
+        from io import BytesIO
+
         from fastapi.testclient import TestClient
+        from openpyxl import load_workbook
 
         from facturia_matching.main import app
         from facturia_matching.mcp.holistor_download import publish_xlsx
@@ -578,9 +679,19 @@ class TestHolistorDownloadLink(unittest.TestCase):
                     "Número Asiento": 1,
                     "Tipo Cód.": "HIVC",
                     "Cuenta Cód.": "1.1.5.01.000",
-                    "Debe": "100,00",
+                    "Debe": "174.309,84",
                     "Haber": "",
-                }
+                },
+                {
+                    "Fecha": "30/09/2026",
+                    "Orden": 2,
+                    "Leyenda": "Compras ARCA septiembre 2026",
+                    "Número Asiento": 1,
+                    "Tipo Cód.": "HIVC",
+                    "Cuenta Cód.": "2.1.1.01.001",
+                    "Debe": "",
+                    "Haber": "174.309,84",
+                },
             ],
         )
         self.assertNotIn("download_ttl_seconds", link)
@@ -594,15 +705,28 @@ class TestHolistorDownloadLink(unittest.TestCase):
         self.assertIn("spreadsheetml", first.headers["content-type"])
         self.assertIn("attachment", first.headers["content-disposition"])
         self.assertTrue(first.content.startswith(b"PK"))
-        from io import BytesIO
-
-        from openpyxl import load_workbook
 
         def _sheet(content: bytes):
             book = load_workbook(BytesIO(content))
             return [[cell.value for cell in row] for row in book.active.iter_rows()]
 
         self.assertEqual(_sheet(first.content), _sheet(second.content))
+
+        # Holistor Validar: fecha Excel, cuenta sin puntos, montos numéricos ≥ 0
+        # (no volcar as_dict crudo: fecha texto / 1.1.5… / "174.309,84").
+        wb = load_workbook(BytesIO(first.content))
+        ws = wb["Asientos"]
+        self.assertEqual(ws.cell(2, 1).value.date(), date(2026, 9, 30))
+        self.assertEqual(ws.cell(2, 1).number_format, "DD/MM/YYYY")
+        self.assertEqual(ws.cell(2, 6).value, "11501000")
+        self.assertEqual(ws.cell(2, 7).value, 174309.84)
+        self.assertIsNone(ws.cell(2, 8).value)
+        self.assertEqual(ws.cell(3, 6).value, "21101001")
+        self.assertEqual(ws.cell(3, 8).value, 174309.84)
+        self.assertEqual(ws.cell(2, 2).value, 1)
+        self.assertEqual(ws.cell(3, 2).value, 1)
+        self.assertEqual(ws.cell(2, 4).value, 1)
+        self.assertEqual(ws.cell(3, 4).value, 1)
 
 
 class TestProcessListShape(unittest.TestCase):

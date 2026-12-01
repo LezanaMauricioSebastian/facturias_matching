@@ -143,7 +143,8 @@ Fixture ejemplo: [`fixtures/holistor/padron_proveedores_cuentas.csv`](fixtures/h
 | Paths (package/env/docs) | `padron/holistor/paths.py` |
 | Export HTTP | `POST /api/padron-excel/holistor/asientos` (`padron_rows`, `include_xlsx_base64`) |
 | Preview FacturIA | `GET /api/padron-excel/entrega` si la hoja tiene Cuenta Cod + Debe + Haber: mismas líneas del resumen mensual, una por mes |
-| MCP | `export_holistor_asientos` → preview + `xlsx_base64` |
+| MCP | `preview_invoice_match(destination=holistor)` → `download_holistor_asientos(preview_id=…)` (sin confirm); atajo `export_holistor_asientos` → preview + `xlsx_base64` |
+| Link descarga | `GET /api/holistor/asientos/{token}` reconstruye el XLSX con `lines_to_xlsx_bytes` (fecha Excel, cuenta sin puntos, montos ≥ 0). No volcar `as_dict()` crudo: Holistor Validar lo rechaza |
 
 Cuentas de sistema (proveedores / IVA / default) y plan: env `HOLISTOR_*` o parámetros por request. El plan demo en package no es obligatorio si el estudio manda códigos válidos; sin plan cargado no se emiten warnings falsos de “no imputable”.
 

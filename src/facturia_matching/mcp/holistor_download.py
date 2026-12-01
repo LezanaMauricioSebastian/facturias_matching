@@ -2,23 +2,27 @@
 
 El token lleva las filas firmadas. Cualquier instancia arma el Excel al
 abrirlo, se puede clickear más de una vez y no hay una espera previa.
+
+Importante: las filas del token vienen de ``as_dict()`` (fecha texto, montos
+es-AR, cuenta con puntos). Al armar el Excel hay que pasar por
+``lines_to_xlsx_bytes``; volcar esas celdas crudas hace que Holistor Validar
+rechace el archivo (fecha inválida / cuenta inexistente / valor negativo).
 """
 
 from __future__ import annotations
 
 import os
 import time
-from io import BytesIO
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
 from fastapi.responses import Response
-from openpyxl import Workbook
 
 from facturia_matching.mcp.oauth_as import sign_payload, verify_payload
 from facturia_matching.padron.holistor.holistor_asientos import (
     HOLISTOR_ASIENTO_COLUMNS,
-    HOLISTOR_TIPOS,
+    lines_from_export_dicts,
+    lines_to_xlsx_bytes,
 )
 
 router = APIRouter(tags=["holistor-download"])
@@ -37,7 +41,9 @@ def _public_base() -> str:
 def _sheet_rows(rows: Optional[List[Any]]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for row in rows or []:
-        if isinstance(row, dict) and any(row.get(col) not in (None, "") for col in HOLISTOR_ASIENTO_COLUMNS):
+        if isinstance(row, dict) and any(
+            row.get(col) not in (None, "") for col in HOLISTOR_ASIENTO_COLUMNS
+        ):
             out.append({col: row.get(col, "") for col in HOLISTOR_ASIENTO_COLUMNS})
     return out
 
@@ -70,18 +76,8 @@ def publish_xlsx(
 
 
 def xlsx_from_rows(rows: List[Dict[str, Any]]) -> bytes:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Asientos"
-    ws.append(list(HOLISTOR_ASIENTO_COLUMNS))
-    for row in rows:
-        ws.append([row.get(col, "") for col in HOLISTOR_ASIENTO_COLUMNS])
-    tipos = wb.create_sheet("Tipos de asiento")
-    for cod, nombre in HOLISTOR_TIPOS.items():
-        tipos.append([cod, nombre])
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    """Mismo contrato que ``lines_to_xlsx_bytes`` (Holistor Validar)."""
+    return lines_to_xlsx_bytes(lines_from_export_dicts(rows))
 
 
 @router.get("/api/holistor/asientos/{token:path}")

@@ -855,6 +855,18 @@ def export_holistor_asiento_parts(
         default_cuenta=body.default_cuenta,
     )
     balanced = "1" if result.balanced else "0"
+    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
+
+    fname_xlsx = holistor_asiento_filename(
+        fecha_s=(result.totals or {}).get("fecha"),
+        year_month=body.year_month,
+        ext="xlsx",
+    )
+    fname_csv = holistor_asiento_filename(
+        fecha_s=(result.totals or {}).get("fecha"),
+        year_month=body.year_month,
+        ext="csv",
+    )
     fmt = (body.format or "xlsx").strip().lower()
     if fmt == "json":
         payload = build_preview_payload(result)
@@ -862,7 +874,7 @@ def export_holistor_asiento_parts(
         if body.include_xlsx_base64:
             raw = lines_to_xlsx_bytes(result.lines)
             payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
-            payload["filename"] = "holistor_asientos.xlsx"
+            payload["filename"] = fname_xlsx
         return payload, None, "application/json", {}
     if fmt == "csv":
         data = lines_to_csv_string(result.lines).encode("utf-8")
@@ -871,7 +883,7 @@ def export_holistor_asiento_parts(
             data,
             "text/csv",
             {
-                "Content-Disposition": "attachment; filename=holistor_asientos.csv",
+                "Content-Disposition": f'attachment; filename="{fname_csv}"',
                 "X-Holistor-Balanced": balanced,
             },
         )
@@ -881,7 +893,7 @@ def export_holistor_asiento_parts(
         raw,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         {
-            "Content-Disposition": "attachment; filename=holistor_asientos.xlsx",
+            "Content-Disposition": f'attachment; filename="{fname_xlsx}"',
             "X-Holistor-Balanced": balanced,
             "X-Holistor-Warnings": str(len(result.warnings)),
         },
