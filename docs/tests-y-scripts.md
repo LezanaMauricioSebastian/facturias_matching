@@ -31,7 +31,7 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_soft_delete.py` | `get_process` ignora `deleted_at`; mismo `process_number` en varias empresas → `AmbiguousProcessError` / HTTP 409 |
 | `test_saved_row_remap.py` | Remap de IDs al recargar conversión |
 | `test_odoo_catalog.py` | Maps de catálogo, resolve por nombre |
-| `test_odoo_cold_path.py` | Single-flight `get_catalog`, stale-while-revalidate tras TTL, Context copiado por worker del fetch paralelo (evita `already entered`), cache taxes por profile, uid auth cache, tope OCs en enrich |
+| `test_odoo_cold_path.py` | Single-flight `get_catalog`, stale-while-revalidate tras TTL, cache fresco + `force` sin probe/refresh (regresión 262 tras 269), Context copiado por worker del fetch paralelo (evita `already entered`), cache taxes por profile, uid auth cache, tope OCs en enrich |
 | `test_odoo_api.py` | Helpers XML-RPC (mock) |
 | `test_odoo_import_grouping.py` | Agrupación, validación, `build_move_vals`, NC → `in_refund`, due date. Ver [import-odoo/testing.md](import-odoo/testing.md). |
 | `test_odoo_import_taxes.py` | tax_ids, IIBB, montos esperados, reapply tax amounts |
@@ -78,7 +78,8 @@ npm run test:js
 | Archivo | Qué cubre |
 |---------|-----------|
 | `tests/js/comprobante_tax.test.mjs` | Paridad lógica tax en browser |
-| `tests/js/solo_encabezado.test.mjs` | Flag Solo encabezado, tilde global (`applySoloEncabezadoToAll`), columnas, colapso |
+| `tests/js/solo_encabezado.test.mjs` | Flag Solo encabezado, tilde global (`applySoloEncabezadoToAll`), columnas, `hideChromeKeys`, colapso |
+| `tests/js/archivoViewer.test.mjs` | Mensajes amigables del panel Ver factura + markup del botón (icono / pushRight) |
 | `tests/js/rows_migration.test.mjs` | Migración de filas (cuenta, proveedor) |
 | `tests/js/numbers.test.mjs` | Parseo de montos |
 | `tests/js/validateRows.test.mjs` | Validación pre-export (partner, journal, IVA por modo, cuenta, fechas) |

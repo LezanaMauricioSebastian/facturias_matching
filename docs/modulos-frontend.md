@@ -8,7 +8,7 @@ ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `m
 
 | Archivo | Rol |
 |---------|-----|
-| `main.js` | `init()`: crea state, DOM refs, carga bootstrap, wire botones (buscar, CSV, Odoo, revertir), OC picker; delegación en `#tableWrap` para `+` / `×` de otros impuestos. Con `?proceso=` en URL: dispara **en paralelo** `fetchProcesoPayload` ∥ `loadMetaAndOptions`, aplica bootstrap y luego el payload del proceso. |
+| `main.js` | `init()`: crea state, DOM refs, carga bootstrap, wire botones (buscar, CSV, Odoo, revertir), OC picker; delegación en `#tableWrap` para `+` / `×` de otros impuestos. Con `?proceso=` en URL: dispara **en paralelo** `fetchProcesoPayload` ∥ `loadMetaAndOptions`; tras bootstrap «Cargando proceso…»; timeout 90s de red (red de seguridad; el 2º proceso no debería acercarse si el catálogo Odoo está en cache). |
 | `app.js` | Legacy/alternativo si existe; el flujo principal es `main.js`. |
 | `core/state.js` | **`createState()`**: `rows`, `options`, `columns`, `purchaseMatching`, `comprobanteTaxModes`, `viewMode` / `carouselIndex`, flags autosave. `init` guarda `state.capabilities`. |
 | `core/rowKeys.js` | Constantes de claves de fila. Mismos strings que `core/row_contract.py`. |
@@ -24,7 +24,7 @@ ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `m
 |---------|-----|
 | `index.js` | Re-export de submódulos. |
 | `bootstrap.js` | **`loadMetaAndOptions`**: GET `/api/bootstrap`; llena `state.options`, `state.columns`, perfil Odoo. |
-| `proceso.js` | **`fetchProcesoPayload`** (solo GET), **`buscarProceso`** (acepta `prefetched`), **`revertirOriginal`**. |
+| `proceso.js` | **`fetchProcesoPayload`** (GET + `AbortController` 90s), **`buscarProceso`** (acepta `prefetched`; cierra Ver factura al buscar), **`revertirOriginal`**. |
 | `procesoShared.js` | Reexporta el apply/chrome y deja handlers de fallback. **`purchaseStatusPart`**. |
 | `procesoApply.js` | **`applyProcesoPayload`**, **`applyExcelUserChrome`**, **`syncPurchaseColumns`**, columnas Excel. Lee `state.capabilities` si está y si no, los flags viejos. |
 | `sheetAppend.js` | **`loadSheetTabsForAppend`**, **`usesPepeGastosExport`**, **`selectedSheetTab`**. `export.js` los reexporta. |
@@ -59,21 +59,22 @@ Todas las llamadas deben propagar `odoo_profile` / `empresa` según `utils/url.j
 | `index.js` | API pública del bloque comprobante (footer expandible). |
 | `render.js` | Stack de tarjetas (**Lista**) o una factura (**Carrusel**); **Vista unificada** automática si todas son 1 línea; `setViewMode` / `shiftCarousel`. |
 | `facturaChrome.js` | Chrome estilo **factura AFIP AR**: emisor \| letra+COD+ORIGINAL \| FACTURA+PV/nro/fecha; banda período/vto; bloque receptor; wire de campos editables (`documentLetterFromLabel`, `splitDocumentNumber`). |
-| `archivoViewer.js` | Botón **Ver factura** + panel lateral resizable (estilo Odoo, default ~50%) para PDF/imagen vía `GET /api/proceso/{n}/archivo` (GCS `facturias-sudata`). Visible si la fila trae `__fac_archivo`. Ancho en `localStorage` (`facturia.archivoPanelWidth`). |
+| `archivoViewer.js` | Botón **Ver factura** (icono + texto) + panel lateral resizable (estilo Odoo, default ~50%) para PDF/imagen vía `GET /api/proceso/{n}/archivo` (GCS `facturias-sudata`). Visible si la fila trae `__fac_archivo`. Errores del panel: mensajes fijos en español (sin `gs://` / HTTP crudo). Ancho en `localStorage` (`facturia.archivoPanelWidth`). |
 | `hScroll.js` | Scroller horizontal sticky `#tableHScroll` (espejo de **todos** los `.comprobanteTableMount` en Lista); `wireTableHScroll` / `syncTableHScroll`. |
 | `footer.js` | Inputs del pie (IVA y otros por slot); **`setFooterIvaAmount`** / **`setOtrosFooterAmount`**; al elegir impuesto en columna **`syncOtrosFooterFromRowSelection`** agrega fila nombrada. Con **1 línea** (sin pie): **`renderMissingOtrosWarnStrip`** si faltan asignaciones FacturIA. |
 | `uiState.js` | Scroll/foco al re-render. |
 
 ### Lista / Carrusel
 
-- Toggle en `index.html` (`.viewModeToggle`): **Lista** = stack vertical actual; **Carrusel** = un comprobante a la vez con chrome de factura + nav `N / M`.
+- Toggle en `index.html` (`.viewModeToggle`): **Lista** = stack vertical con header simple (título + OC / Ver factura); **Carrusel** = un comprobante a la vez con chrome AFIP + nav `N / M`. No son el mismo layout.
 - Preferencia en `localStorage` clave `facturia.viewMode` (`lista` \| `carrusel`). Estado: `state.viewMode`, `state.carouselIndex` (se resetea al cargar proceso).
 - **Solo encabezado** (checkbox `#chkSoloEncabezado` en `processViewActions`): visible con filas cargadas; al tildar aplica `__solo_encabezado` a **todas** las facturas (`applySoloEncabezadoToAll`); al destildar restaura backups. Ya no hay columna de tilde en la tabla.
 - **Vista unificada** (default, sin checkbox): en Lista, si hay **≥2 comprobantes** y **todos son de 1 línea** (`classifyProcesoLineMode === "encabezado"` / `canUseUnifiedOneLine`), colapsa el stack en **una sola tabla** (1 `thead` + scroll-x en `.comprobanteTableMount--unified`, tabla `width: max-content` para no encoger columnas). OC / Ver factura pasan a la columna Acciones de cada fila.
 - Botón **Ampliar** (`▢` / `▣`): en `view-expanded` queda **solo la factura + el botón** (oculta summary, Lista/Carrusel, Solo encabezado, nav, OC, total del proceso); `Esc` reduce. El layout usa `flex: 1 1 0` en `.tableScroll` para que `#tableHScroll` no quede empujado fuera del clip; tras toggle se llama `syncTableHScroll`.
-- Botón **Ver factura**: abre el PDF/foto original en un **panel lateral** (no modal): la grilla queda a la izquierda y el archivo a la derecha (~50%, arrastrable; doble clic en el divisor = 50%). Con el split abierto, el chrome AFIP se apila en 1 columna (el `@media` del viewport no alcanza: el pane es angosto aunque la ventana sea ancha). Scroll-x de la grilla en `.comprobanteTableMount` / `#tableHScroll`, no en `.tableScroll`. `Esc` / × cierran el panel. Ruta desde `__fac_archivo` (`archivo_original` / `file_name`); bytes desde GCS `gs://facturias-sudata` (`conversion-staging/…` en odoo-dev).
+- Botón **Ver factura**: abre el PDF/foto original en un **panel lateral** (no modal): la grilla queda a la izquierda y el archivo a la derecha (~50%, arrastrable; doble clic en el divisor = 50%). Con el split abierto, el chrome AFIP se apila en 1 columna (el `@media` del viewport no alcanza: el pane es angosto aunque la ventana sea ancha). Scroll-x de la grilla en `.comprobanteTableMount` / `#tableHScroll`, no en `.tableScroll`. `Esc` / × cierran el panel. Ruta desde `__fac_archivo` (`archivo_original` / `file_name`); bytes desde GCS `gs://facturias-sudata` (`conversion-staging/…` en odoo-dev). El botón va a la **derecha** de la barra de acciones/toolbar (`facturaArchivoBtn--pushRight`, OC a la izquierda) con **SVG** de documento (no un carácter unicode).
 - **Solo encabezado**: el checkbox no debe heredar `min-width: 260px` de `input` (regla global `input[type=checkbox]`).
-- En carrusel, `columnsForTaxMode(..., { hideChromeKeys: true })` oculta encabezado del chrome, **Notas OC/UM**, **Cant. pedida/recibida**, **Rubros**, **Diario** y **Cuenta** (`CAROUSEL_HIDE_KEYS`). Rubros/Diario/Cuenta se editan arriba en el chrome.
+- **Carrusel:** `hideChromeKeys: true` oculta encabezado, **Notas OC/UM**, **Cant. pedida/recibida**, **Rubros**, **Diario** y **Cuenta** (`CAROUSEL_HIDE_KEYS`); se editan en el chrome AFIP.
+- **Lista (multi-línea):** `headerKeysFirstRowOnly` — columnas de `CAROUSEL_CHROME_KEYS` solo en la 1ª fila del comprobante; el resto de filas deja celdas vacías (`chromeHeaderBlank`) para no replicar partner/CUIT/fechas/etc.
 - Cache bust de `/` (`route_meta.root`): `?v=` = max mtime de **todo** `static/js` + `static/css` (no solo `main.js` / `render.js`); si no, un cambio solo en `columns.js` deja el grafo ES viejo en el browser.
 - Flechas ←/→ cambian de comprobante si el foco no está en input/combobox.
 
@@ -203,7 +204,7 @@ flowchart LR
 | `static/html/padron_excel.html` | UI padrón Excel/Sheets (clientes sin Odoo). `?embed=1&proceso=` para iframe FacturIA. Deep link UI principal: `/?excel_user=1&proceso=` (ver [padron-excel.md](padron-excel.md)). |
 | `static/js/padronExcel/app.js` | Config fuentes (pub / spreadsheet_id+SA / upload), CRUD facturas, deep-link proceso → match. |
 | `static/js/facturiaRaw/tab.js` | Pestaña **FacturIA** (solo `ui_env=dev`): `GET .../facturia-raw`. |
-| `static/css/styles.css` | Layout tabla, modos embed, comprobante footer, combobox, chrome factura / toggle vista. |
+| `static/css/styles.css` | Layout tabla, modos embed, comprobante footer, combobox, chrome factura / toggle vista. Tokens de marca FacturIA (`#5DB35E`, navy `#0E1E35`, Inter) para encajar en el iframe del modal de integración Odoo. |
 
 **Scroll / pies fijos**
 

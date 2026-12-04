@@ -16,13 +16,13 @@ Aplicación web (FastAPI + JS vanilla) que:
 
 ## Diagrama de capas
 
+Estilo y detalle: [arquitectura.md](arquitectura.md) (layered + MCP + destinos Odoo/CSV/planilla/Holistor).
+
 ```mermaid
 flowchart TB
-  subgraph UI["Frontend (static/js)"]
-    main[main.js]
-    table[table/]
-    comp[comprobanteView + comprobanteTax]
-    api_js[api/]
+  subgraph Entrada["Canales"]
+    main[static/js main.js]
+    mcp[mcp/ tools]
   end
 
   subgraph API["FastAPI (api/routes.py facade)"]
@@ -33,36 +33,45 @@ flowchart TB
     process[process.py]
     tax[comprobante_tax.py]
     amounts[amounts.py]
-    opts[options.py]
-    const[constants.py]
+    load[load_session.py]
   end
 
   subgraph Data["Fuentes de datos"]
     mysql[(MySQL process + conversions)]
     pg[(PostgreSQL padrón)]
     odoo[(Odoo XML-RPC)]
+    sheets[(Sheets / CSV / XLSX)]
+    fact[(FacturIA API / GCS)]
   end
 
   subgraph Support["Soporte"]
-  padron[padron/]
-  odoo_mod[odoo/]
-  persist[persistence/]
-  export[export/]
-  infra[infra/]
+    padron[padron/ fiscal excel holistor]
+    odoo_mod[odoo/]
+    persist[persistence/]
+    export[export/]
+    facturia[facturia/]
+    infra[infra/]
   end
 
-  main --> api_js --> routes
+  main --> routes
+  mcp --> routes
+  mcp --> fact
   routes --> process
+  routes --> load
   routes --> persist
   routes --> export
   routes --> odoo_mod
+  routes --> padron
+  routes --> facturia
   process --> padron
   process --> odoo_mod
   process --> tax
   persist --> mysql
   padron --> pg
+  padron --> sheets
   padron --> odoo_mod
   odoo_mod --> odoo
+  facturia --> fact
   process --> mysql
 ```
 
@@ -156,7 +165,7 @@ Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-
 | Documento | Contenido |
 |-----------|-----------|
 | [guia-usuario.md](guia-usuario.md) | **Guía para operadores**: URL, perfil Odoo, pie IVA, import, problemas frecuentes |
-| [arquitectura.md](arquitectura.md) | Capas, dependencias, convenciones de filas/columnas |
+| [arquitectura.md](arquitectura.md) | Estilo layered, canales UI/MCP, capas, destinos, deps, filas |}
 | [modulos-python.md](modulos-python.md) | Cada paquete y archivo `.py` del backend |
 | [modulos-frontend.md](modulos-frontend.md) | Módulos ES6 en `static/js/` |
 | [api.md](api.md) | Endpoints REST y payloads (proceso, import, padrón, …) |
@@ -173,13 +182,17 @@ Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-
 facturia-matching-ui/
 ├── main.py                 # uvicorn entry (python main.py)
 ├── src/facturia_matching/
-│   ├── main.py             # app FastAPI
-│   ├── api/                # routes HTTP
-│   ├── core/               # lógica de negocio pura
-│   ├── padron/             # matching proveedor + impuestos
+│   ├── main.py             # app FastAPI (+ /mcp opcional)
+│   ├── api/                # facade routes.py + route_*
+│   ├── core/               # sesión, filas, IVA UI
+│   ├── padron/
+│   │   ├── fiscal/         # PG + taxes Odoo
+│   │   ├── excel/          # Sheets / Pepe / entrega
+│   │   └── holistor/       # asientos resumen
 │   ├── odoo/               # XML-RPC, catálogo, import_, OC
-│   ├── mcp/                # servidor MCP (preview/confirm/import draft)
-│   ├── persistence/        # MySQL conversions + back_check
+│   ├── mcp/                # tools agente (preview/confirm/destino)
+│   ├── facturia/           # webhook ERP + archivo original
+│   ├── persistence/        # MySQL + memorias + credenciales
 │   ├── export/             # CSV
 │   ├── infra/              # config, env, paths, DB resolve
 │   └── static/             # html, css, js

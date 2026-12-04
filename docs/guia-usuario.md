@@ -255,7 +255,7 @@ Se listan **todas** las órdenes de compra **confirmadas** del proveedor (`purch
 
 ### No encuentro un proveedor que acabo de crear en Odoo
 
-**Temporal (deploy actual):** al **abrir o regenerar** un proceso la app vuelve a pedir el catálogo a Odoo, así el matching automático por CUIT/nombre debería encontrar el partner recién creado (sin tener que elegirlo a mano). Eso puede hacer que esa carga tarde más (~varios segundos). Se puede apagar con `ODOO_CATALOG_FORCE_ON_MATCH=0`.
+Al **abrir** un proceso, si el catálogo Odoo ya está en memoria (acabás de abrir otro), se reutiliza al instante sin volver a pegarle a Odoo. Solo el primer proceso en frío espera el catálogo completo. Proveedores recién creados: buscá en vivo en el campo Proveedor (≥2 caracteres).
 
 Además, al escribir en Proveedor (≥2 caracteres) la UI **busca en vivo en Odoo**. Usá palabras sueltas o CUIT: `gordo dan alan` / `dan alan` / `20413168091`. El listado del bootstrap sigue cacheado; `?refresh=1` fuerza el listado completo en la UI. En Dinner/Sudata el contacto tiene que estar marcado como proveedor; en **Central Ticket (Aliare)** se listan todos los contactos.
 

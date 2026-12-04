@@ -1,68 +1,163 @@
 # Arquitectura
 
+Visión de capas, canales de entrada y destinos. Detalle archivo por archivo: [modulos-python.md](modulos-python.md), [modulos-frontend.md](modulos-frontend.md). Import Odoo: [import-odoo/](import-odoo/README.md). MCP: [mcp.md](mcp.md).
+
+## Estilo arquitectónico
+
+Arquitectura **en capas (layered)** con borde HTTP fino y dominio en el medio. No es Clean/Hexagonal estricto: `core` todavía habla con padrón/Odoo en el parseo de sesión.
+
+Además:
+
+| Patrón / decisión | Dónde |
+|-------------------|--------|
+| **Facade** | `api/routes.py` compone `route_*` |
+| **Pipeline** (planificar → escribir) | `odoo/import_/` |
+| **Multi-canal** | UI REST + servidor MCP (mismo dominio) |
+| **Multi-destino** | Odoo / CSV / planilla Sheets / Holistor |
+| **Multi-tenant** | `odoo_profile` + `empresa` (credenciales MySQL o `.env`) |
+| **Contrato de fila compartido** | `core/row_contract.py` ↔ `static/js/core/rowKeys.js` |
+| **Shims de compat** | `padron/*.py` reexportan `padron/fiscal|excel|holistor` |
+
+Regla práctica: `core` ↛ `api`; `padron` ↛ `persistence`. El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.
+
 ## Stack
 
 | Capa | Tecnología |
 |------|------------|
 | Servidor | Python 3.11+, FastAPI, uvicorn |
 | Frontend | HTML/CSS + ES modules (sin bundler) |
-| Proceso FacturIA | MySQL (`sudataco_facturia.process`) |
-| Padrón | PostgreSQL (vistas) y/o histórico Odoo |
+| Agente / MCP | `mcp/` (stdio o Streamable HTTP en `/mcp` si `FACTURIA_MCP_HTTP=1`) |
+| Proceso FacturIA | MySQL (`process`, `process_conversions`, credenciales ERP) + API FacturIA |
+| Padrón fiscal | PostgreSQL (vistas) y/o histórico Odoo |
+| Padrón sin Odoo | Google Sheets / CSV / XLSX (`padron/excel/`) |
+| Contabilidad estudio | Holistor asientos (`padron/holistor/`) |
 | ERP | Odoo vía XML-RPC / JSON-RPC |
 | Tests Python | `unittest` (`python -m unittest discover`) |
 | Tests JS | Node test runner (`npm run test:js`) |
 
+## Canales de entrada y destinos
+
+```mermaid
+flowchart LR
+  subgraph Entrada
+    UI[SPA static/js]
+    MCP[mcp/ tools]
+  end
+
+  subgraph Borde
+    API[api/ route_*]
+  end
+
+  subgraph Dominio
+    CORE[core/]
+    PAD[padron/]
+    ODOO[odoo/]
+    PERS[persistence/]
+  end
+
+  subgraph Destinos
+    OdooDraft[Odoo draft/posted]
+    CSV[CSV / Pepe]
+    Sheet[Planilla Gastos]
+    Hol[Holistor XLSX]
+  end
+
+  UI --> API
+  MCP --> API
+  MCP --> Fact[FacturIA HTTP]
+  API --> CORE
+  API --> PERS
+  API --> ODOO
+  API --> PAD
+  CORE --> PAD
+  CORE --> ODOO
+  ODOO --> OdooDraft
+  API --> CSV
+  PAD --> Sheet
+  PAD --> Hol
+  Fact --> PERS
+```
+
+| Canal | Entry | Doc |
+|-------|--------|-----|
+| Operador en browser | `GET /` → `static/js/main.js` → `/api/*` | [guia-usuario.md](guia-usuario.md) |
+| Contador vía ChatGPT/Claude/Cursor | `facturia-mcp` / mount `/mcp` | [mcp.md](mcp.md) |
+| Callback post-import | `facturia/erp_import_webhook.py` → FacturIA | [modulos-python.md](modulos-python.md#facturia) |
+
+Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla`/`sheet`, `holistor`.
+
 ## Capas y responsabilidades
 
-### `api/` — HTTP
+### `api/` — HTTP (facade)
 
-Único punto de entrada REST. No contiene lógica de negocio pesada: delega en `core/`, `persistence/`, `odoo/`, `export/`.
+Único borde REST de la UI. Sin lógica de negocio pesada: delega en `core/`, `persistence/`, `odoo/`, `padron/`, `export/`, `facturia/`.
 
-Resuelve `odoo_profile` por request y lo inyecta con `odoo_profile_context`.
+| Módulo | Rol |
+|--------|-----|
+| `routes.py` | Facade: une los `route_*` |
+| `profile.py` | Resuelve `odoo_profile` / `empresa`; context manager |
+| `proceso_response.py` | Arma payload de proceso (filas, options, purchase_matching) |
+| `route_meta.py` | Bootstrap, options, padrón, CSV, alta partner/product (Aliare) |
+| `route_odoo.py` | Health + `POST /api/odoo/import` (+ webhook FacturIA) |
+| `route_proceso.py` | Load / conversión / OC / UM / revert |
+| `route_padron_excel.py` | Sheets, match Excel, Holistor, entrega |
 
-### `core/` — Dominio
+### `core/` — Dominio de filas e impuestos UI
 
-Lógica independiente de HTTP y de drivers concretos (salvo imports puntuales a catálogo/padrón):
+Lógica de sesión y montos, independiente del transporte:
 
-- Parseo JSON FacturIA → filas UI.
-- Cálculo de montos, IVA, modos de comprobante.
-- Definición de columnas y opciones de dropdown.
+- `load_session.py`: conversión guardada vs parse generado + enrich OC.
+- `process.py`: JSON FacturIA → filas; match proveedor; memoria de cabecera; impuestos padrón.
+- `comprobante_tax.py` / `amounts.py`: modos IVA, sanitizado, paridad con JS.
+- `row_contract.py` / `constants.py` / `options.py`: contrato de columnas y dropdowns.
 
-### `padron/` — Matching local
+### `padron/` — Matching (tres subpaquetes)
 
-- **postgres.py**: vista `view_padron_facturia` (+ fallback), fuzzy match por CUIT/nombre.
-- **odoo.py**: padrón derivado de últimas facturas posteadas en Odoo.
-- **taxes.py**: impuestos del padrón fiscal, resolución de labels → `account.tax` id, IVA por alícuota.
+Los `.py` en la raíz de `padron/` son **shims** hacia:
+
+| Subpaquete | Rol | Doc |
+|------------|-----|-----|
+| `fiscal/` | Vista PG, padrón desde Odoo, taxes + catálogo `account.tax` | [iva-y-import-odoo.md](iva-y-import-odoo.md) |
+| `excel/` | Sheets/CSV/XLSX, Pepe, template entrega, column suggest, Drive | [padron-excel.md](padron-excel.md) |
+| `holistor/` | Plan de cuentas + asiento resumen mensual | [holistor-asientos.md](holistor-asientos.md) |
 
 ### `odoo/` — Integración ERP
 
-- **env.py**: credenciales por perfil (Dinner / Aliare / Sudata).
-- **api.py**: autenticación, `search_read`, helpers XML-RPC.
-- **catalog.py**: proveedores (Dinner/Sudata: `supplier_rank > 0`; Aliare/Central Ticket: todos los contactos; union suppliers solo si el listado se truncó; fetch **paginado**, sin tope 20k), diarios, cuentas, rubros, tipos de documento (cache TTL + stale-while-revalidate; bootstrap no fuerza refresh — `?refresh=1` sí).
-- **import_/**: agrupar filas en facturas, crear/actualizar `account.move`, sync de impuestos y OC. Ver [import-odoo/](import-odoo/README.md).
-- **purchase_matching/**: sugerir y aplicar órdenes de compra + UM ([import-odoo/purchase-matching.md](import-odoo/purchase-matching.md)).
+- `env.py` / `request_context.py` / `empresa_profile.py`: perfiles y contexto por request.
+- `api.py`: XML-RPC / JSON-RPC.
+- `catalog.py` + `catalog_resolve.py` + `catalog_create.py`: catálogo cacheado, búsqueda, alta Aliare.
+- `import_/`: pipeline create/sync impuestos/OC. Ver [import-odoo/arquitectura.md](import-odoo/arquitectura.md).
+- `purchase_matching/`: OC + UM + scoring. Ver [import-odoo/purchase-matching.md](import-odoo/purchase-matching.md).
 
-### `persistence/` — Estado editado
+### `persistence/` — Estado en MySQL
 
-- **back_check.py**: leer fila de `process` en MySQL.
-- **process_conversions.py**: guardar/cargar JSON de filas en `process_conversions` (template por perfil).
-- **saved_row_remap.py**: al recargar conversión, re-mapear IDs de catálogo **solo si** el ID guardado está vacío o no existe en el tenant activo (cross-tenant / stale). **No** re-aplica rubro/diario/cuenta del padrón sobre IDs válidos elegidos por el operador.
+- `back_check.py`: leer `process` (ambiguity / baja lógica).
+- `process_conversions.py`: CRUD conversión; `load_process_rows` → `load_session`.
+- `saved_row_remap.py`: remap de IDs stale/cross-tenant **solo** si el id no vale en el tenant activo.
+- `partner_header_memory.py` / `product_label_memory.py`: aprendizaje cabecera y producto+UM.
+- `company_erp_credentials.py`: Odoo por `empresa` desde MySQL.
+- `export_template_store.py` / `template_sheet_memory.py`: plantillas de export / memoria forma de pago en planilla.
 
-### `export/` — Salida
+### `export/` — Salida tabular
 
-- **csv_export.py**: columnas Odoo import format + impuestos dinámicos `otros_impuestos_N`.
+- `csv_export.py`: CSV formato import Odoo + slots `otros_impuestos_N`.
+
+### `facturia/` — Puente con la app FacturIA
+
+- `erp_import_webhook.py`: notifica import a FacturIA (`import_id`/`token`).
+- `archivo.py`: deep-link / lectura de archivo original (GCS, candidatos de nombre).
+
+### `mcp/` — Servidor para agentes
+
+Orquesta el mismo dominio vía tools (preview → confirm → destino). Puede montarse en el mismo FastAPI (`FACTURIA_MCP_HTTP=1`) o correr en stdio. Incluye OAuth opcional, upload/ARCA, Holistor download firmado. Ver [mcp.md](mcp.md).
 
 ### `infra/` — Configuración transversal
 
-- **config.py**: conexiones PG/MySQL, nombres de tablas/vistas.
-- **env.py**: lectura segura de variables.
-- **db_resolve.py**: resolver nombre de base PG cuando `DB_NAME` está vacío.
-- **paths.py**: rutas a `static/`, `.env`.
-- **normalization.py**: fechas, CUIT, números de comprobante.
+`config.py`, `env.py`, `db_resolve.py`, `paths.py`, `normalization.py`.
 
 ### `static/` — UI
 
-SPA ligera: estado en memoria (`core/state.js`), render incremental de tabla y bloques por comprobante.
+SPA ligera (estado en memoria). Carpetas relevantes: `table/`, `comprobanteView/`, `comprobanteTax/`, `ocPicker/`, `padronExcel/`, `pepe/`, `api/`, `core/`. Detalle: [modulos-frontend.md](modulos-frontend.md).
 
 ## Modelo de datos: una fila
 
@@ -111,7 +206,7 @@ Lista completa de columnas export/UI: `core/constants.py` → `OUTPUT_HEADERS`, 
 
 `load_session` (`core/load_session.py`) arma la sesión: conversión guardada o `parse_process_json`, y el enrich de OC del camino generado. Recibe `profile` y `empresa` por argumento. `load_process_rows` solo lee el perfil del request y delega. El match de proveedor/padrón sigue dentro del loop de `parse_process_json`, porque cada fila se construye a partir de ese match. Parse directo (`apply_purchase=True`) sigue enriqueciendo OC y después sanitiza y propaga IVA. El camino generado de `load_session` llama al parse con `apply_purchase=False` (sanitiza y propaga) y enriquece OC una sola vez después. El camino guardado sigue siendo propagar IVA, enriquecer OC y recién entonces sanitizar.
 
-## Ciclo de vida de una sesión
+## Ciclo de vida de una sesión (UI)
 
 ```mermaid
 sequenceDiagram
@@ -142,10 +237,20 @@ sequenceDiagram
   UI->>API: PUT /api/proceso/{n}/conversion (debounced)
   API->>PC: save_conversion
 
-  U->>UI: Importar Odoo
-  UI->>API: POST /api/odoo/import
-  API->>O: import_rows_to_odoo
+  U->>UI: Cerrar destino
+  alt Odoo
+    UI->>API: POST /api/odoo/import
+    API->>O: import_rows_to_odoo
+  else CSV / Pepe
+    UI->>API: POST /api/csv o export Pepe
+  else Planilla
+    UI->>API: POST /api/padron-excel/gastos/append
+  else Holistor
+    UI->>API: POST /api/padron-excel/holistor/asientos
+  end
 ```
+
+Flujo agente (preview → confirm → mismo destino): [mcp.md](mcp.md#flujo).
 
 ## Caching
 
@@ -182,18 +287,21 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 ## Despliegue
 
 - `main.py` en raíz: lee `PORT`, `HOST`, `RELOAD`.
+- `facturia_matching.main:app`: monta estáticos, router API, Holistor download; opcionalmente `/mcp`.
 - `deploy.sh` / `deploy_aliare.sh`: Cloud Run.
 - Assets estáticos montados en `/static`, `/css`, `/js` sin hash (cache bust manual con `?v=mtime` en `index.html`).
 
 ## Dependencias entre paquetes (regla práctica)
 
 ```
-api → core, persistence, export, odoo, padron, infra
+api → core, persistence, export, odoo, padron, infra, facturia
+mcp → api (in-process o HTTP), facturia_client, core/odoo/padron vía tools
+facturia → infra (paths/env), HTTP FacturIA / GCS
 core/load_session → persistence (CRUD), core/process, odoo.purchase_matching
 core → padron, odoo (catalog), persistence (back_check)
 persistence → infra, odoo.env
   load_process_rows solo lee el ContextVar y llama load_session(profile, empresa)
-padron/fiscal, padron/excel, padron/holistor → infra, odoo (opcional)
+padron/fiscal, padron/excel, padron/holistor → infra, odoo (opcional), persistence (memoria plantilla Excel)
   los módulos viejos (padron/taxes.py, padron/postgres.py, …) son shims
   padron/excel/__init__.py reexporta el fuzzy match (no hay padron/excel.py)
 odoo → infra
@@ -201,4 +309,4 @@ odoo → infra
 export → core.constants
 ```
 
-Evitar que `core` importe `api`. Evitar que `padron` importe `persistence`. El perfil Odoo entra por argumento en código nuevo (`load_session`); el ContextVar queda en el borde HTTP.
+Evitar que `core` importe `api`. Evitar ciclos `padron` ↔ `persistence` salvo el caso documentado de memoria de plantilla Excel. El perfil Odoo entra por argumento en código nuevo (`load_session`); el ContextVar queda en el borde HTTP.
