@@ -8,6 +8,7 @@ from unittest.mock import patch
 from facturia_matching.facturia.archivo import (
     _basename_match_key,
     _basename_space_underscore_variants,
+    _collapse_nested_slashes_to_spaced_file,
     _find_blob_by_prefix_listing,
     archivo_paths_by_comprobante,
     attach_facturia_archivo,
@@ -16,6 +17,8 @@ from facturia_matching.facturia.archivo import (
     guess_content_type,
     normalize_archivo_path,
     pick_archivo_raw,
+    resolve_media_content_type,
+    sniff_content_type,
     to_gcs_blob_candidates,
 )
 
@@ -35,6 +38,15 @@ class TestPickAndNormalize(unittest.TestCase):
             "conversion/5/79/a.pdf",
         )
 
+    def test_normalize_rewrites_foreign_company(self):
+        """user1 (cid=1) con path de otra empresa → carpeta del proceso cargado."""
+        self.assertEqual(
+            normalize_archivo_path(
+                "conversion/5/262/foto.jpg", company_id=1, process_number=262
+            ),
+            "conversion/1/262/foto.jpg",
+        )
+
     def test_normalize_basename(self):
         self.assertEqual(
             normalize_archivo_path(
@@ -47,6 +59,25 @@ class TestPickAndNormalize(unittest.TestCase):
         self.assertEqual(
             normalize_archivo_path("../etc/passwd", company_id=1, process_number=1),
             "",
+        )
+
+
+class TestSniffContentType(unittest.TestCase):
+    def test_jpeg_png_pdf(self):
+        self.assertEqual(sniff_content_type(b"\xff\xd8\xff\xe0rest"), "image/jpeg")
+        self.assertEqual(
+            sniff_content_type(b"\x89PNG\r\n\x1a\nrest"), "image/png"
+        )
+        self.assertEqual(sniff_content_type(b"%PDF-1.4 rest"), "application/pdf")
+
+    def test_resolve_prefers_magic_over_octet_stream(self):
+        self.assertEqual(
+            resolve_media_content_type(
+                b"\xff\xd8\xff\xe0xxxx",
+                "conversion/1/262/x.pdf",
+                "application/octet-stream",
+            ),
+            "image/jpeg",
         )
 
 
@@ -333,6 +364,44 @@ class TestFetchGcsFallback(unittest.TestCase):
         self.assertEqual(data, b"%PDF-dup")
         self.assertEqual(blob_name, real)
 
+    def test_collapse_nested_slashes_to_spaced_file(self):
+        self.assertEqual(
+            _collapse_nested_slashes_to_spaced_file(
+                "conversion/1/262/Bai/10_10.pdf"
+            ),
+            "conversion/1/262/Bai 10_10.pdf",
+        )
+        self.assertIsNone(
+            _collapse_nested_slashes_to_spaced_file(
+                "conversion/1/262/Bai 10_10.pdf"
+            )
+        )
+        self.assertIsNone(
+            _collapse_nested_slashes_to_spaced_file("Femsa_07_10.pdf")
+        )
+
+    @patch(
+        "facturia_matching.facturia.archivo.is_staging_process_schema",
+        return_value=False,
+    )
+    @patch("facturia_matching.facturia.archivo._gcs_client")
+    def test_fetch_collapses_nested_slash_before_any_pdf(self, mock_client, _stg):
+        """user1 262: json Bai/10_10.pdf → GCS Bai 10_10.pdf (no agarra Femsa)."""
+        bai = "conversion/1/262/Bai 10_10.pdf"
+        femsa = "conversion/1/262/Femsa 07_10.pdf"
+        client = _FakeClient(
+            {
+                bai: _FakeBlob(bai, data=b"%PDF-bai"),
+                femsa: _FakeBlob(femsa, data=b"%PDF-femsa"),
+            }
+        )
+        mock_client.return_value = client
+        data, _ctype, blob_name = fetch_archivo_bytes_from_gcs(
+            "conversion/1/262/Bai/10_10.pdf"
+        )
+        self.assertEqual(data, b"%PDF-bai")
+        self.assertEqual(blob_name, bai)
+
     @patch(
         "facturia_matching.facturia.archivo.is_staging_process_schema",
         return_value=False,
@@ -363,6 +432,27 @@ class TestFetchGcsFallback(unittest.TestCase):
         msg = str(ctx.exception)
         self.assertIn("No hay PDF ni foto", msg)
         self.assertNotIn("probados:", msg)
+
+
+class TestFriendlyArchivoDetail(unittest.TestCase):
+    def test_missing_and_gcs_leak_mapped(self):
+        from facturia_matching.api.route_proceso import (
+            _ARCHIVO_MISSING_MSG,
+            _ARCHIVO_UNAVAILABLE_MSG,
+            _friendly_archivo_detail,
+        )
+
+        self.assertEqual(
+            _friendly_archivo_detail(FileNotFoundError("No hay PDF ni foto…"), missing=True),
+            _ARCHIVO_MISSING_MSG,
+        )
+        self.assertEqual(
+            _friendly_archivo_detail(
+                RuntimeError("Error leyendo gs://facturias-sudata/conversion/1/262/x.pdf: boom")
+            ),
+            _ARCHIVO_UNAVAILABLE_MSG,
+        )
+        self.assertNotIn("gs://", _ARCHIVO_UNAVAILABLE_MSG)
 
 
 if __name__ == "__main__":

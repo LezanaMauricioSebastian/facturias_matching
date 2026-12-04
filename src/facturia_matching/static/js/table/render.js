@@ -32,7 +32,12 @@ import {
 } from "../combobox/index.js";
 import { fetchProductUoms } from "../api/productUoms.js";
 import { buildColWidths, colCellAttrs, DOC_NUM_KEY } from "./constants.js";
-import { columnsForTaxMode, otroImpuestoNFromNameKey, otrosImpuestoKey } from "./columns.js";
+import {
+  CAROUSEL_CHROME_KEYS,
+  columnsForTaxMode,
+  otroImpuestoNFromNameKey,
+  otrosImpuestoKey,
+} from "./columns.js";
 import { mergeDomRefs, updateRowTotals } from "./totals.js";
 import {
   handleSelectionChange,
@@ -180,9 +185,13 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
   // Carrusel pasa hideChromeKeys; también si el mount está dentro de la tarjeta factura.
   const hideChromeKeys =
     !!options.hideChromeKeys || !!(containerEl && containerEl.closest?.(".comprobanteCard--factura"));
+  // Lista multi-línea: columnas de encabezado solo en la 1ª fila (sin chrome AFIP).
+  const headerKeysFirstRowOnly =
+    !!options.headerKeysFirstRowOnly && !unifiedOneLine && rowIndices.length > 1 && !hideChromeKeys;
   const cols = columnsForTaxMode(state.columns, taxMode, { soloEncabezado, oneLine, hideChromeKeys });
   const colWidths = buildColWidths(cols, state, rowIndices);
   const actionDisabled = !(state.rows && state.rows.length);
+  const groupFirstIdx = rowIndices[0];
 
   const html = [];
   html.push(`<table class="${unifiedOneLine ? "tableUnifiedOneLine" : ""}"><thead><tr>`);
@@ -229,11 +238,18 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
       computeRowTotal(r, rowTaxMode);
     }
     html.push("<tr>");
+    const isGroupFirst = rIdx === groupFirstIdx;
     for (const c of cols) {
       const key = c.key;
       const rawVal = r[key];
       const val = (rawVal ?? "").toString();
       const tdAttrs = colCellAttrs(colWidths, key, c.label);
+      if (headerKeysFirstRowOnly && CAROUSEL_CHROME_KEYS.has(key) && !isGroupFirst) {
+        html.push(
+          `<td${colCellAttrs(colWidths, key, c.label, "readonly chromeHeaderBlank")} aria-hidden="true"></td>`
+        );
+        continue;
+      }
       if (c.type === "header_action") {
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "headerActionBodyCell")}></td>`);
       } else if (c.type === "computed") {

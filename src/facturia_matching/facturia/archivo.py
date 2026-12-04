@@ -10,7 +10,10 @@ Estructura del bucket:
 Los paths en json_data suelen usar el prefijo lógico ``conversion/…``; en staging
 se reescriben a ``conversion-staging/…``. Si el basename no matchea, también se
 prueba espacio ↔ ``_`` (incluido conservar ``_`` entre dígitos, p.ej. fechas
-``7_10``) y, como último recurso, listar la carpeta del proceso.
+``7_10``), listar la carpeta del proceso y, como **última regla específica**,
+colapsar segmentos de más bajo ``conversion/{cid}/{pn}/`` a un basename con
+espacios (``Bai/10_10.pdf`` → ``Bai 10_10.pdf``). Recién después, cualquier
+PDF/foto de la carpeta.
 """
 
 from __future__ import annotations
@@ -35,9 +38,14 @@ _GCS_BUCKET_ENV = "FACTURIA_GCS_BUCKET"
 _DEFAULT_GCS_BUCKET = "facturias-sudata"
 
 # Extensiones que el panel "Ver factura" puede mostrar.
-_VIEWABLE_EXTS = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif"}
+_VIEWABLE_EXTS = {".pdf", ".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp"}
+_IMAGE_EXTS = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp"}
 # Sufijo típico de copia (Chrome/Windows): ``foo (1).pdf`` ↔ ``foo.pdf``.
 _COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+# conversion/{company}/{process}/{file} (también conversion-staging).
+_CONVERSION_PATH_RE = re.compile(
+    r"^(conversion(?:-staging)?)/([^/]+)/([^/]+)/(.+)$", re.IGNORECASE
+)
 _MISSING_ARCHIVO_MSG = (
     "No hay PDF ni foto para este comprobante en GCS "
     "(proceso sin imagen subida, o el nombre en FacturIA no matchea el archivo)."
@@ -65,21 +73,31 @@ def normalize_archivo_path(
     company_id: Optional[Any] = None,
     process_number: Optional[Any] = None,
 ) -> str:
-    """Normaliza path relativo; si es solo basename, antepone conversion/{cid}/{pn}/."""
+    """Normaliza path relativo; si es solo basename, antepone conversion/{cid}/{pn}/.
+
+    Si el path ya trae ``conversion/{otra_empresa}/{otro_pn}/…`` y se conoce el
+    ``company_id`` / ``process_number`` del proceso cargado, reescribe esos
+    segmentos (caso user1 + mismo nro en otra empresa con path cruzado).
+    """
     path = str(raw or "").strip().lstrip("/")
     if not path:
         return ""
     # Evitar path traversal
     if ".." in path.split("/"):
         return ""
-    if "/" in path:
-        return path
     cid = ""
     if company_id is not None and str(company_id).strip() != "":
         cid = str(company_id).strip()
     pn = ""
     if process_number is not None and str(process_number).strip() != "":
         pn = str(process_number).strip()
+    if "/" in path:
+        m = _CONVERSION_PATH_RE.match(path)
+        if m and cid and pn:
+            root, path_cid, path_pn, rest = m.groups()
+            if path_cid != cid or path_pn != pn:
+                return f"{root}/{cid}/{pn}/{rest}"
+        return path
     if cid and pn:
         return f"conversion/{cid}/{pn}/{path}"
     return path
@@ -205,6 +223,31 @@ def _collapse_space_underscore(text: str) -> str:
     return "".join(ch for ch in text if ch not in (" ", "_"))
 
 
+def _collapse_nested_slashes_to_spaced_file(logical_path: str) -> Optional[str]:
+    """Última regla específica: ``…/{pn}/Bai/10_10.pdf`` → ``…/{pn}/Bai 10_10.pdf``.
+
+    FacturIA a veces guarda un espacio del nombre como ``/`` (parece subcarpeta).
+    Solo aplica si hay **más** de un segmento bajo ``conversion/{cid}/{pn}/``.
+    """
+    path = str(logical_path or "").strip().lstrip("/")
+    if not path or ".." in path.split("/"):
+        return None
+    parts = path.split("/")
+    if len(parts) <= 4:
+        return None
+    root = parts[0]
+    if root not in ("conversion", "conversion-staging"):
+        return None
+    cid, pn = parts[1], parts[2]
+    rest = parts[3:]
+    if not cid or not pn or len(rest) < 2:
+        return None
+    collapsed = " ".join(rest)
+    if not collapsed.strip():
+        return None
+    return f"{root}/{cid}/{pn}/{collapsed}"
+
+
 def _gcs_dir_prefixes(logical_path: str, *, process_schema: Optional[str] = None) -> List[str]:
     """Prefijos de carpeta (prod/staging) donde listar si el basename exacto falla."""
     path = str(logical_path or "").strip().lstrip("/")
@@ -310,13 +353,48 @@ def guess_content_type(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pdf":
         return "application/pdf"
-    if ext in (".jpg", ".jpeg"):
+    if ext in (".jpg", ".jpeg", ".jfif"):
         return "image/jpeg"
     if ext == ".png":
         return "image/png"
     if ext == ".webp":
         return "image/webp"
+    if ext == ".gif":
+        return "image/gif"
+    if ext == ".bmp":
+        return "image/bmp"
     return "application/octet-stream"
+
+
+def sniff_content_type(data: bytes) -> Optional[str]:
+    """Detecta PDF/imagen por magic bytes (GCS a veces manda octet-stream)."""
+    if not data:
+        return None
+    head = data[:16]
+    if head.startswith(b"%PDF"):
+        return "application/pdf"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"GIF87a") or head.startswith(b"GIF89a"):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith(b"BM"):
+        return "image/bmp"
+    return None
+
+
+def resolve_media_content_type(data: bytes, path_or_name: str, blob_ctype: Optional[str] = None) -> str:
+    """Prioriza magic bytes, luego Content-Type del blob, luego extensión."""
+    sniffed = sniff_content_type(data)
+    if sniffed:
+        return sniffed
+    raw = str(blob_ctype or "").split(";")[0].strip().lower()
+    if raw and raw not in ("application/octet-stream", "binary/octet-stream"):
+        return raw
+    return guess_content_type(path_or_name)
 
 
 def _gcs_client():
@@ -418,11 +496,11 @@ def _find_viewable_blob_by_prefix_listing(
             media.append((name, rest))
     if not media:
         return None
-    # 1) Misma clave (uuid.pdf ↔ uuid (1).pdf).
+    # 1) Misma clave (uuid.pdf ↔ uuid (1).pdf) — regresión user1 269.
     for name, rest in media:
         if target_key and _basename_match_key(rest) == target_key:
             return name
-    # 2) Mismo stem ignorando extensión (csv ARCA ↔ pdf con mismo número).
+    # 2) Mismo stem ignorando extensión (csv ARCA ↔ pdf) — regresión user1 262.
     if target_stem_key:
         for name, rest in media:
             if _basename_match_key(rest).rsplit(".", 1)[0] == target_stem_key:
@@ -430,9 +508,18 @@ def _find_viewable_blob_by_prefix_listing(
     # 3) Un solo media en la carpeta → ese.
     if len(media) == 1:
         return media[0][0]
-    # 4) Preferir PDF; si hay varios, el primero estable por nombre.
-    pdfs = [m for m in media if m[1].lower().endswith(".pdf")]
-    pool = pdfs or media
+    # 4) Si el path lógico era imagen, preferir imagen; si no, PDF.
+    target_ext = os.path.splitext(target_base)[1].lower()
+    if target_ext in _IMAGE_EXTS:
+        imgs = [
+            m
+            for m in media
+            if os.path.splitext(m[1])[1].lower() in _IMAGE_EXTS
+        ]
+        pool = imgs or media
+    else:
+        pdfs = [m for m in media if m[1].lower().endswith(".pdf")]
+        pool = pdfs or media
     pool.sort(key=lambda m: m[1].casefold())
     return pool[0][0]
 
@@ -448,6 +535,11 @@ def fetch_archivo_bytes_from_gcs(
 
     Returns (content_bytes, content_type, blob_name).
     Raises FileNotFoundError si no existe; RuntimeError en otros fallos.
+
+    Flujo estable: exists+download por candidato → listado carpeta (basename /
+    `` (N)``) → colapso slash→espacio bajo el proceso (``Bai/10_10`` →
+    ``Bai 10_10``) → cualquier PDF/foto. Sin kwargs raros de timeout en el
+    cliente GCS (colgaban Cloud Run).
     """
     bucket_name = (bucket_name or resolve_gcs_bucket()).strip()
     candidates = to_gcs_blob_candidates(logical_path, process_schema=process_schema)
@@ -465,24 +557,29 @@ def fetch_archivo_bytes_from_gcs(
     logical_base = str(logical_path or "").rsplit("/", 1)[-1]
     want_viewable = is_viewable_archivo_basename(logical_base)
 
-    for blob_name in candidates:
+    def _try_download(blob_name: str) -> Optional[Tuple[bytes, str, str]]:
+        nonlocal last_err
         tried.add(blob_name)
-        # No servir CSV/ARCA u otros no visuales al panel de factura.
         if not is_viewable_archivo_basename(blob_name):
-            continue
+            return None
         try:
             blob = bucket.blob(blob_name)
             if not blob.exists():
-                continue
+                return None
             data = blob.download_as_bytes()
-            ctype = blob.content_type or guess_content_type(blob_name)
+            ctype = resolve_media_content_type(data, blob_name, blob.content_type)
             return data, ctype, blob_name
         except FileNotFoundError:
-            continue
+            return None
         except Exception as e:
             last_err = e
             logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, blob_name, e)
-            continue
+            return None
+
+    for blob_name in candidates:
+        hit = _try_download(blob_name)
+        if hit is not None:
+            return hit
 
     # Fallback: listar la carpeta del proceso y matchear basename normalizado
     # (CT 121: ``la_alemana_7_10.pdf`` ↔ ``la alemana 7_10.pdf``;
@@ -494,15 +591,28 @@ def fetch_archivo_bytes_from_gcs(
         process_schema=process_schema,
         tried=tried,
     )
-    if listed and is_viewable_archivo_basename(listed):
-        try:
-            blob = bucket.blob(listed)
-            data = blob.download_as_bytes()
-            ctype = blob.content_type or guess_content_type(listed)
-            return data, ctype, listed
-        except Exception as e:
-            last_err = e
-            logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, listed, e)
+    if listed:
+        hit = _try_download(listed)
+        if hit is not None:
+            return hit
+
+    # Última regla específica: slash→espacio bajo conversion/{cid}/{pn}/
+    # (user1 262: ``Bai/10_10.pdf`` en json → ``Bai 10_10.pdf`` en GCS).
+    collapsed = _collapse_nested_slashes_to_spaced_file(logical_path)
+    if collapsed:
+        for blob_name in to_gcs_blob_candidates(
+            collapsed, process_schema=process_schema
+        ):
+            if blob_name in tried:
+                continue
+            hit = _try_download(blob_name)
+            if hit is not None:
+                logger.info(
+                    "archivo GCS slash→espacio logical=%s blob=%s",
+                    logical_path,
+                    blob_name,
+                )
+                return hit
 
     # Último recurso: cualquier PDF/foto en la carpeta (ARCA csv sin imagen
     # dedicada, o carpeta con un solo escaneo).
@@ -514,22 +624,17 @@ def fetch_archivo_bytes_from_gcs(
         tried=tried,
     )
     if viewable:
-        try:
-            blob = bucket.blob(viewable)
-            data = blob.download_as_bytes()
-            ctype = blob.content_type or guess_content_type(viewable)
+        hit = _try_download(viewable)
+        if hit is not None:
             logger.info(
                 "archivo GCS viewable-fallback logical=%s blob=%s",
                 logical_path,
                 viewable,
             )
-            return data, ctype, viewable
-        except Exception as e:
-            last_err = e
-            logger.warning("GCS read failed gs://%s/%s: %s", bucket_name, viewable, e)
+            return hit
 
     if last_err is not None:
-        raise RuntimeError(f"Error leyendo gs://{bucket_name}/…: {last_err}") from last_err
+        raise RuntimeError(f"Error leyendo archivo en almacenamiento: {last_err}") from last_err
     hint = "" if want_viewable else " (FacturIA apuntó a un CSV/dato, no a PDF/foto)"
     raise FileNotFoundError(f"{_MISSING_ARCHIVO_MSG}{hint}")
 

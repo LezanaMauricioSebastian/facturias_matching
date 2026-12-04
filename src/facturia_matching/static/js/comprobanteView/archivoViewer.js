@@ -6,6 +6,12 @@ const DEFAULT_WIDTH_PCT = 50;
 const MIN_WIDTH_PCT = 22;
 const MAX_WIDTH_PCT = 78;
 
+const MSG_MISSING = "No hay PDF ni foto para este comprobante.";
+const MSG_UNAVAILABLE = "No se pudo acceder al archivo. Reintentá más tarde.";
+const MSG_AMBIGUOUS =
+  "Este proceso existe en más de una empresa. Elegí la empresa e intentá de nuevo.";
+const MSG_LOAD_FAIL = "No se pudo mostrar el archivo.";
+
 function archivoUrl(state, compIdx) {
   const pn = String(state.processNumber || "").trim();
   if (!pn) return "";
@@ -16,7 +22,102 @@ function archivoUrl(state, compIdx) {
 }
 
 function isImagePath(path) {
-  return /\.(jpe?g|png|gif|webp)$/i.test(String(path || ""));
+  return /\.(jpe?g|jfif|png|gif|webp|bmp)$/i.test(String(path || ""));
+}
+
+function isImageContentType(ctype) {
+  return String(ctype || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase()
+    .startsWith("image/");
+}
+
+/** Detecta imagen/PDF por magic bytes cuando Content-Type viene vacío/octet-stream. */
+export async function sniffBlobKind(blob) {
+  try {
+    const buf = await blob.slice(0, 16).arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    if (u8.length >= 4 && u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46) {
+      return "pdf";
+    }
+    if (u8.length >= 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) {
+      return "image";
+    }
+    if (
+      u8.length >= 8 &&
+      u8[0] === 0x89 &&
+      u8[1] === 0x50 &&
+      u8[2] === 0x4e &&
+      u8[3] === 0x47
+    ) {
+      return "image";
+    }
+    if (u8.length >= 6 && u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) {
+      return "image";
+    }
+    if (u8.length >= 2 && u8[0] === 0x42 && u8[1] === 0x4d) {
+      return "image";
+    }
+    if (
+      u8.length >= 12 &&
+      u8[0] === 0x52 &&
+      u8[1] === 0x49 &&
+      u8[2] === 0x46 &&
+      u8[3] === 0x46 &&
+      u8[8] === 0x57 &&
+      u8[9] === 0x45 &&
+      u8[10] === 0x42 &&
+      u8[11] === 0x50
+    ) {
+      return "image";
+    }
+  } catch {
+    /* ignore */
+  }
+  return "";
+}
+
+/** Mensaje legible para jefes/usuarios; nunca gs:// ni HTTP crudo. */
+export function friendlyArchivoError(status, detail) {
+  const raw = String(detail || "").trim();
+  const lower = raw.toLowerCase();
+  if (
+    status === 409 ||
+    lower.includes("más de una empresa") ||
+    lower.includes("mas de una empresa")
+  ) {
+    return MSG_AMBIGUOUS;
+  }
+  if (
+    status === 404 ||
+    lower.includes("no hay pdf") ||
+    lower.includes("no hay archivo") ||
+    lower.includes("sin imagen")
+  ) {
+    return MSG_MISSING;
+  }
+  if (
+    /gs:\/\//i.test(raw) ||
+    /http\s*\d{3}/i.test(raw) ||
+    /runtimeerror|traceback|exception/i.test(raw) ||
+    /error leyendo|no se pudo conectar a gcs/i.test(raw)
+  ) {
+    return status >= 500 || status === 502 || status === 503 ? MSG_UNAVAILABLE : MSG_MISSING;
+  }
+  if (raw && raw.length < 160 && !/[\\{}<>]/.test(raw) && !/\.py\b/i.test(raw)) {
+    return raw;
+  }
+  if (status >= 500 || status === 502 || status === 503) return MSG_UNAVAILABLE;
+  return MSG_LOAD_FAIL;
+}
+
+function showArchivoError(errEl, bodyEl, message) {
+  if (errEl) {
+    errEl.hidden = false;
+    errEl.textContent = message;
+  }
+  if (bodyEl) bodyEl.innerHTML = "";
 }
 
 function clampWidthPct(pct) {
@@ -169,7 +270,21 @@ export function isArchivoViewerOpen() {
   return !!(el && !el.hidden);
 }
 
+let archivoFetchAbort = null;
+
+function abortArchivoFetch() {
+  if (archivoFetchAbort) {
+    try {
+      archivoFetchAbort.abort();
+    } catch {
+      /* ignore */
+    }
+    archivoFetchAbort = null;
+  }
+}
+
 export function closeArchivoViewer() {
+  abortArchivoFetch();
   const el = document.getElementById(PANEL_ID);
   if (!el) return;
   revokeBlobUrl(el);
@@ -190,6 +305,7 @@ export async function openArchivoViewer(state, compIdx, archivoPath) {
   const panel = ensurePanel();
   const body = panel.querySelector("[data-archivo-body]");
   const err = panel.querySelector("[data-archivo-error]");
+  abortArchivoFetch();
   revokeBlobUrl(panel);
   const url = archivoUrl(state, compIdx);
 
@@ -204,52 +320,113 @@ export async function openArchivoViewer(state, compIdx, archivoPath) {
   body.innerHTML = `<p class="facturaArchivoLoading">Cargando…</p>`;
 
   if (!url) {
-    err.hidden = false;
-    err.textContent = "No hay proceso cargado.";
-    body.innerHTML = "";
+    showArchivoError(err, body, "No hay proceso cargado.");
     return;
   }
 
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  archivoFetchAbort = ac;
+  // Si el backend se cuelga (GCS), no dejar "Cargando…" eterno.
+  const fetchTimer =
+    ac && typeof setTimeout === "function"
+      ? setTimeout(() => {
+          try {
+            ac.abort();
+          } catch {
+            /* ignore */
+          }
+        }, 25000)
+      : null;
+
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, ac ? { signal: ac.signal } : undefined);
     if (!res.ok) {
-      let detail = `No se pudo abrir el archivo (HTTP ${res.status}).`;
+      let detail = "";
       try {
         const data = await res.json();
         if (data?.detail) detail = String(data.detail);
       } catch {
         /* ignore */
       }
-      err.hidden = false;
-      err.textContent = detail;
-      body.innerHTML = "";
+      showArchivoError(err, body, friendlyArchivoError(res.status, detail));
       return;
     }
     const blob = await res.blob();
+    if (ac && ac.signal.aborted) return;
     const objectUrl = URL.createObjectURL(blob);
     panel.dataset.blobUrl = objectUrl;
     const path = String(archivoPath || "");
-    const asImage = isImagePath(path) || String(blob.type || "").startsWith("image/");
+    const headerType = res.headers.get("Content-Type") || "";
+    let asImage =
+      isImageContentType(headerType) ||
+      isImageContentType(blob.type) ||
+      isImagePath(path);
+    const headerIsVague =
+      !headerType ||
+      /octet-stream/i.test(headerType) ||
+      (!isImageContentType(headerType) && !/pdf/i.test(headerType));
+    if (headerIsVague && !isImagePath(path)) {
+      const kind = await sniffBlobKind(blob);
+      if (kind === "image") asImage = true;
+      if (kind === "pdf") asImage = false;
+    }
     if (asImage) {
       body.innerHTML = `<img class="facturaArchivoImg" src="${escapeHtml(objectUrl)}" alt="Factura original" />`;
+      const img = body.querySelector("img");
+      if (img) {
+        img.addEventListener("error", () => {
+          showArchivoError(err, body, MSG_LOAD_FAIL);
+        });
+      }
     } else {
       body.innerHTML = `<iframe class="facturaArchivoFrame" title="Factura original" src="${escapeHtml(objectUrl)}"></iframe>`;
     }
-  } catch {
-    err.hidden = false;
-    err.textContent = "No se pudo obtener el archivo.";
-    body.innerHTML = "";
+  } catch (e) {
+    if (e?.name === "AbortError") {
+      // Cierre / cambio de proceso / timeout: no pisar UI si ya cerramos.
+      if (!panel.hidden && body.querySelector(".facturaArchivoLoading")) {
+        showArchivoError(err, body, MSG_UNAVAILABLE);
+      }
+      return;
+    }
+    showArchivoError(err, body, MSG_UNAVAILABLE);
+  } finally {
+    if (fetchTimer) clearTimeout(fetchTimer);
+    if (archivoFetchAbort === ac) archivoFetchAbort = null;
   }
 }
 
-/** HTML del botón (vacío si no hay `__fac_archivo`). */
-export function renderVerFacturaButtonHtml(groupRows, compIdx) {
+/** SVG documento (icono real, no carácter unicode). */
+const VER_FACTURA_ICON_SVG = `<svg class="facturaArchivoBtnIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+  <path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+  <path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 2v6h6"/>
+  <path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 13h8M8 17h8M8 9h2"/>
+</svg>`;
+
+/**
+ * HTML del botón (vacío si no hay `__fac_archivo`).
+ * @param {{ withIcon?: boolean, pushRight?: boolean }} [opts]
+ */
+export function renderVerFacturaButtonHtml(groupRows, compIdx, opts = {}) {
   const first = groupRows[0] || {};
   const path = String(first.__fac_archivo || "").trim();
   if (!path) return "";
-  return `<button type="button" class="facturaArchivoBtn secondary" data-ver-factura="${escapeHtml(
+  const withIcon = opts.withIcon !== false;
+  const pushRight = opts.pushRight !== false;
+  const cls = [
+    "facturaArchivoBtn",
+    "secondary",
+    withIcon ? "facturaArchivoBtn--withIcon" : "",
+    pushRight ? "facturaArchivoBtn--pushRight" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const label = withIcon
+    ? `${VER_FACTURA_ICON_SVG}<span class="facturaArchivoBtnLabel">Ver factura</span>`
+    : "Ver factura";
+  return `<button type="button" class="${cls}" data-ver-factura="${escapeHtml(
     String(compIdx)
-  )}" data-archivo-path="${escapeHtml(path)}" title="Ver foto/PDF original">Ver factura</button>`;
+  )}" data-archivo-path="${escapeHtml(path)}" title="Ver foto/PDF original">${label}</button>`;
 }
 
 export function attachArchivoViewerHandlers(root, state) {

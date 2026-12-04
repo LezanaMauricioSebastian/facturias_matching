@@ -129,8 +129,15 @@ function hasColumn(state, key) {
 /**
  * Layout tipo factura AFIP AR (emisor | letra | FACTURA + nro).
  * `rIdx` = primera fila del comprobante.
+ * Ver factura siempre a la derecha del toolbar (OC a la izquierda).
  */
-export function renderFacturaChromeHtml(state, groupRows, rIdx, ocControlsHtml) {
+export function renderFacturaChromeHtml(
+  state,
+  groupRows,
+  rIdx,
+  ocControlsHtml,
+  _opts = {}
+) {
   const row = groupRows[0] || {};
   const docOpts = state.options?.document_types || [];
   const docTypeId = String(row.l10n_latam_document_type_id ?? "").trim();
@@ -148,7 +155,11 @@ export function renderFacturaChromeHtml(state, groupRows, rIdx, ocControlsHtml) 
   const showDiario = hasColumn(state, "journal_id");
   const showCuenta = hasColumn(state, "invoice_line_ids/account_id");
   const compIdx = row.__comprobante_idx ?? 0;
-  const verFacturaBtn = renderVerFacturaButtonHtml(groupRows, compIdx);
+  const verFacturaBtn = renderVerFacturaButtonHtml(groupRows, compIdx, {
+    withIcon: true,
+    pushRight: true,
+  });
+  const toolbarInner = `${ocControlsHtml || ""}${verFacturaBtn}`;
 
   const accountingBand =
     showRubro || showDiario || showCuenta
@@ -183,8 +194,7 @@ export function renderFacturaChromeHtml(state, groupRows, rIdx, ocControlsHtml) 
   return `
     <div class="comprobanteFactura" data-factura-chrome>
       <div class="facturaToolbar">
-        ${verFacturaBtn}
-        ${ocControlsHtml || ""}
+        ${toolbarInner}
       </div>
       <div class="facturaPaper">
         <header class="facturaAfipHeader">

@@ -21,12 +21,17 @@ import {
   syncPurchaseColumns,
   updateSummaryFromState,
 } from "./procesoShared.js";
+import { closeArchivoViewer } from "../comprobanteView/archivoViewer.js";
+
+/** Timeout deep-link / Buscar: evita “Cargando configuración y proceso…” eterno. */
+export const PROCESO_FETCH_TIMEOUT_MS = 90000;
 
 /**
  * Solo GET /api/proceso — sin tocar DOM.
  * Sirve para solapar con bootstrap en deep-link (?proceso=).
+ * @param {{ timeoutMs?: number }} [opts]
  */
-export async function fetchProcesoPayload(state, pn, empresa, urlOverrides = {}) {
+export async function fetchProcesoPayload(state, pn, empresa, urlOverrides = {}, opts = {}) {
   const emp = String(empresa || currentEmpresa(state, urlOverrides) || "").trim();
   if (emp) state.empresa = emp;
   syncOdooProfileState(state, urlOverrides);
@@ -37,22 +42,48 @@ export async function fetchProcesoPayload(state, pn, empresa, urlOverrides = {})
     ...apiOdooQueryParams(state),
     ...apiExcelQueryParams(state, urlOverrides),
   })}`;
+  const timeoutMs =
+    opts.timeoutMs != null && Number.isFinite(Number(opts.timeoutMs))
+      ? Math.max(1000, Number(opts.timeoutMs))
+      : PROCESO_FETCH_TIMEOUT_MS;
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer =
+    ac && typeof setTimeout === "function"
+      ? setTimeout(() => {
+          try {
+            ac.abort();
+          } catch {
+            /* ignore */
+          }
+        }, timeoutMs)
+      : null;
   const t0 = performance.now();
-  const res = await fetch(apiUrl);
-  const data = await res.json();
-  if (isDebugMode()) {
-    console.log(
-      `[timing] GET /api/proceso/${pn} ${(performance.now() - t0).toFixed(0)}ms`,
-      {
-        empresa: empresa || null,
-        ok: res.ok,
-        rows: data?.rows?.length ?? null,
-        source: data?.source || null,
-        excel_user: data?.excel_user || null,
-      }
-    );
+  try {
+    const res = await fetch(apiUrl, ac ? { signal: ac.signal } : undefined);
+    const data = await res.json();
+    if (isDebugMode()) {
+      console.log(
+        `[timing] GET /api/proceso/${pn} ${(performance.now() - t0).toFixed(0)}ms`,
+        {
+          empresa: empresa || null,
+          ok: res.ok,
+          rows: data?.rows?.length ?? null,
+          source: data?.source || null,
+          excel_user: data?.excel_user || null,
+        }
+      );
+    }
+    return { res, data };
+  } catch (e) {
+    if (e?.name === "AbortError") {
+      throw new Error(
+        `El proceso ${pn} tarda demasiado en cargar. Probá de nuevo o elegí empresa.`
+      );
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return { res, data };
 }
 
 export async function buscarProceso(state, refs, setStatusFn, handlers, urlOverrides = {}, opts = {}) {
@@ -65,6 +96,9 @@ export async function buscarProceso(state, refs, setStatusFn, handlers, urlOverr
   state.excelUser = !!(state.excelUser || isExcelUserMode(urlOverrides));
   if (!state.excelAlias) state.excelAlias = matchedExcelAlias(urlOverrides) || "";
   if (!pn) return;
+
+  // Evita panel "Cargando…" colgado y libera el worker si Ver factura quedó a medias.
+  closeArchivoViewer();
 
   setStatusFn("Buscando proceso y ejecutando matching…");
   refs.btnBuscar.disabled = true;

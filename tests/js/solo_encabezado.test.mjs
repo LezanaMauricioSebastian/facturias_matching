@@ -82,6 +82,37 @@ describe("columnsForTaxMode + 1 línea / multi", () => {
     assert.ok(!cols.some((c) => c.key === "otros_impuestos_monto"));
     assert.ok(!cols.some((c) => c.key === "otros_impuestos_2_monto"));
   });
+
+  it("hideChromeKeys drops encabezado + OC/qty (Carrusel)", () => {
+    const cols = columnsForTaxMode(
+      [
+        { key: "partner_id" },
+        { key: "CUIT" },
+        { key: "invoice_date" },
+        { key: "journal_id" },
+        { key: "__oc_match_note" },
+        { key: "__qty_pedido" },
+        { key: "invoice_line_ids/name" },
+        { key: "invoice_line_ids/price_unit" },
+      ],
+      "header",
+      { hideChromeKeys: true }
+    );
+    assert.deepEqual(
+      cols.map((c) => c.key),
+      ["invoice_line_ids/name", "invoice_line_ids/price_unit"]
+    );
+  });
+
+  it("Lista keeps chrome keys in columns (first-row-only is render-time)", () => {
+    const cols = columnsForTaxMode(
+      [{ key: "partner_id" }, { key: "invoice_line_ids/name" }],
+      "header",
+      { hideChromeKeys: false }
+    );
+    assert.ok(cols.some((c) => c.key === "partner_id"));
+    assert.ok(cols.some((c) => c.key === "invoice_line_ids/name"));
+  });
 });
 
 describe("renderFooterHtml", () => {

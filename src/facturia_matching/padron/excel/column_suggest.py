@@ -1,13 +1,13 @@
 """Coincidir con / Sugerir para cualquier columna vinculada del template.
 
 Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos,
-S.A./S.R.L.), gana ese. Si no, sin tilde: fuzzy contra la lista, y si el
-historial de Gastos ya tiene un valor de esa columna para el proveedor, gana ese.
-Con tilde: un prompt genérico elige un valor de la misma lista, con el
-historial como ejemplos; si la IA está apagada, falla o el valor se rechaza,
-sigue historial + fuzzy. En proveedor ese valor tiene que ser la misma
-empresa: un nombre que no está, o una factura sin razón social, no se
-completa con «Otros».
+S.A./S.R.L.), gana ese. Si no, sin tilde: historial de Gastos de esa columna
+para el proveedor y, si no hay, fuzzy (≥ 72).
+
+Con tilde, la regla es la misma en cualquier columna: primero la IA elige un
+valor de la lista (si no es exacto, se ajusta al más cercano). Si no deja un
+valor, entra el más parecido aunque el score sea bajo. «Otros» no gana ese
+paso si hay otra opción. Sin texto para comparar, la celda queda vacía.
 """
 
 from __future__ import annotations
@@ -122,7 +122,8 @@ def fuzzy_lookup_value(
     """Nombre de la lista si la factura ya lo trae; si no, historial y fuzzy.
 
     Razón social: «LA ALEMANA S.R.L» es «La Alemana». El historial de otro
-    proveedor (p. ej. Gran Crianza) no reemplaza ese nombre.
+    proveedor (p. ej. Gran Crianza) no reemplaza ese nombre. Si ninguna
+    opción es esa empresa, queda la más parecida de la lista.
     """
     from facturia_matching.padron.excel.excel import match_one, wire_listed_value
     from facturia_matching.padron.excel.template_lookup import (
@@ -172,6 +173,7 @@ def fuzzy_lookup_value(
             return kept
         if role == "proveedor":
             _log_proveedor_drop(raw, hit[0], "fuzzy")
+
     piped = pipeline_suggestion(col, header_excel, line_excel)
     if not piped:
         return ""
@@ -182,6 +184,27 @@ def fuzzy_lookup_value(
     if role == "proveedor" and resolved and not kept:
         _log_proveedor_drop(raw, resolved, "pipeline")
     return kept
+
+
+def _snap_listed_value(raw: str, options: Sequence[str]) -> str:
+    """Opción más cercana de la lista. La IA ya eligió; solo hay que clavarla."""
+    from facturia_matching.padron.excel.excel import fold_text
+
+    query = fold_text(raw)
+    if not query or not options:
+        return ""
+    best: Optional[Tuple[Tuple[float, int], str]] = None
+    for opt in options:
+        label = str(opt or "").strip()
+        if not label:
+            continue
+        score = float(fuzz.token_set_ratio(query, fold_text(label)))
+        rank = (score, -len(label))
+        if best is None or rank > best[0]:
+            best = (rank, label)
+    if best is None or best[0][0] <= 0:
+        return ""
+    return best[1]
 
 
 def suggest_lookup_columns(
@@ -227,7 +250,10 @@ def suggest_lookup_columns(
                     name = label
                     options = opts
                     break
-        value = _resolve_from_list(str(obj.get("valor") or obj.get("value") or ""), options)
+        answer = str(obj.get("valor") or obj.get("value") or "")
+        value = _resolve_from_list(answer, options)
+        if not value and options:
+            value = _snap_listed_value(answer, options)
         if name and value:
             out[name] = value
     return out
@@ -259,6 +285,9 @@ def _build_prompt(
     lines.append("Columnas a completar:")
     for col in columns:
         lines.append(f'- {col.get("name")}:')
+        raw = normalize(col.get("raw") or "")
+        if raw:
+            lines.append(f'  Texto de la factura: "{raw}"')
         for opt in col.get("options") or []:
             lines.append(f"  - {opt}")
     if examples:
@@ -538,7 +567,12 @@ def _apply_ai_picks(
     header_excel: Dict[str, Any],
     excel_lines: Sequence[Dict[str, Any]],
 ) -> None:
-    """Aplica el pick de IA; si queda vacío, historial + fuzzy."""
+    """IA de cualquier columna tildada; si no deja valor, el más parecido."""
+    from facturia_matching.padron.excel.excel import (
+        _is_generic_proveedor,
+        closest_proveedor_option,
+        match_one,
+    )
     from facturia_matching.padron.excel.template_lookup import column_role
 
     desc = descripciones[0] if descripciones else ""
@@ -550,14 +584,12 @@ def _apply_ai_picks(
         options = list(spec.get("options") or [])
         raw = str(spec.get("raw") or "")
         if column_role(col) == "proveedor":
-            invoice_name = str(spec.get("invoice_name") or raw)
-            from facturia_matching.padron.excel.excel import accept_proveedor_pick
-
-            kept = accept_proveedor_pick(invoice_name, value)
-            if value and not kept:
-                _log_proveedor_drop(invoice_name, value, "ia")
-            value = kept
-            raw = invoice_name
+            raw = str(spec.get("invoice_name") or raw)
+        query = raw or ("" if column_role(col) == "proveedor" else desc)
+        if value and _is_generic_proveedor(value) and str(query or "").strip():
+            hit = match_one(query, options)
+            if hit and not _is_generic_proveedor(hit[0]):
+                value = hit[0]
         if not value:
             value = fuzzy_lookup_value(
                 col,
@@ -570,6 +602,19 @@ def _apply_ai_picks(
                 header_excel=header_excel,
                 line_excel=line,
             )
+        if not value and str(query or "").strip():
+            value = closest_proveedor_option(query, options)
+        # La celda solo puede mostrar un valor de ESTA lista. «Bebidas» o
+        # «Insumos» son conceptos: si llegaron acá, se ajustan a la categoría.
+        if options and value:
+            from facturia_matching.padron.concept_ai import _resolve_from_list
+
+            if not _resolve_from_list(value, options):
+                value = _snap_listed_value(value, options) or (
+                    closest_proveedor_option(query, options)
+                    if str(query or "").strip()
+                    else ""
+                )
         out[(idx, name)] = value
 
 
@@ -584,24 +629,33 @@ def _raw_for(
 
     source_type = str(col.get("source_type") or "canonical").strip().lower()
     source_key = str(col.get("source_value") or "").strip()
-    if source_type == "static":
-        return ""
     item_dict = item if isinstance(item, dict) else {}
-    raw = _raw_source_value(
-        fac,
-        item_dict,
-        source_key,
-        header_excel,
-        header_excel,
-        overlay=False,
-    )
+    raw = ""
+    if source_type != "static":
+        raw = _raw_source_value(
+            fac,
+            item_dict,
+            source_key,
+            header_excel,
+            header_excel,
+            overlay=False,
+        )
     if str(raw or "").strip():
         return raw
     # Plantillas tipo test_plantilla1 mapean concepto a cabecera.descripcion_linea_1
-    # (vacío en OCR multi-ítem). Sin texto no hay fuzzy/IA ni memoria forma de pago.
+    # (vacío en OCR multi-ítem) o lo dejan estático. Sin texto no hay fuzzy/IA
+    # ni memoria de forma de pago.
     role = column_role(col)
     header = str(col.get("header_label") or "").casefold()
-    if role == "concepto" or "descripcion" in header or "concepto" in header:
+    # Proveedor y forma de pago no heredan la descripción del ítem.
+    # Categoría sí: su origen no puede ser el de Concepto, porque la preview
+    # guarda la edición sobre ese origen y las dos columnas quedarían iguales.
+    if role not in ("proveedor", "forma_pago") and (
+        role in ("concepto", "categoria")
+        or "descripcion" in header
+        or "concepto" in header
+        or not source_key
+    ):
         fallback = normalize(item_dict.get("descripcion") or "")
         if fallback:
             return fallback

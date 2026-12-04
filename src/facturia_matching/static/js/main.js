@@ -67,7 +67,12 @@ async function init() {
       applyExcelUserChrome(state, refs);
     }
     wireFacturiaTab(state, refs);
-    if (!deepLinkProceso) setStatusBound("");
+    if (deepLinkProceso) {
+      // Bootstrap listo; si el prefetch de proceso cuelga, el status ya no miente.
+      setStatusBound("Cargando proceso…");
+    } else {
+      setStatusBound("");
+    }
     refs.btnBuscar.disabled = false;
   } catch (e) {
     setStatusBound(e?.message || String(e), "bad");
@@ -232,9 +237,14 @@ async function init() {
       try {
         prefetched = await procesoPrefetch;
       } catch (e) {
-        // Fall back to a fresh fetch inside buscarProceso.
+        const msg = e?.message || String(e);
+        setStatusBound(msg, "bad");
+        // Timeout: no reintentar otro GET de 90s; el usuario puede pulsar Buscar.
+        if (/tarda demasiado/i.test(msg)) {
+          return;
+        }
+        // Otro error de red: un reintento vía buscarProceso.
         prefetched = null;
-        setStatusBound(e?.message || String(e), "bad");
       }
     }
     await buscarProceso(state, refs, setStatusBound, handlers, urlParams, {

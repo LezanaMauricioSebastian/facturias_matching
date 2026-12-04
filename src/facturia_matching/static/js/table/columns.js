@@ -1,7 +1,7 @@
 import { showIvaMontoColumn } from "../comprobanteTax/index.js";
 import { otrosImpuestoKey } from "../utils/index.js";
 
-/** Encabezado duplicado en el chrome de factura (modo carrusel). */
+/** Encabezado de factura: en Carrusel va al chrome AFIP; en Lista solo 1ª fila. */
 export const CAROUSEL_CHROME_KEYS = new Set([
   "l10n_latam_document_type_id",
   "l10n_latam_document_number",
@@ -15,7 +15,7 @@ export const CAROUSEL_CHROME_KEYS = new Set([
   "invoice_line_ids/account_id", // Cuenta → chrome
 ]);
 
-/** Columnas que no aportan al look de factura en carrusel. */
+/** Columnas ocultas en tabla del Carrusel (`hideChromeKeys`). */
 export const CAROUSEL_HIDE_KEYS = new Set([
   ...CAROUSEL_CHROME_KEYS,
   "__oc_match_note", // Notas OC/UM

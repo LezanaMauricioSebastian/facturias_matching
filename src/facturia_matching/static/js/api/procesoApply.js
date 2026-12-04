@@ -368,6 +368,14 @@ export function applyExcelUserChrome(state, refs) {
     }
     if (refs?.sheetTabWrap) refs.sheetTabWrap.hidden = true;
     if (refs?.selSheetTab) refs.selSheetTab.disabled = true;
+    if (refs?.actionTitle) {
+      refs.actionTitle.textContent =
+        "Revisá el matching y cargá los comprobantes en Odoo.";
+    }
+    if (refs?.actionHint) {
+      refs.actionHint.textContent =
+        "Ajustá proveedor, impuestos y OC; después importá a Odoo (borrador o registrado).";
+    }
     syncExcelConceptoColumn(state);
     return;
   }

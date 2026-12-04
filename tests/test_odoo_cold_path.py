@@ -180,6 +180,61 @@ class TestCatalogStaleWhileRevalidate(unittest.TestCase):
         self.assertEqual(scheduled["n"], 1)
         fetch_raw.assert_not_called()
 
+    def test_force_with_warm_cache_skips_probe_and_refresh(self):
+        """Regresión 262 tras 269: cache fresco = cero RPC (ni probe ni refresh)."""
+        config = {
+            "base_url": "https://odoo.test",
+            "db": "db",
+            "password": "x",
+            "uid": 2,
+            "login": "",
+        }
+        warm = {
+            "journals": [],
+            "document_types": [],
+            "proveedores": [{"id": 1, "name": "WARM"}],
+            "cuentas": [],
+            "rubros": [],
+            "productos": [],
+            "maps": {},
+            "partner_cuit_to_id": {},
+            "proveedores_cuit_map": {},
+            "facturas_c_type_ids": [],
+        }
+        catalog_mod._cache_by_profile["default"] = {
+            "ts": time.time(),
+            "data": warm,
+        }
+        scheduled = {"n": 0}
+
+        def fake_schedule(profile, cfg):
+            scheduled["n"] += 1
+
+        with patch(
+            "facturia_matching.odoo.catalog.get_odoo_main_config", return_value=config
+        ), patch(
+            "facturia_matching.odoo.catalog.is_odoo_config_ready", return_value=True
+        ), patch(
+            "facturia_matching.odoo.catalog.get_odoo_uid_from_config", return_value=2
+        ), patch(
+            "facturia_matching.odoo.catalog.probe_odoo_db_exists",
+            return_value=(True, None, None),
+        ) as probe, patch(
+            "facturia_matching.odoo.catalog._schedule_catalog_background_refresh",
+            side_effect=fake_schedule,
+        ), patch(
+            "facturia_matching.odoo.catalog.current_odoo_profile", return_value="default"
+        ), patch(
+            "facturia_matching.odoo.catalog._fetch_catalog_raw"
+        ) as fetch_raw:
+            cat, ok = catalog_mod.get_catalog(force=True, profile="default")
+
+        self.assertTrue(ok)
+        self.assertIs(cat, warm)
+        self.assertEqual(scheduled["n"], 0)
+        probe.assert_not_called()
+        fetch_raw.assert_not_called()
+
 
 class TestTaxCacheScope(unittest.TestCase):
     def setUp(self):

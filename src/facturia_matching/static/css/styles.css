@@ -1,22 +1,28 @@
 :root {
+  /* Tokens alineados a FacturIA (landing + modal de integración Odoo). */
   --bg: #ffffff;
-  --page: #f5f7fb;
+  --page: #fcfcfc;
   --card: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --line: #e5e7eb;
-  --head: #f1f5f9;
-  --acc: #2563eb;
-  --acc2: #1d4ed8;
+  --text: #0E1E35;
+  --muted: #7a7a7a;
+  --line: #e8e8e8;
+  --head: #f5f5f5;
+  --acc: #5DB35E;
+  --acc2: #4b9a4c;
+  --accent: var(--acc);
+  --acc-rgb: 93, 179, 94;
+  --radius: 0.625rem;
   --bad: #dc2626;
-  --ok: #16a34a;
+  --ok: #5DB35E;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial;
+  font-family: var(--font-sans);
   background: var(--page);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
 }
 
 .wrap {
@@ -25,7 +31,7 @@ body {
   padding: 24px 20px 36px;
   box-sizing: border-box;
 }
-.title { font-size: 16px; font-weight: 700; margin: 0 0 14px; color: #0b1324; }
+.title { font-size: 16px; font-weight: 700; margin: 0 0 14px; color: var(--text); }
 .row { display:flex; gap:12px; align-items:end; flex-wrap:wrap; }
 .controlsRow { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
 .controlsRow .field { display:flex; flex-direction:column; }
@@ -70,8 +76,9 @@ body {
 }
 
 .odooTenantBadge[data-profile="default"] {
-  color: #475569;
-  background: #f8fafc;
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
 }
 
 .odooTenantBadge[data-profile="aliare"] {
@@ -87,9 +94,9 @@ body {
 }
 
 .odooTenantBadge[data-profile="excel"] {
-  color: #1d4ed8;
-  background: #eff6ff;
-  border-color: #93c5fd;
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #86efac;
 }
 
 body.embed-mode .odooTenantBadge {
@@ -105,6 +112,9 @@ body.embed-mode {
   height: 100%;
   max-height: 100%;
   overflow: hidden;
+}
+body.embed-mode {
+  background: #f8f9fa;
 }
 body.embed-mode .searchBar { display: none; }
 body.embed-mode .wrap {
@@ -137,7 +147,8 @@ body.embed-mode .actionCard {
   z-index: 10;
   padding: 10px 12px;
   border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  border-color: #e9ecef;
+  box-shadow: 0 2px 10px rgba(14, 30, 53, 0.05);
 }
 body.embed-mode .controlsRow {
   justify-content: space-between;
@@ -209,15 +220,15 @@ body.embed-mode .footerBar {
   position: static;
   margin-top: 6px;
   padding: 9px 12px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
+  background: #f8f9fa;
+  border: 1px solid #e9ecef;
   border-radius: 10px;
-  box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 -2px 10px rgba(14, 30, 53, 0.04);
 }
 body.embed-mode .comprobanteCardTitle { display: none; }
 body.embed-mode .comprobanteCardHeader {
   padding: 8px 10px;
-  background: #f8fafc;
+  background: #f8f9fa;
   border-bottom: 1px solid var(--line);
 }
 body.embed-mode .comprobanteOcControls {
@@ -246,7 +257,7 @@ body.embed-mode .headerActionBtn.secondary {
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 18px;
-  box-shadow: 0 8px 20px rgba(15,23,42,.06);
+  box-shadow: 0 4px 16px rgba(14, 30, 53, 0.05);
 }
 
 label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
@@ -275,22 +286,32 @@ input[type="radio"] {
 }
 
 input:focus, select:focus {
-  border-color: rgba(37, 99, 235, .65);
-  box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+  border-color: rgba(var(--acc-rgb), 0.65);
+  box-shadow: 0 0 0 3px rgba(var(--acc-rgb), 0.12);
 }
 
 button {
   background: var(--acc);
   color: #fff;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 10px 14px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 button:hover { background: var(--acc2); }
-button.secondary { background:#fff; border:1px solid var(--line); color: var(--text); }
+button.secondary {
+  background: #fff;
+  border: 1.5px solid #dee2e6;
+  color: var(--text);
+  font-weight: 600;
+}
+button.secondary:hover:not(:disabled) {
+  background: #f8f9fa;
+  border-color: #adb5bd;
+}
 button:disabled { opacity:.55; cursor:not-allowed; }
 
 .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
@@ -315,9 +336,9 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 }
 .processTab:hover { color: var(--text); background: #f8fafc; }
 .processTab.active {
-  color: var(--text);
-  background: #f1f5f9;
-  border-color: var(--line);
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
 }
 .facturiaRaw {
   margin: 8px 0 0;
@@ -449,7 +470,7 @@ td {
   overflow: hidden;
 }
 th { text-align:left; position:sticky; top:0; z-index:1; }
-tbody tr:hover td { background: rgba(37, 99, 235, 0.045); }
+tbody tr:hover td { background: rgba(var(--acc-rgb), 0.045); }
 td input, td select {
   box-sizing: border-box;
   /* 0 (no auto): en flex/grid el min intrínseco del <input> empuja a la col. siguiente */
@@ -468,9 +489,9 @@ td input:hover, td select:hover {
   background: #fff;
 }
 td input:focus, td select:focus {
-  border-color: rgba(37, 99, 235, 0.65);
+  border-color: rgba(var(--acc-rgb), 0.65);
   background: #fff;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 2px rgba(var(--acc-rgb), 0.12);
 }
 /* Select IVA %: padding derecho para que el valor no quede bajo la flecha */
 td.colIvaPct select {
@@ -562,11 +583,11 @@ td .combobox-input:focus,
 
 .combobox-item:hover,
 .combobox-item-selected {
-  background: rgba(37, 99, 235, 0.08);
+  background: rgba(var(--acc-rgb), 0.08);
 }
 
 .combobox-item-create {
-  color: #1d4ed8;
+  color: #4b9a4c;
   font-weight: 600;
   border-top: 1px solid var(--line);
 }
@@ -584,8 +605,8 @@ td .combobox-input:focus,
 }
 
 .combobox-open .combobox-input {
-  border-color: rgba(37, 99, 235, 0.65);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: rgba(var(--acc-rgb), 0.65);
+  box-shadow: 0 0 0 3px rgba(var(--acc-rgb), 0.12);
 }
 
 
@@ -673,10 +694,31 @@ body.embed-mode .tableHScroll {
   justify-content:center;
   padding: 12px 18px;
   min-width: 210px;
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
 .downloadBtn svg { width: 18px; height: 18px; }
+
+/* Con Odoo visible, Importar es el CTA; CSV queda outline. Sin Odoo (excel), Descargar vuelve a primary. */
+.btnGroupPrimary:has(#btnOdooImport:not([hidden])) #btnDescargar.downloadBtn.secondary {
+  background: #fff;
+  border: 1.5px solid #dee2e6;
+  color: var(--text);
+}
+.btnGroupPrimary:has(#btnOdooImport:not([hidden])) #btnDescargar.downloadBtn.secondary:hover:not(:disabled) {
+  background: #f8f9fa;
+  border-color: #adb5bd;
+  color: var(--text);
+}
+.btnGroupPrimary:has(#btnOdooImport[hidden]) #btnDescargar.downloadBtn {
+  background: var(--acc);
+  border: 0;
+  color: #fff;
+}
+.btnGroupPrimary:has(#btnOdooImport[hidden]) #btnDescargar.downloadBtn:hover:not(:disabled) {
+  background: var(--acc2);
+  color: #fff;
+}
 
 .csvCopyMenu {
   position: relative;
@@ -989,8 +1031,8 @@ body.embed-mode .tableHScroll {
 .ocPickerSearchInput:focus,
 .ocPickerDateFrom:focus {
   outline: none;
-  border-color: rgba(37, 99, 235, 0.55);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+  border-color: rgba(var(--acc-rgb), 0.55);
+  box-shadow: 0 0 0 2px rgba(var(--acc-rgb), 0.12);
 }
 .ocCandidateList {
   display: flex;
@@ -1003,8 +1045,8 @@ body.embed-mode .tableHScroll {
   overflow: hidden;
 }
 .ocCandidate.isSelected {
-  border-color: rgba(37, 99, 235, 0.55);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+  border-color: rgba(var(--acc-rgb), 0.55);
+  box-shadow: 0 0 0 2px rgba(var(--acc-rgb), 0.12);
 }
 .ocCandidateToggle {
   width: 100%;
@@ -1019,7 +1061,7 @@ body.embed-mode .tableHScroll {
   gap: 4px;
 }
 .ocCandidateToggle:hover {
-  background: #eef2ff;
+  background: #f0fdf4;
 }
 .ocCandidateTitle {
   font-weight: 700;
@@ -1080,12 +1122,12 @@ body.embed-mode .tableHScroll {
   cursor: pointer;
 }
 .ocDeselectBtn:hover {
-  background: #eef2ff;
+  background: #f0fdf4;
 }
 .ocDeselectBtn.isActive {
   border-style: solid;
-  border-color: rgba(37, 99, 235, 0.55);
-  color: #1d4ed8;
+  border-color: rgba(var(--acc-rgb), 0.55);
+  color: #4b9a4c;
   cursor: default;
 }
 .ocCandidateBody {
@@ -1184,7 +1226,18 @@ body.embed-mode .tableHScroll {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.comprobanteCardHeaderActions .facturaArchivoBtn--pushRight {
+  margin-left: auto;
+}
+
+td.chromeHeaderBlank {
+  background: transparent;
+  pointer-events: none;
 }
 
 .comprobanteCardTitle {
@@ -1437,7 +1490,7 @@ body.embed-mode .tableHScroll {
 .comprobanteFooterInput:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 0 0 2px rgba(var(--acc-rgb), 0.15);
 }
 
 .comprobanteFooterReadonly {
@@ -1535,7 +1588,7 @@ body.embed-mode .tableHScroll {
   width: 14px;
   height: 14px;
   min-width: 14px;
-  accent-color: #2563eb;
+  accent-color: #5DB35E;
   cursor: pointer;
 }
 
@@ -1574,6 +1627,7 @@ body.embed-mode .tableHScroll {
   overflow: hidden;
   background: #fff;
   flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(14, 30, 53, 0.04);
 }
 
 .viewModeBtn {
@@ -1754,6 +1808,11 @@ body.embed-mode.view-expanded .tableScroll {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  justify-content: flex-start;
+}
+
+.facturaToolbar .facturaArchivoBtn--pushRight {
+  margin-left: auto;
 }
 
 .facturaToolbar:empty {
@@ -1764,6 +1823,24 @@ body.embed-mode.view-expanded .tableScroll {
   font-size: 12px;
   padding: 4px 10px;
   white-space: nowrap;
+}
+
+.facturaArchivoBtn--withIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.facturaArchivoBtnIcon {
+  display: block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  opacity: 0.9;
+}
+
+.facturaArchivoBtnLabel {
+  line-height: 1.2;
 }
 
 /* Split estilo Odoo: edición a la izquierda, foto/PDF a la derecha (ancho arrastrable). */

@@ -1305,7 +1305,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
                 company_id=1,
                 template_id=120,
             )
-        self.assertEqual(decisions[(0, "Proveedor")], "")
+        self.assertEqual(decisions[(0, "Proveedor")], "Otros")
         self.assertEqual(decisions[(1, "Proveedor")], "")
         self.assertEqual(decisions[(2, "Proveedor")], "Mercado Libre")
         self.assertEqual(decisions[(3, "Proveedor")], "BAI Logistica")
@@ -1409,7 +1409,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
         self.assertEqual(decisions[(0, "Concepto")], "Servicios")
 
     def test_tilde_ia_otros_cae_a_fuzzy_proveedor_misma_empresa(self):
-        """IA elige «Otros»; si fuzzy reconoce la empresa, se llena. DON GASTON sigue vacío."""
+        """IA elige «Otros». Si el texto es una empresa clara de la lista, gana esa. Si no, queda el valor de la IA."""
         columns = [
             {
                 "header_label": "Proveedor",
@@ -1445,5 +1445,148 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
                 company_id=1,
                 template_id=120,
             )
-        self.assertEqual(decisions[(0, "Proveedor")], "")
+        self.assertEqual(decisions[(0, "Proveedor")], "Otros")
         self.assertEqual(decisions[(1, "Proveedor")], "FEMSA")
+
+    def test_ia_concepto_se_ajusta_a_la_opcion_mas_cercana(self):
+        """La IA dice «alquiler del local» y la celda queda «Alquiler», aunque el texto de la factura no llegue al fuzzy."""
+        columns = [
+            {
+                "header_label": "Concepto",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Conceptos",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "canon mensual del inmueble"}],
+            }
+        ]
+        prompts = []
+
+        def fake_call(prompt, max_tokens=400):
+            prompts.append(prompt)
+            return '[{"col":"Concepto","valor":"alquiler del local"}]'
+
+        with patch(
+            "facturia_matching.padron.concept_ai.is_concept_ai_enabled",
+            return_value=True,
+        ), patch(
+            "facturia_matching.padron.concept_ai._call_deepseek",
+            side_effect=fake_call,
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Concepto")], "Alquiler")
+        self.assertTrue(prompts)
+        self.assertIn('Texto de la factura: "canon mensual del inmueble"', prompts[0])
+
+    def test_categoria_no_queda_con_el_concepto(self):
+        """«Insumos» es un concepto. En Categoría gasto queda «Gastos Insumos», aunque no tenga origen propio."""
+        columns = [
+            {
+                "header_label": "Categoria Gasto",
+                "source_type": "canonical",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 5,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Categoria de Gasto",
+                "lookup_return_column": "",
+            }
+        ]
+        options = ["Gastos Fijos", "Gastos Var", "CMV", "Financieros", "Gastos Insumos"]
+        lookups = {
+            (5, "config", "categoria de gasto", "categoria de gasto"): {
+                "by_key": {},
+                "options": options,
+            }
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "Bombilla Común"}],
+            }
+        ]
+
+        def fake_call(prompt, max_tokens=400):
+            return '[{"col":"Categoria Gasto","valor":"Insumos"}]'
+
+        with patch(
+            "facturia_matching.padron.concept_ai.is_concept_ai_enabled",
+            return_value=True,
+        ), patch(
+            "facturia_matching.padron.concept_ai._call_deepseek",
+            side_effect=fake_call,
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Categoria Gasto")], "Gastos Insumos")
+        self.assertIn(decisions[(0, "Categoria Gasto")], options)
+
+    def test_tilde_sin_ia_trae_el_mas_parecido_en_cualquier_columna(self):
+        """La tilde no está atada al nombre Concepto: sin respuesta de IA queda el más parecido, y Otros no gana."""
+        columns = [
+            {
+                "header_label": "Rubro",
+                "source_type": "canonical",
+                "source_value": "cabecera.descripcion_linea_1",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Rubro",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "rubro", "rubro"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "descripcion_linea_1": "canon mensual del inmueble",
+                "proveedor": {"razon_social": "ACME"},
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={},
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Rubro")], "Alquiler")

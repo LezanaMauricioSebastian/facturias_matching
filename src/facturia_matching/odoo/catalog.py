@@ -372,13 +372,36 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
     Retorna (catalog, from_odoo).
     catalog incluye listas + mapas name->id + proveedores_cuit_map por partner id.
 
-    Sin force: usa cache en memoria (TTL). Si el cache existe pero expiró,
-    lo devuelve de inmediato y refresca en background (stale-while-revalidate).
+    Cache en memoria (TTL). Fast-path **sin RPC a Odoo** si el cache está fresco
+    (incluye ``force=True``): evita colgar el 2º GET /api/proceso cuando un refresh
+    previo satura XML-RPC (regresión 262 tras 269).
+
+    Cache expirado → stale-while-revalidate (sirve ya + refresh background).
+    Sin cache → probe + fetch síncrono (single-flight).
+
+    ``force`` ya no dispara refetch ni refresh si el TTL sigue vigente; partners
+    nuevos se cubren con búsqueda live. ``force`` se mantiene por compat de callers.
     """
+    _ = force  # no bypass del TTL; ver docstring
     profile = profile or current_odoo_profile()
     config = get_odoo_main_config(profile)
     if not is_odoo_config_ready(config):
         return None, False
+
+    cache = _cache_by_profile.setdefault(profile, {"ts": 0.0, "data": None})
+    now = time.time()
+    cached = cache.get("data")
+    age = now - float(cache.get("ts") or 0)
+
+    # Warm: cero RPC (ni probe). Crítico bajo carga Odoo / refresh en curso.
+    if cached is not None and age < ODOO_CATALOG_CACHE_TTL:
+        return cached, True
+
+    # Stale: servir ya; refresh sin bloquear (uid local, sin probe).
+    if cached is not None:
+        if get_odoo_uid_from_config(config) is not None:
+            _schedule_catalog_background_refresh(profile, config)
+        return cached, True
 
     if get_odoo_uid_from_config(config) is None:
         logger.warning(
@@ -386,6 +409,7 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
         )
         return None, False
 
+    # Cold start: probe + single-flight síncrono.
     db_exists, _, _ = probe_odoo_db_exists(config)
     if db_exists is False:
         logger.warning(
@@ -395,24 +419,12 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
         )
         return None, False
 
-    cache = _cache_by_profile.setdefault(profile, {"ts": 0.0, "data": None})
-    now = time.time()
-    cached = cache.get("data")
-    age = now - float(cache.get("ts") or 0)
-    if not force and cached is not None:
-        if age < ODOO_CATALOG_CACHE_TTL:
-            return cached, True
-        # Stale: servir ya y refrescar sin bloquear bootstrap / proceso.
-        _schedule_catalog_background_refresh(profile, config)
-        return cached, True
-
-    # Single-flight por perfil: el segundo caller espera y reusa el cache.
     with _catalog_fetch_lock(profile):
         now = time.time()
         cached = cache.get("data")
         age = now - float(cache.get("ts") or 0)
-        if not force and cached is not None:
-            # Fresco o stale recién poblado por otro thread: no bloquear de nuevo.
+        if cached is not None:
+            # Otro thread llenó el cache mientras esperábamos el lock.
             if age >= ODOO_CATALOG_CACHE_TTL:
                 _schedule_catalog_background_refresh(profile, config)
             return cached, True
@@ -421,13 +433,6 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
             raw = _fetch_catalog_raw(config, profile)
         except Exception as e:
             logger.warning("No se pudo cargar catálogo Odoo: %s", e)
-            # Si el force falló pero hay cache previo, no dejar el matching sin Odoo.
-            if cached is not None:
-                logger.warning(
-                    "Usando catálogo Odoo en cache tras error de fetch (profile=%s)",
-                    profile,
-                )
-                return cached, True
             return None, False
 
         catalog = _build_catalog_from_raw(raw)

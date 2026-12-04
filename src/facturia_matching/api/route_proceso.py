@@ -151,6 +151,23 @@ def get_proceso(
     )
 
 
+_ARCHIVO_MISSING_MSG = "No hay PDF ni foto para este comprobante."
+_ARCHIVO_UNAVAILABLE_MSG = "No se pudo acceder al archivo. Reintentá más tarde."
+_ARCHIVO_AMBIGUOUS_MSG = (
+    "Este proceso existe en más de una empresa. Elegí la empresa e intentá de nuevo."
+)
+
+
+def _friendly_archivo_detail(exc: BaseException, *, missing: bool = False) -> str:
+    """Mensajes fijos para el panel; el detalle crudo queda en logs."""
+    if missing or isinstance(exc, FileNotFoundError):
+        return _ARCHIVO_MISSING_MSG
+    raw = str(exc or "")
+    if "Archivo no encontrado" in raw or "No hay PDF ni foto" in raw:
+        return _ARCHIVO_MISSING_MSG
+    return _ARCHIVO_UNAVAILABLE_MSG
+
+
 @router.get("/api/proceso/{process_number}/archivo")
 def get_proceso_archivo(
     process_number: str,
@@ -171,6 +188,7 @@ def get_proceso_archivo(
     )
     from facturia_matching.infra.config import PROCESS_SCHEMA
     from facturia_matching.persistence.back_check import (
+        AmbiguousProcessError,
         MySQLUnavailableError,
         ProcessTableError,
         get_process,
@@ -178,10 +196,15 @@ def get_proceso_archivo(
 
     try:
         process_row = get_process(process_number, empresa=empresa)
+    except AmbiguousProcessError as e:
+        logger.info("archivo ambiguous pn=%s: %s", process_number, e)
+        raise HTTPException(status_code=409, detail=_ARCHIVO_AMBIGUOUS_MSG) from e
     except MySQLUnavailableError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
+        logger.warning("archivo mysql unavailable pn=%s: %s", process_number, e)
+        raise HTTPException(status_code=503, detail=_ARCHIVO_UNAVAILABLE_MSG) from e
     except ProcessTableError as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.warning("archivo process table pn=%s: %s", process_number, e)
+        raise HTTPException(status_code=500, detail=_ARCHIVO_UNAVAILABLE_MSG) from e
 
     if not process_row:
         raise HTTPException(status_code=404, detail="Proceso no encontrado.")
@@ -207,6 +230,7 @@ def get_proceso_archivo(
     }
 
     # 1) GCS (bucket facturias-sudata)
+    gcs_exc: Optional[BaseException] = None
     try:
         data, content_type, blob_name = fetch_archivo_bytes_from_gcs(
             path, process_schema=PROCESS_SCHEMA
@@ -220,22 +244,20 @@ def get_proceso_archivo(
         )
         return Response(content=data, media_type=content_type, headers=headers)
     except FileNotFoundError as e:
-        gcs_miss = str(e)
+        gcs_exc = e
         logger.info("archivo GCS miss pn=%s path=%s: %s", process_number, path, e)
     except Exception as e:
-        gcs_miss = str(e)
+        gcs_exc = e
         logger.warning("archivo GCS error pn=%s path=%s: %s", process_number, path, e)
 
     # 2) Fallback HTTP template (si está configurado)
     if not resolve_file_url_template():
-        # Mensaje legible para el panel; evitá volcar paths gs:// crudos.
-        detail = gcs_miss or "No hay PDF ni foto para este comprobante."
-        if detail.startswith("Archivo no encontrado en gs://"):
-            detail = (
-                "No hay PDF ni foto para este comprobante en GCS "
-                "(proceso sin imagen subida, o el nombre no matchea el archivo)."
-            )
-        raise HTTPException(status_code=404, detail=detail)
+        missing = isinstance(gcs_exc, FileNotFoundError) or gcs_exc is None
+        detail = _friendly_archivo_detail(
+            gcs_exc or FileNotFoundError(_ARCHIVO_MISSING_MSG),
+            missing=missing,
+        )
+        raise HTTPException(status_code=404 if missing else 502, detail=detail)
 
     import requests
 
@@ -249,7 +271,7 @@ def get_proceso_archivo(
     if not url:
         raise HTTPException(
             status_code=503,
-            detail="No se pudo armar la URL del archivo en FacturIA.",
+            detail=_ARCHIVO_UNAVAILABLE_MSG,
         )
 
     try:
@@ -258,13 +280,15 @@ def get_proceso_archivo(
         logger.warning("FacturIA archivo proxy error url=%s: %s", url, e)
         raise HTTPException(
             status_code=502,
-            detail="No se pudo obtener el archivo desde FacturIA.",
+            detail=_ARCHIVO_UNAVAILABLE_MSG,
         ) from e
 
     if upstream.status_code >= 400:
-        detail = f"FacturIA no devolvió el archivo (HTTP {upstream.status_code})."
+        logger.warning(
+            "FacturIA archivo HTTP %s url=%s", upstream.status_code, url
+        )
         upstream.close()
-        raise HTTPException(status_code=502, detail=detail)
+        raise HTTPException(status_code=502, detail=_ARCHIVO_UNAVAILABLE_MSG)
 
     content_type = upstream.headers.get("Content-Type") or guess_content_type(path)
 

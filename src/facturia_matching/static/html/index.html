@@ -3,15 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>FacturIA → CSV (Proceso)</title>
+    <title>FacturIA → Odoo</title>
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
     <div class="wrap">
       <div class="grid">
         <div class="card actionCard">
-          <div class="title actionTitle" id="actionTitle">CSV generado desde datos consultados y editados, listo para usar en Odoo.</div>
+          <div class="title actionTitle" id="actionTitle">Revisá el matching y cargá los comprobantes en Odoo.</div>
           <div class="controlsRow">
             <div class="searchBar" id="searchBar">
               <div class="field">
@@ -26,7 +29,7 @@
                 <button id="btnRematchExcel" class="secondary btnRematch" type="button" disabled hidden>Re-matchear</button>
               </div>
               <div class="btnGroup btnGroupPrimary">
-                <button id="btnOdooImport" class="secondary" type="button" disabled>Importar a Odoo</button>
+                <button id="btnOdooImport" type="button" disabled>Importar a Odoo</button>
                 <div class="csvCopyMenu" id="csvCopyMenu">
                   <button id="btnCopiarCsv" class="secondary" type="button" disabled
                     aria-haspopup="menu" aria-expanded="false" aria-controls="csvCopyDropdown"
@@ -39,7 +42,7 @@
                     <button type="button" role="menuitem" data-csv-copy="body">Sin encabezado</button>
                   </div>
                 </div>
-                <button id="btnDescargar" class="downloadBtn" type="button" disabled>
+                <button id="btnDescargar" class="downloadBtn secondary" type="button" disabled>
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="M12 3v10m0 0 4-4m-4 4-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                     <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -61,7 +64,7 @@
           </div>
           <div class="contextRow">
             <div class="contextRowTop">
-              <div class="hint actionHint" id="actionHint">Revisá/ajustá los campos editables y descargá el CSV final.</div>
+              <div class="hint actionHint" id="actionHint">Ajustá proveedor, impuestos y OC; después importá a Odoo (borrador o registrado).</div>
               <span id="odooTenantBadge" class="odooTenantBadge" hidden></span>
             </div>
             <div id="status" class="status"></div>

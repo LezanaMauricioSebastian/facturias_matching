@@ -248,6 +248,49 @@ def accept_proveedor_pick(query: str, picked: str) -> str:
     return picked
 
 
+# Cajón genérico. No gana el desempate de baja similitud si hay un nombre real.
+_GENERIC_PROVEEDOR_KEYS = frozenset(
+    {
+        "OTRO",
+        "OTROS",
+        "OTRO PROVEEDOR",
+        "OTROS PROVEEDORES",
+    }
+)
+
+
+def _is_generic_proveedor(label: str) -> bool:
+    key = company_key(label) or fold_text(label)
+    return key in _GENERIC_PROVEEDOR_KEYS
+
+
+def closest_proveedor_option(query: str, options: Sequence[str]) -> str:
+    """Nombre de la lista con mayor token_set_ratio, aunque el score sea bajo.
+
+    La misma empresa no se resuelve acá: eso lo hace ``accept_proveedor_pick``.
+    «Otros» no gana si hay otra opción. Sin razón social, vacío.
+    """
+    qk = company_key(query) or fold_text(query)
+    if not qk or not options:
+        return ""
+    ranked: List[Tuple[float, str, bool]] = []
+    for opt in options:
+        label = str(opt or "").strip()
+        ok = company_key(label) or fold_text(label)
+        if not label or not ok:
+            continue
+        score = float(fuzz.token_set_ratio(qk, ok))
+        ranked.append((score, label, _is_generic_proveedor(label)))
+    if not ranked:
+        return ""
+    specific = [row for row in ranked if not row[2]]
+    pool = specific or ranked
+    score, label, _generic = max(pool, key=lambda row: (row[0], -len(row[1])))
+    if score <= 0:
+        return ""
+    return label
+
+
 def match_proveedor(
     nombre: str,
     proveedores: List[str],
