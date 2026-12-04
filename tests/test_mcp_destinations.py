@@ -144,6 +144,12 @@ class TestPreviewGapsByDestination(unittest.TestCase):
         self.assertEqual(comp["lineas"][0]["cuenta_id"], "1.1.5.01.000")
         self.assertIn("factura B", summary["ask_user"])
         self.assertIn("No le preguntes", summary["ask_user"])
+        self.assertIn("download_holistor_asientos(preview_id=", summary["ask_user"])
+        self.assertIn("No llames confirm_invoice_preview", summary["ask_user"])
+        self.assertNotIn(
+            "confirm_invoice_preview y download_holistor_asientos",
+            summary["ask_user"],
+        )
 
 
 class TestConfirmNextStep(unittest.TestCase):
@@ -167,7 +173,9 @@ class TestConfirmNextStep(unittest.TestCase):
     def test_next_step_by_destination(self):
         self.assertIn("import_odoo_draft", next_step_after_confirm("odoo"))
         self.assertIn("append_gastos_sheet", next_step_after_confirm("excel"))
-        self.assertIn("download_holistor_asientos", next_step_after_confirm("holistor"))
+        hol = next_step_after_confirm("holistor")
+        self.assertIn("download_holistor_asientos(preview_id=", hol)
+        self.assertIn("No uses confirm_invoice_preview", hol)
 
     def test_confirm_tool_returns_destination_next_step(self):
         store = ConfirmStore(secret="dest-secret")
@@ -264,6 +272,7 @@ class TestDestinationGate(unittest.TestCase):
             self.assertEqual(len(calls["rows"][0]), 12)
 
     def test_download_holistor_calls_api(self):
+        # El plan se resuelve antes de la API falsa. Sin Drive, usa el CSV local.
         store = ConfirmStore(secret="hol-secret")
 
         class FakeApi:
@@ -290,9 +299,9 @@ class TestDestinationGate(unittest.TestCase):
 
                 return base64.b64encode(raw).decode("ascii")
 
-        with mock.patch.object(mcp_server, "_store", store), mock.patch.object(
-            mcp_server, "_client", FakeApi()
-        ):
+        with mock.patch.dict("os.environ", {"HOLISTOR_PLAN_SKIP_DRIVE": "1"}), mock.patch.object(
+            mcp_server, "_store", store
+        ), mock.patch.object(mcp_server, "_client", FakeApi()):
             rows = [_excel_row(**{"invoice_line_ids/account_id": "4.1.01"})]
             rec = store.create_preview(
                 process_number="15",
@@ -301,11 +310,67 @@ class TestDestinationGate(unittest.TestCase):
                 destination=DESTINATION_HOLISTOR,
             )
             token = store.confirm(rec.preview_id)
-            out = tools_export.tool_download_holistor_asientos(token)
+            out = tools_export.tool_download_holistor_asientos(token, empresa="tambo")
             self.assertTrue(out["ok"], out)
             self.assertTrue(out["xlsx_base64"])
             self.assertTrue(out["download_url"].endswith(".xlsx") or "/api/holistor/asientos/" in out["download_url"])
             self.assertEqual(out["destination"], DESTINATION_HOLISTOR)
+
+    def test_download_holistor_by_preview_id_no_confirm(self):
+        store = ConfirmStore(secret="hol-preview-id")
+
+        class FakeApi:
+            def holistor_asientos(self, rows, **kwargs):
+                fmt = kwargs.get("fmt") or "xlsx"
+                if fmt == "json":
+                    return {
+                        "ok": True,
+                        "balanced": True,
+                        "lines": [{"Cuenta Cód.": "1.1.5.01.000", "Debe": "1", "Haber": ""}],
+                    }, None, "application/json"
+                return None, b"PK\x03\x04fake", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+            @staticmethod
+            def bytes_as_base64(raw: bytes) -> str:
+                import base64
+
+                return base64.b64encode(raw).decode("ascii")
+
+        with mock.patch.dict("os.environ", {"HOLISTOR_PLAN_SKIP_DRIVE": "1"}), mock.patch.object(
+            mcp_server, "_store", store
+        ), mock.patch.object(mcp_server, "_client", FakeApi()):
+            rows = [_excel_row(**{"invoice_line_ids/account_id": "4.1.01"})]
+            rec = store.create_preview(
+                process_number="16",
+                rows=rows,
+                summary={},
+                destination=DESTINATION_HOLISTOR,
+            )
+            out = tools_export.tool_download_holistor_asientos(
+                preview_id=rec.preview_id, empresa="tambo"
+            )
+            self.assertTrue(out["ok"], out)
+            # preview_id no se consume: se puede bajar otro mes
+            out2 = tools_export.tool_download_holistor_asientos(
+                preview_id=rec.preview_id, year_month="2026-03", empresa="tambo"
+            )
+            self.assertTrue(out2["ok"], out2)
+
+    def test_confirm_holistor_skips_and_points_to_download(self):
+        store = ConfirmStore(secret="hol-skip-confirm")
+        with mock.patch.object(mcp_server, "_store", store):
+            rows = [_excel_row()]
+            rec = store.create_preview(
+                process_number="17",
+                rows=rows,
+                summary={},
+                destination=DESTINATION_HOLISTOR,
+            )
+            out = tools_preview.tool_confirm_invoice_preview(rec.preview_id)
+            self.assertTrue(out["ok"], out)
+            self.assertTrue(out.get("skipped_confirm"))
+            self.assertNotIn("confirmation_token", out)
+            self.assertIn("download_holistor_asientos(preview_id=", out["next_step"])
 
     def test_portable_token_keeps_destination(self):
         a = ConfirmStore(secret="shared-dest")
@@ -329,6 +394,504 @@ class TestPepeMapping(unittest.TestCase):
         self.assertEqual(len(lists), 1)
         self.assertEqual(lists[0][2], "Verdulero")  # Proveedor
         self.assertEqual(lists[0][3], "Insumos")  # Concepto
+
+
+class TestHolistorPlanSelectionMcp(unittest.TestCase):
+    def setUp(self):
+        from facturia_matching.mcp.session_company import clear_active_holistor_plans
+
+        clear_active_holistor_plans()
+
+    def tearDown(self):
+        from facturia_matching.mcp.session_company import clear_active_holistor_plans
+
+        clear_active_holistor_plans()
+
+    def test_list_select_and_switch_wrong_plan_in_mcp(self):
+        import tempfile
+        from pathlib import Path
+
+        from facturia_matching.mcp import tools_holistor
+        from facturia_matching.mcp.api_client import MatchingApiClient
+        from facturia_matching.padron.holistor import holistor_plan as hp
+
+        fake_integrations = [
+            {
+                "id": 13,
+                "company_id": 37,
+                "name": "plan_cuentas_tambo",
+                "spreadsheet_id": "SID_T1",
+                "sheet_title": "Tambo Comercial",
+                "sheet_gid": "10",
+                "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+            {
+                "id": 20,
+                "company_id": 37,
+                "name": "plan_cuentas_tambo_inversiones",
+                "spreadsheet_id": "SID_T2",
+                "sheet_title": "Tambo Inversiones",
+                "sheet_gid": "20",
+                "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+        ]
+        sheet_rows = {
+            "SID_T1": [
+                {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+                {"codigo": "1.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+                {"codigo": "2.1.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+            ],
+            "SID_T2": [
+                {"codigo": "5.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+                {"codigo": "5.1.5.01.000", "descripcion": "Inversiones", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+                {"codigo": "5.2.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(
+                "os.environ",
+                {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": ""},
+                clear=False,
+            ), mock.patch.object(
+                hp, "_CACHE_DIR", Path(tmp) / "cache"
+            ), mock.patch.object(
+                hp, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations)
+            ), mock.patch.object(
+                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows[sid]
+            ), mock.patch(
+                "facturia_matching.mcp.session_company.session_company_id", return_value="37"
+            ), mock.patch.object(
+                mcp_server, "_client", MatchingApiClient("http://127.0.0.1:8080")
+            ):
+                # 1) Listar planes disponibles para tambo
+                listed = tools_holistor.tool_list_holistor_planes(empresa="tambo")
+                self.assertTrue(listed["ok"], listed)
+                self.assertEqual(listed["count"], 2)
+                self.assertTrue(all(not p["activo"] for p in listed["planes"]))
+
+                # 2) Sin seleccionar plan, empresa="tambo" es ambiguo → needs_plan
+                rows = [{"fecha": "05/01/2026", "neto": "100", "iva": "21", "total": "121"}]
+                amb = tools_holistor.tool_export_holistor_asientos(
+                    rows=rows, year_month="2026-01", empresa="tambo", include_xlsx=False
+                )
+                self.assertFalse(amb["ok"])
+                self.assertTrue(amb.get("needs_plan"))
+                self.assertEqual(len(amb["planes"]), 2)
+
+                # 3) Usuario elige plan de inversiones primero (plan "incorrecto")
+                sel1 = tools_holistor.tool_select_holistor_plan(
+                    empresa="tambo", plan="plan_cuentas_tambo_inversiones"
+                )
+                self.assertTrue(sel1["ok"], sel1)
+                self.assertEqual(sel1["plan"], "plan_cuentas_tambo_inversiones")
+
+                exp1 = tools_holistor.tool_export_holistor_asientos(
+                    rows=rows, year_month="2026-01", empresa="tambo", include_xlsx=False
+                )
+                self.assertTrue(exp1["ok"], exp1)
+                self.assertEqual(exp1["plan"], "plan_cuentas_tambo_inversiones")
+                codes1 = {ln["Cuenta Cód."] for ln in exp1["lines"]}
+                self.assertIn("5.1.5.01.000", codes1)
+
+                # 4) Usuario dice que ese plan es incorrecto → lista planes y ve activo
+                listed2 = tools_holistor.tool_list_holistor_planes(empresa="tambo")
+                by_name = {p["name"]: p for p in listed2["planes"]}
+                self.assertTrue(by_name["plan_cuentas_tambo_inversiones"]["activo"])
+                self.assertFalse(by_name["plan_cuentas_tambo"]["activo"])
+
+                # 5) Cambia al plan comercial → siguientes llamadas usan el nuevo plan
+                sel2 = tools_holistor.tool_select_holistor_plan(
+                    empresa="tambo", plan="plan_cuentas_tambo"
+                )
+                self.assertTrue(sel2["ok"], sel2)
+
+                exp2 = tools_holistor.tool_export_holistor_asientos(
+                    rows=rows, year_month="2026-01", empresa="tambo", include_xlsx=False
+                )
+                self.assertTrue(exp2["ok"], exp2)
+                self.assertEqual(exp2["plan"], "plan_cuentas_tambo")
+                codes2 = {ln["Cuenta Cód."] for ln in exp2["lines"]}
+                self.assertIn("1.1.5.01.000", codes2)
+
+                # 6) Parámetro plan=... explícito toma precedencia sobre el activo
+                found = tools_export.tool_search_holistor_cuenta(
+                    query="Inversiones",
+                    empresa="tambo",
+                    plan="plan_cuentas_tambo_inversiones",
+                )
+                self.assertTrue(found["ok"], found)
+                self.assertEqual(found["plan"], "plan_cuentas_tambo_inversiones")
+                self.assertEqual(found["accounts"][0]["codigo"], "5.1.5.01.000")
+
+                # 7) Nueva integración agregada en FacturIA aparece sin tocar código
+                fake_integrations.append(
+                    {
+                        "id": 25,
+                        "company_id": 37,
+                        "name": "plan_cuentas_nuevo_cliente",
+                        "spreadsheet_id": "SID_NEW",
+                        "sheet_title": "Nuevo",
+                        "sheet_gid": "30",
+                        "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+                        "is_active": 1,
+                        "deleted_at": None,
+                    }
+                )
+                sheet_rows["SID_NEW"] = [
+                    {"codigo": "7.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+                ]
+                listed3 = tools_holistor.tool_list_holistor_planes()
+                self.assertIn(
+                    "plan_cuentas_nuevo_cliente",
+                    {p["name"] for p in listed3["planes"]},
+                )
+
+    def test_mcp_server_registers_new_holistor_tools(self):
+        registered = []
+
+        class _FakeMcp:
+            def tool(self, name=None, description=None):
+                def _decorator(fn):
+                    registered.append(name or getattr(fn, "__name__", ""))
+                    return fn
+
+                return _decorator
+
+        with mock.patch.object(mcp_server, "_make_mcp_server", return_value=_FakeMcp()):
+            mcp_server.create_mcp_server()
+        self.assertIn("list_holistor_planes", registered)
+        self.assertIn("select_holistor_plan", registered)
+
+    def test_iva_search_multi_query_active_plan_and_cache_invalidation(self):
+        import tempfile
+        from pathlib import Path
+
+        from facturia_matching.mcp import tools_holistor
+        from facturia_matching.mcp.api_client import MatchingApiClient
+        from facturia_matching.padron.holistor import holistor_plan as hp
+
+        hp.clear_plan_cache()
+        fetch_calls = {"count": 0}
+        fake_integrations = [
+            {
+                "id": 18,
+                "company_id": 37,
+                "name": "plan_cuentas_gruca",
+                "spreadsheet_id": "SID_GRUCA_MCP",
+                "sheet_title": "plan_cuentas_gruca",
+                "sheet_gid": "844083751",
+                "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            }
+        ]
+        gruca_rows = [
+            {"codigo": "1.1.1.01.000", "descripcion": "Caja", "nivel": "4", "imputable": "1", "alias": "CAJA", "capitulo": "Activo"},
+            {"codigo": "1.1.1.02.001", "descripcion": "Banco Nación Cta Cte", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+            {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+            {"codigo": "1.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+            {"codigo": "2.1.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+        ]
+
+        def _fake_fetch(sid, gid=None, sheet_title=None, force=False):
+            fetch_calls["count"] += 1
+            return list(gruca_rows)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(
+                "os.environ",
+                {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": "", "HOLISTOR_PLAN_CACHE_TTL": "300"},
+                clear=False,
+            ), mock.patch.object(
+                hp, "_CACHE_DIR", Path(tmp) / "cache"
+            ), mock.patch.object(
+                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                hp, "_fetch_sheet_rows", _fake_fetch
+            ), mock.patch(
+                "facturia_matching.mcp.session_company.session_company_id", return_value="37"
+            ), mock.patch.object(
+                mcp_server, "_client", MatchingApiClient("http://127.0.0.1:8080")
+            ):
+                # Sin plan ni empresa → needs_empresa
+                no_plan = tools_export.tool_search_holistor_cuenta(query="IVA")
+                self.assertFalse(no_plan["ok"])
+                self.assertTrue(no_plan.get("needs_empresa"))
+
+                # select_holistor_plan devuelve cuentas de sistema detalladas, frecuentes y capítulos
+                sel = tools_holistor.tool_select_holistor_plan(empresa="gruca", plan="plan_cuentas_gruca")
+                self.assertTrue(sel["ok"], sel)
+                self.assertEqual(sel["cuentas_sistema_detalle"]["iva"]["codigo"], "1.1.4.02.001")
+                self.assertEqual(sel["cuentas_sistema_detalle"]["mercaderia"]["codigo"], "1.1.5.01.000")
+                self.assertEqual(sel["cuentas_sistema_detalle"]["proveedores"]["codigo"], "2.1.1.01.001")
+                self.assertTrue(sel["cuentas_frecuentes"])
+                self.assertTrue(sel["capitulos"])
+                self.assertEqual(fetch_calls["count"], 1)
+
+                # Buscar IVA sin repetir empresa usa el plan activo en sesión y NO re-lee Sheets
+                iva_res = tools_export.tool_search_holistor_cuenta(query="IVA")
+                self.assertTrue(iva_res["ok"], iva_res)
+                self.assertEqual(iva_res["accounts"][0]["codigo"], "1.1.4.02.001")
+                self.assertEqual(fetch_calls["count"], 1)
+
+                # Multi-query en UNA sola llamada (sin re-leer Sheets)
+                multi = tools_export.tool_search_holistor_cuenta(
+                    queries=["caja", "banco", "IVA", "mercader"],
+                    empresa="gruca",
+                )
+                self.assertTrue(multi["ok"], multi)
+                self.assertEqual(set(multi["results"].keys()), {"caja", "banco", "IVA", "mercader"})
+                self.assertEqual(multi["results"]["IVA"][0]["codigo"], "1.1.4.02.001")
+                self.assertEqual(multi["results"]["caja"][0]["codigo"], "1.1.1.01.000")
+                self.assertEqual(fetch_calls["count"], 1)
+
+                # Volver a seleccionar plan invalida el cache y refresca
+                tools_holistor.tool_select_holistor_plan(empresa="gruca", plan="plan_cuentas_gruca")
+                self.assertEqual(fetch_calls["count"], 2)
+
+                # Sin query ni queries devuelve error accionable con next_step
+                bad = tools_export.tool_search_holistor_cuenta(empresa="gruca")
+                self.assertFalse(bad["ok"])
+                self.assertIn("next_step", bad)
+        hp.clear_plan_cache()
+
+    def test_excludes_plan_cuentas_imputables_and_env_exclude_and_cleans_session(self):
+        import tempfile
+        from pathlib import Path
+
+        from facturia_matching.mcp import tools_holistor
+        from facturia_matching.mcp.api_client import MatchingApiClient
+        from facturia_matching.mcp.session_company import (
+            get_active_holistor_plan,
+            set_active_holistor_plan,
+        )
+        from facturia_matching.padron.holistor import holistor_plan as hp
+
+        hp.clear_plan_cache()
+        fake_integrations = [
+            {
+                "id": 13,
+                "company_id": 37,
+                "name": "plan_cuentas_tambo",
+                "spreadsheet_id": "SID_T",
+                "sheet_title": "Tambo",
+                "sheet_gid": "1",
+                "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+            {
+                "id": 18,
+                "company_id": 37,
+                "name": "plan_cuentas_gruca",
+                "spreadsheet_id": "SID_G",
+                "sheet_title": "GRUCA",
+                "sheet_gid": "2",
+                "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+            {
+                "id": 15,
+                "company_id": 37,
+                "name": "Plan_Cluentas_imputables",
+                "spreadsheet_id": "SID_IMP",
+                "sheet_title": "Imputables",
+                "sheet_gid": "3",
+                "selected_columns": '["Cuenta contable","Descripción","Nivel","Imputabilidad","Alias","Capítulo"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+            {
+                "id": 16,
+                "company_id": 37,
+                "name": "plan_cuentas_imputables",
+                "spreadsheet_id": "SID_IMP2",
+                "sheet_title": "Imputables2",
+                "sheet_gid": "4",
+                "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+        ]
+        sample_rows = [
+            {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+            {"codigo": "1.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+            {"codigo": "2.1.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(
+                "os.environ",
+                {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": "", "HOLISTOR_PLAN_EXCLUDE": ""},
+                clear=False,
+            ), mock.patch.object(
+                hp, "_CACHE_DIR", Path(tmp) / "cache"
+            ), mock.patch.object(
+                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
+            ), mock.patch(
+                "facturia_matching.mcp.session_company.session_company_id", return_value="37"
+            ), mock.patch.object(
+                mcp_server, "_client", MatchingApiClient("http://127.0.0.1:8080")
+            ):
+                # 1) Solo aparecen gruca y tambo (NO Plan_Cluentas_imputables ni plan_cuentas_imputables)
+                listed = tools_holistor.tool_list_holistor_planes()
+                self.assertTrue(listed["ok"], listed)
+                slugs = {p["slug"] for p in listed["planes"]}
+                self.assertEqual(slugs, {"gruca", "tambo"})
+
+                # 2) Si el usuario tenía seleccionado ese plan excluido en sesión, se ignora y limpia
+                set_active_holistor_plan("imputables", "Plan_Cluentas_imputables", company_id="37")
+                set_active_holistor_plan("tambo", "plan_cuentas_imputables", company_id="37")
+                self.assertIsNone(get_active_holistor_plan("imputables", company_id="37"))
+                self.assertIsNone(get_active_holistor_plan("tambo", company_id="37"))
+
+                # 3) Nueva integración plan_cuentas_acme aparece sin tocar código
+                fake_integrations.append(
+                    {
+                        "id": 99,
+                        "company_id": 37,
+                        "name": "plan_cuentas_acme",
+                        "spreadsheet_id": "SID_ACME",
+                        "sheet_title": "ACME",
+                        "sheet_gid": "9",
+                        "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+                        "is_active": 1,
+                        "deleted_at": None,
+                    }
+                )
+                listed2 = tools_holistor.tool_list_holistor_planes()
+                self.assertEqual({p["slug"] for p in listed2["planes"]}, {"gruca", "tambo", "acme"})
+
+                # 4) Exclusión configurable por env HOLISTOR_PLAN_EXCLUDE
+                with mock.patch.dict("os.environ", {"HOLISTOR_PLAN_EXCLUDE": "plan_cuentas_acme, gruca"}):
+                    listed3 = tools_holistor.tool_list_holistor_planes()
+                    self.assertEqual({p["slug"] for p in listed3["planes"]}, {"tambo"})
+        hp.clear_plan_cache()
+
+    def test_configure_url_for_unknown_empresa_and_empty_list(self):
+        import tempfile
+        from pathlib import Path
+
+        from facturia_matching.mcp import tools_holistor
+        from facturia_matching.mcp.api_client import MatchingApiClient
+        from facturia_matching.mcp.session_company import get_active_holistor_plan
+        from facturia_matching.padron.holistor import holistor_plan as hp
+
+        hp.clear_plan_cache()
+        fake_integrations = [
+            {
+                "id": 13,
+                "company_id": 37,
+                "name": "plan_cuentas_tambo",
+                "spreadsheet_id": "SID_T",
+                "sheet_title": "Tambo",
+                "sheet_gid": "1",
+                "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+            {
+                "id": 18,
+                "company_id": 37,
+                "name": "plan_cuentas_gruca",
+                "spreadsheet_id": "SID_G",
+                "sheet_title": "GRUCA",
+                "sheet_gid": "2",
+                "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+                "is_active": 1,
+                "deleted_at": None,
+            },
+        ]
+        sample_rows = [
+            {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "HOLISTOR_PLAN_SKIP_DRIVE": "",
+                    "HOLISTOR_PLAN_SKIP_SHEETS": "",
+                    "FACTURIA_BASE_URL": "https://mi-facturia.sudata.co",
+                },
+                clear=False,
+            ), mock.patch.object(
+                hp, "_CACHE_DIR", Path(tmp) / "cache"
+            ), mock.patch.object(
+                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
+            ), mock.patch(
+                "facturia_matching.mcp.session_company.session_company_id", return_value="37"
+            ), mock.patch.object(
+                mcp_server, "_client", MatchingApiClient("http://127.0.0.1:8080")
+            ):
+                # Empresa existente (gruca) NO pide configurar
+                existing = tools_holistor.tool_list_holistor_planes(empresa="gruca")
+                self.assertTrue(existing["ok"])
+                self.assertEqual(existing["count"], 1)
+                self.assertNotIn("configure_url", existing)
+
+                # Empresa desconocida en list_holistor_planes devuelve configure_url y no crea plan
+                unknown = tools_holistor.tool_list_holistor_planes(empresa="La Alemana")
+                self.assertTrue(unknown["ok"])
+                self.assertEqual(unknown["count"], 0)
+                self.assertEqual(
+                    unknown["configure_url"],
+                    "https://mi-facturia.sudata.co/client/facturias/integrations",
+                )
+                self.assertEqual(unknown["expected_name"], "plan_cuentas_la_alemana")
+                self.assertIn("plan_cuentas_la_alemana", unknown["next_step"])
+                self.assertIn("list_holistor_planes", unknown["next_step"])
+
+                # Empresa desconocida en select_holistor_plan devuelve configure_url y no guarda selección
+                sel_unknown = tools_holistor.tool_select_holistor_plan(
+                    empresa="La Alemana", plan="plan_cuentas_la_alemana"
+                )
+                self.assertFalse(sel_unknown["ok"])
+                self.assertEqual(
+                    sel_unknown["configure_url"],
+                    "https://mi-facturia.sudata.co/client/facturias/integrations",
+                )
+                self.assertEqual(sel_unknown["expected_name"], "plan_cuentas_la_alemana")
+                self.assertIsNone(get_active_holistor_plan("La Alemana", company_id="37"))
+
+                # Lista completamente vacía (sin planes configurados) también devuelve configure_url
+                with mock.patch.object(hp, "list_planes", return_value=[]):
+                    empty_list = tools_holistor.tool_list_holistor_planes()
+                    self.assertEqual(empty_list["count"], 0)
+                    self.assertEqual(
+                        empty_list["configure_url"],
+                        "https://mi-facturia.sudata.co/client/facturias/integrations",
+                    )
+                    self.assertEqual(empty_list["expected_name"], "plan_cuentas_{empresa}")
+
+                    needs = hp.needs_empresa_payload()
+                    self.assertTrue(needs["needs_empresa"])
+                    self.assertEqual(
+                        needs["configure_url"],
+                        "https://mi-facturia.sudata.co/client/facturias/integrations",
+                    )
+
+        # Fallback por defecto si no hay FACTURIA_BASE_URL ni PROCESS_SCHEMA staging
+        with mock.patch.dict(
+            "os.environ",
+            {"FACTURIA_BASE_URL": "", "FACTURIA_ERP_WEBHOOK_URL": "", "PROCESS_SCHEMA": ""},
+            clear=False,
+        ):
+            self.assertEqual(
+                hp.facturia_integrations_url(),
+                "https://facturia.sudata.co/client/facturias/integrations",
+            )
+        hp.clear_plan_cache()
 
 
 if __name__ == "__main__":

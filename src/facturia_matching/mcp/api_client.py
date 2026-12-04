@@ -480,14 +480,55 @@ class MatchingApiClient:
         resp = self.session.post(self._url(path), json=body, timeout=self.timeout)
         return self._raise_for_status(resp, f"POST {path}")
 
+    def holistor_planes(
+        self,
+        *,
+        empresa: Optional[str] = None,
+        company_id: Optional[int] = None,
+        include_summary: bool = True,
+    ) -> Dict[str, Any]:
+        cid = int(company_id) if company_id not in (None, "") else None
+        if self.is_loopback():
+            from facturia_matching.api.route_padron_excel import holistor_planes
+
+            return self._call_route(
+                "GET /api/padron-excel/holistor/planes",
+                lambda: holistor_planes(
+                    empresa=empresa or "",
+                    company_id=cid,
+                    include_summary=bool(include_summary),
+                ),
+            )
+        params: Dict[str, Any] = {
+            "empresa": empresa or "",
+            "include_summary": "true" if include_summary else "false",
+        }
+        if cid is not None:
+            params["company_id"] = cid
+        resp = self.session.get(
+            self._url("/api/padron-excel/holistor/planes"),
+            params=params,
+            timeout=self.timeout,
+        )
+        return self._raise_for_status(resp, "GET /api/padron-excel/holistor/planes")
+
     def holistor_plan_cuentas(
         self,
         query: str = "",
         *,
+        queries: Optional[List[str]] = None,
         imputable_only: bool = True,
         limit: int = 50,
+        empresa: Optional[str] = None,
+        plan: Optional[str] = None,
+        company_id: Optional[int] = None,
     ) -> Dict[str, Any]:
+        import json as _json
+
         limit_n = max(1, min(int(limit), 500))
+        cid = int(company_id) if company_id not in (None, "") else None
+        q_list = [str(item).strip() for item in (queries or []) if str(item or "").strip()]
+        queries_param = _json.dumps(q_list, ensure_ascii=False) if q_list else ""
         if self.is_loopback():
             from facturia_matching.api.route_padron_excel import holistor_plan_cuentas
 
@@ -495,17 +536,28 @@ class MatchingApiClient:
                 "GET /api/padron-excel/holistor/plan-cuentas",
                 lambda: holistor_plan_cuentas(
                     q=query or "",
+                    queries=queries_param,
                     imputable_only=bool(imputable_only),
                     limit=limit_n,
+                    empresa=empresa or "",
+                    plan=plan or "",
+                    company_id=cid,
                 ),
             )
+        params: Dict[str, Any] = {
+            "q": query or "",
+            "imputable_only": "true" if imputable_only else "false",
+            "limit": limit_n,
+            "empresa": empresa or "",
+            "plan": plan or "",
+        }
+        if queries_param:
+            params["queries"] = queries_param
+        if cid is not None:
+            params["company_id"] = cid
         resp = self.session.get(
             self._url("/api/padron-excel/holistor/plan-cuentas"),
-            params={
-                "q": query or "",
-                "imputable_only": "true" if imputable_only else "false",
-                "limit": limit_n,
-            },
+            params=params,
             timeout=self.timeout,
         )
         return self._raise_for_status(resp, "GET /api/padron-excel/holistor/plan-cuentas")
@@ -521,6 +573,9 @@ class MatchingApiClient:
         proveedores_cuenta: Optional[str] = None,
         iva_cuenta: Optional[str] = None,
         default_cuenta: Optional[str] = None,
+        empresa: Optional[str] = None,
+        plan: Optional[str] = None,
+        company_id: Optional[int] = None,
         include_xlsx_base64: bool = False,
         fmt: str = "xlsx",
     ) -> Tuple[Optional[Dict[str, Any]], Optional[bytes], str]:
@@ -549,6 +604,12 @@ class MatchingApiClient:
             body["iva_cuenta"] = iva_cuenta
         if default_cuenta:
             body["default_cuenta"] = default_cuenta
+        if empresa:
+            body["empresa"] = empresa
+        if plan:
+            body["plan"] = plan
+        if company_id not in (None, ""):
+            body["company_id"] = int(company_id)
         if self.is_loopback():
             from facturia_matching.api.route_padron_excel import (
                 HolistorAsientoRequest,

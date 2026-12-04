@@ -172,6 +172,8 @@ def test_xlsx_uses_excel_date_and_non_negative_numbers():
 
     assert format_cuenta_cod_export("1.1.5.01.000") == "11501000"
     assert format_cuenta_cod_export("1.1.4.02.001") == "11402001"
+    assert format_cuenta_cod_export("1.1.5.01.000 (Mercaderías)") == "11501000"
+    assert format_cuenta_cod_export("11501000 (Mercaderías)") == "11501000"
 
     result = build_asiento_resumen_compras(
         [
@@ -419,10 +421,59 @@ def test_unclassified_falls_back_to_default_cuenta():
     )
     assert result.balanced
     assert result.unclassified
-    assert any(ln.cuenta_cod == "1.1.5.01.000" for ln in result.lines)
+    merc = next(ln for ln in result.lines if ln.cuenta_cod == "1.1.5.01.000")
+    assert "(" not in merc.concepto
+    assert merc.concepto == "Mercaderías"
 
 
-def test_mcp_export_includes_xlsx_with_inline_padron():
+def test_chat_muestra_nombre_y_excel_no_lleva_parentesis():
+    """El preview dice qué es la cuenta. El XLSX queda solo con el código."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from facturia_matching.padron.holistor_asientos import (
+        asiento_line_from_dict,
+        build_preview_payload,
+        lines_to_xlsx_bytes,
+    )
+
+    result = build_asiento_resumen_compras(
+        [
+            {
+                "fecha": "01/02/2026",
+                "proveedor": "DESCONOCIDO SA",
+                "cuit": "30111111111",
+                "neto": "1000",
+                "iva": "210",
+                "total": "1210",
+            }
+        ],
+        padron=[],
+        year_month="2026-02",
+        default_cuenta="1.1.5.01.000 (Mercaderías)",
+    )
+    payload = build_preview_payload(result)
+    gasto = next(row for row in payload["lines"] if row["Debe"])
+    assert gasto["cuenta_nombre"] == "Mercaderías"
+    assert gasto["Cuenta Cód."] == "1.1.5.01.000"
+    assert "(" not in gasto["Cuenta Cód."]
+    assert "(" not in (gasto["Concepto"] or "")
+
+    rebuilt = asiento_line_from_dict(
+        {"Cuenta Cód.": "1.1.4.02.001 (IVA Crédito Fiscal)", "Debe": "210,00", "Concepto": "IVA (crédito)"}
+    )
+    assert rebuilt.cuenta_cod == "1.1.4.02.001"
+    assert "(" not in rebuilt.concepto
+    wb = load_workbook(BytesIO(lines_to_xlsx_bytes(result.lines)))
+    ws = wb["Asientos"]
+    for row in ws.iter_rows(min_row=2, max_col=13, values_only=True):
+        for value in row:
+            assert "(" not in str(value or "")
+
+
+def test_mcp_export_includes_xlsx_with_inline_padron(monkeypatch):
+    monkeypatch.setenv("HOLISTOR_PLAN_SKIP_DRIVE", "1")
     from facturia_matching.mcp.tools_holistor import tool_export_holistor_asientos
 
     out = tool_export_holistor_asientos(
@@ -489,6 +540,7 @@ def test_mcp_export_includes_xlsx_with_inline_padron():
         ],
         year_month="2026-01",
         leyenda="Compras ARCA enero 2026 (demo)",
+        empresa="tambo",
         include_xlsx=True,
     )
     assert out["ok"] is True
@@ -568,3 +620,300 @@ def test_arca_shape_factura_b_y_nc_b():
     assert "4.2.2.10.000" not in by_cuenta
     assert by_cuenta["1.1.4.02.001"][0] == Decimal("177269.45")
     assert by_cuenta["2.1.1.01.001"][1] == Decimal("1021409.68") + Decimal("241430.82")
+
+
+def test_catalogo_tambo_y_gruca_sin_demo():
+    from facturia_matching.padron.holistor_plan import list_empresas, resolve_integration
+
+    slugs = {item["slug"] for item in list_empresas()}
+    assert "tambo" in slugs
+    assert "gruca" in slugs
+    assert "demo" not in slugs
+    gruca = resolve_integration("grupo citmat")
+    assert gruca is not None
+    assert gruca["slug"] == "gruca"
+    assert resolve_integration("GRUCA")["slug"] == "gruca"
+    assert resolve_integration("empresa que no existe") is None
+
+
+def test_asiento_gruca_usa_su_plan():
+    from facturia_matching.padron.holistor_plan import role_code
+
+    plan = _FIXTURE / "plan_cuentas_gruca.csv"
+    assert role_code("iva", plan) == "1.1.4.02.001"
+    assert role_code("mercaderia", plan) == "1.1.5.01.000"
+    assert role_code("proveedores", plan) == "2.1.1.01.001"
+    result = build_asiento_resumen_compras(
+        [
+            {
+                "fecha": "05/01/2026",
+                "cuit": "30712345678",
+                "proveedor": "AGUIAR S.A.",
+                "neto": "100",
+                "iva": "21",
+                "total": "121",
+            }
+        ],
+        year_month="2026-01",
+        plan_path=plan,
+    )
+    assert result.balanced, result.warnings
+    codes = {ln.cuenta_cod for ln in result.lines}
+    assert codes == {"1.1.5.01.000", "1.1.4.02.001", "2.1.1.01.001"}
+
+
+def test_plan_sin_cuentas_de_sistema_no_inventa_tambo(monkeypatch, tmp_path):
+    for key in (
+        "HOLISTOR_IVA_CUENTA",
+        "HOLISTOR_PROVEEDORES_CUENTA",
+        "HOLISTOR_MERCADERIA_CUENTA",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    plan = tmp_path / "plan_cuentas_vacio_roles.csv"
+    plan.write_text(
+        "codigo,descripcion,nivel,imputable,alias,capitulo\n"
+        "1.1.1.01.000,Caja,4,1,CAJA,Activo\n",
+        encoding="utf-8",
+    )
+    result = build_asiento_resumen_compras(
+        [
+            {
+                "fecha": "05/01/2026",
+                "cuit": "1",
+                "proveedor": "X",
+                "neto": "100",
+                "iva": "21",
+                "total": "121",
+            }
+        ],
+        year_month="2026-01",
+        plan_path=plan,
+    )
+    codes = {ln.cuenta_cod for ln in result.lines}
+    assert "1.1.4.02.001" not in codes
+    assert "2.1.1.01.001" not in codes
+    assert "1.1.5.01.000" not in codes
+    assert any("IVA Crédito Fiscal" in w for w in result.warnings)
+    assert any("Proveedor 1" in w for w in result.warnings)
+
+
+def test_empresa_desconocida_no_cae_al_demo():
+    result = build_asiento_resumen_compras(
+        [{"fecha": "05/01/2026", "neto": "10", "iva": "2", "total": "12"}],
+        year_month="2026-01",
+        empresa="nadie",
+    )
+    assert result.lines == []
+    assert any("nadie" in w for w in result.warnings)
+
+
+def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tmp_path):
+    """Descubre planes desde integraciones Sheets FacturIA sin tocar integrations.json."""
+    from facturia_matching.padron.holistor import holistor_plan as hp
+
+    monkeypatch.delenv("HOLISTOR_PLAN_SKIP_DRIVE", raising=False)
+    monkeypatch.delenv("HOLISTOR_PLAN_SKIP_SHEETS", raising=False)
+    monkeypatch.setattr(hp, "_CACHE_DIR", tmp_path / "cache")
+
+    fake_integrations = [
+        {
+            "id": 13,
+            "company_id": 37,
+            "name": "plan_cuentas_tambo",
+            "spreadsheet_id": "SID_TAMBO",
+            "sheet_title": "plan_cuentas_tambo",
+            "sheet_gid": "111",
+            "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+            "is_active": 1,
+            "deleted_at": None,
+        },
+        {
+            "id": 14,
+            "company_id": 37,
+            "name": "Asiento_tipo",
+            "spreadsheet_id": "SID_TIPOS",
+            "sheet_title": "Tipos de asiento",
+            "sheet_gid": "222",
+            "selected_columns": '["cod","Asiento"]',
+            "is_active": 1,
+            "deleted_at": None,
+        },
+        {
+            "id": 15,
+            "company_id": 37,
+            "name": "Plan_Cluentas_imputables",
+            "spreadsheet_id": "SID_IMP",
+            "sheet_title": "Imputables",
+            "sheet_gid": "333",
+            "selected_columns": '["Cuenta contable","Descripción","Nivel","Imputabilidad","Alias","Capítulo"]',
+            "is_active": 1,
+            "deleted_at": None,
+        },
+        {
+            "id": 19,
+            "company_id": 37,
+            "name": "plan_cuentas_tambo_inversiones",
+            "spreadsheet_id": "SID_TAMBO_INV",
+            "sheet_title": "Inversiones",
+            "sheet_gid": "444",
+            "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+            "is_active": 1,
+            "deleted_at": None,
+        },
+    ]
+
+    sheet_rows_by_sid = {
+        "SID_TAMBO": [
+            {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+            {"codigo": "1.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+            {"codigo": "2.1.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+        ],
+        "SID_TAMBO_INV": [
+            {"codigo": "1.2.1.01.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+            {"codigo": "1.2.5.01.000", "descripcion": "Inversiones Temporarias", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+            {"codigo": "2.2.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+        ],
+        "SID_IMP": [
+            {"Cuenta contable": "1.1.4.02.001", "Descripción": "IVA Crédito Fiscal", "Nivel": "5", "Imputabilidad": "Imputable", "Alias": "", "Capítulo": "Activo"},
+            {"Cuenta contable": "1.1.5.01.000", "Descripción": "Mercaderías", "Nivel": "4", "Imputabilidad": "Imputable", "Alias": "MERC", "Capítulo": "Activo"},
+            {"Cuenta contable": "2.1.1.01.001", "Descripción": "Proveedor 1", "Nivel": "5", "Imputabilidad": "Imputable", "Alias": "", "Capítulo": "Pasivo"},
+        ],
+    }
+
+    monkeypatch.setattr(hp, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations))
+    monkeypatch.setattr(hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows_by_sid[sid])
+
+    planes = hp.list_planes(company_id=37)
+    names = [p["name"] for p in planes]
+    assert "plan_cuentas_tambo" in names
+    assert "plan_cuentas_tambo_inversiones" in names
+    assert "Plan_Cluentas_imputables" not in names
+    assert "Asiento_tipo" not in names
+
+    # Ambiguo para empresa="tambo" (hay 2 planes) → needs_plan
+    rec, err = hp.resolve_plan_selection(empresa="tambo", company_id=37)
+    assert rec is None
+    assert err and err.get("needs_plan") is True
+    assert len(err["planes"]) == 2
+
+    # Elegir plan explícito resuelve sin ambigüedad
+    rec_inv, err_inv = hp.resolve_plan_selection(
+        empresa="tambo", plan="plan_cuentas_tambo_inversiones", company_id=37
+    )
+    assert err_inv is None
+    assert rec_inv is not None
+    summary = hp.summarize_plan(rec_inv, company_id=37)
+    assert summary["cuentas_imputables"] == 3
+    assert summary["cuentas_sistema"]["mercaderia"] == "1.2.5.01.000"
+
+    # Plan con headers en español ("Cuenta contable", "Imputabilidad": "Imputable")
+    # se normaliza bien siempre que el nombre siga plan_cuentas_{empresa}
+    fake_integrations.append(
+        {
+            "id": 98,
+            "company_id": 37,
+            "name": "plan_cuentas_espanol",
+            "spreadsheet_id": "SID_IMP",
+            "sheet_title": "Imputables",
+            "sheet_gid": "333",
+            "selected_columns": '["Cuenta contable","Descripción","Nivel","Imputabilidad","Alias","Capítulo"]',
+            "is_active": 1,
+            "deleted_at": None,
+        }
+    )
+    rec_imp, err_imp = hp.resolve_plan_selection(plan="plan_cuentas_espanol", company_id=37)
+    assert err_imp is None
+    assert rec_imp is not None
+    sum_imp = hp.summarize_plan(rec_imp, company_id=37)
+    assert sum_imp["cuentas_imputables"] == 3
+    assert sum_imp["cuentas_sistema"]["iva"] == "1.1.4.02.001"
+
+    # Escalabilidad: nueva integración aparece sin tocar código ni JSON
+    fake_integrations.append(
+        {
+            "id": 99,
+            "company_id": 37,
+            "name": "plan_cuentas_acme",
+            "spreadsheet_id": "SID_ACME",
+            "sheet_title": "ACME",
+            "sheet_gid": "999",
+            "selected_columns": '["codigo","descripcion","nivel","imputable"]',
+            "is_active": 1,
+            "deleted_at": None,
+        }
+    )
+    sheet_rows_by_sid["SID_ACME"] = [
+        {"codigo": "9.1.4.001", "descripcion": "IVA Crédito Fiscal", "nivel": "4", "imputable": "1", "alias": "", "capitulo": "Activo"},
+        {"codigo": "9.1.5.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+        {"codigo": "9.2.1.001", "descripcion": "Proveedor 1", "nivel": "4", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+    ]
+    acme_planes = hp.list_planes(company_id=37, empresa="acme")
+    assert len(acme_planes) == 1
+    assert acme_planes[0]["name"] == "plan_cuentas_acme"
+    res_acme = build_asiento_resumen_compras(
+        [{"fecha": "05/01/2026", "neto": "100", "iva": "21", "total": "121"}],
+        year_month="2026-01",
+        empresa="acme",
+        company_id=37,
+    )
+    assert res_acme.balanced
+    assert {ln.cuenta_cod for ln in res_acme.lines} == {"9.1.4.001", "9.1.5.000", "9.2.1.001"}
+
+
+def test_plan_cache_ttl_invalidation_and_multi_query(monkeypatch, tmp_path):
+    """Cache TTL evita re-leer Sheets en cada búsqueda; invalidate_plan_cache refresca."""
+    from facturia_matching.padron.holistor import holistor_plan as hp
+
+    hp.clear_plan_cache()
+    monkeypatch.delenv("HOLISTOR_PLAN_SKIP_DRIVE", raising=False)
+    monkeypatch.delenv("HOLISTOR_PLAN_SKIP_SHEETS", raising=False)
+    monkeypatch.setenv("HOLISTOR_PLAN_CACHE_TTL", "300")
+    monkeypatch.setattr(hp, "_CACHE_DIR", tmp_path / "cache")
+
+    fetch_calls = {"count": 0}
+    fake_integrations = [
+        {
+            "id": 18,
+            "company_id": 37,
+            "name": "plan_cuentas_gruca",
+            "spreadsheet_id": "SID_GRUCA_CACHE",
+            "sheet_title": "plan_cuentas_gruca",
+            "sheet_gid": "844083751",
+            "selected_columns": '["codigo","descripcion","nivel","imputable","alias","capitulo"]',
+            "is_active": 1,
+            "deleted_at": None,
+        }
+    ]
+    rows_v1 = [
+        {"codigo": "1.1.1.01.000", "descripcion": "Caja", "nivel": "4", "imputable": "1", "alias": "CAJA", "capitulo": "Activo"},
+        {"codigo": "1.1.4.02.001", "descripcion": "IVA Crédito Fiscal", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Activo"},
+        {"codigo": "1.1.5.01.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
+        {"codigo": "2.1.1.01.001", "descripcion": "Proveedor 1", "nivel": "5", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
+    ]
+
+    def _fake_fetch(sid, gid=None, sheet_title=None, force=False):
+        fetch_calls["count"] += 1
+        return list(rows_v1)
+
+    monkeypatch.setattr(hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations))
+    monkeypatch.setattr(hp, "_fetch_sheet_rows", _fake_fetch)
+
+    p1 = hp.materialize_plan("gruca", company_id=37)
+    p2 = hp.materialize_plan("gruca", company_id=37)
+    p3 = hp.materialize_plan("gruca", company_id=37)
+    assert p1 == p2 == p3
+    assert fetch_calls["count"] == 1
+
+    # Búsqueda insensible a tildes y mayúsculas + multi-query en una sola lectura
+    assert hp.suggest_codes("credito", path=p1)[0]["codigo"] == "1.1.4.02.001"
+    assert hp.suggest_codes("IVA", path=p1)[0]["codigo"] == "1.1.4.02.001"
+    grouped = hp.suggest_codes_multi(["caja", "IVA", "mercader"], path=p1)
+    assert set(grouped.keys()) == {"caja", "IVA", "mercader"}
+    assert grouped["IVA"][0]["codigo"] == "1.1.4.02.001"
+    assert grouped["caja"][0]["codigo"] == "1.1.1.01.000"
+
+    # Invalidar cache fuerza nueva lectura de la hoja
+    hp.invalidate_plan_cache("gruca")
+    hp.materialize_plan("gruca", company_id=37)
+    assert fetch_calls["count"] == 2
+    hp.clear_plan_cache()

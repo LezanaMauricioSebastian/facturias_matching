@@ -490,9 +490,12 @@ def tool_init_erp_import(process_id: str) -> Dict[str, Any]:
 def _preview_next_step(dest: str, close_hint: str) -> str:
     if dest == DESTINATION_HOLISTOR:
         return (
-            "No preguntes cuentas ni OK. En este turno confirm_invoice_preview(preview_id) "
-            "y download_holistor_asientos una vez por mes (year_month=YYYY-MM). "
-            "Mostrá lines, totales y download_url."
+            "No preguntes cuentas ni OK. No llames confirm_invoice_preview. "
+            "En este turno download_holistor_asientos(preview_id=…) "
+            "una vez por mes (year_month=YYYY-MM). "
+            "Mostrá lines, totales y download_url. "
+            "En el chat, cada cuenta es código (cuenta_nombre). "
+            "El Excel no lleva esos paréntesis."
         )
     if close_hint == "append_gastos_sheet":
         return (
@@ -702,10 +705,32 @@ def tool_preview_invoice_match(
 
 def tool_confirm_invoice_preview(preview_id: str) -> Dict[str, Any]:
     """
-    El contador confirmó que el preview está bien.
-    Devuelve confirmation_token de un solo uso para el tool de cierre del destination.
+    El contador confirmó que el preview está bien (Odoo / CSV / planilla).
+    Devuelve confirmation_token de un solo uso para el tool de cierre.
+    Holistor no usa este tool: download_holistor_asientos(preview_id=...).
     """
     try:
+        rec = _store.get_preview(preview_id)
+        dest = str(getattr(rec, "destination", None) or "odoo")
+        if dest == DESTINATION_HOLISTOR:
+            return {
+                "ok": True,
+                "preview_id": preview_id,
+                "destination": dest,
+                "process_number": rec.process_number,
+                "skipped_confirm": True,
+                "message": (
+                    "Holistor no pide confirm_invoice_preview. "
+                    "El pedido ya es el OK."
+                ),
+                "next_step": (
+                    "Llamá download_holistor_asientos(preview_id="
+                    f"{preview_id}) una vez por mes (year_month=YYYY-MM). "
+                    "Mostrá lines, totales y download_url. "
+                    "En el chat, cada cuenta es código (cuenta_nombre). "
+                    "El Excel no lleva esos paréntesis."
+                ),
+            }
         token = _store.confirm(preview_id)
         rec = _store.get_preview(preview_id)
     except ConfirmationError as exc:

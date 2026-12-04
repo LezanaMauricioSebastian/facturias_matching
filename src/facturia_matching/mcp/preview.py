@@ -102,8 +102,9 @@ def next_step_after_confirm(destination: str) -> str:
         )
     if dest == DESTINATION_HOLISTOR:
         return (
-            "Llamá download_holistor_asientos(confirmation_token=...) "
-            "para el XLSX de Útiles → Importar → Asiento (el click final en Holistor es manual)."
+            "Llamá download_holistor_asientos(preview_id=...) "
+            "para el XLSX de Útiles → Importar → Asiento (el click final en Holistor es manual). "
+            "No uses confirm_invoice_preview en Holistor."
         )
     return (
         "Llamá import_odoo_draft(confirmation_token=...). Solo crea borrador en Odoo."
@@ -590,15 +591,32 @@ def build_match_preview(
         )
 
         ask = (
-            "No le preguntes nada al contador. El pedido ya es el OK. "
+            "No le preguntes cuentas, CUIT ni tipo. El pedido ya es el OK. "
             "No ofrezcas cuentas por proveedor ni una cuenta general. "
-            "Sin padrón el neto va a Mercaderías "
+            "No llames confirm_invoice_preview (Holistor no lo usa). "
+            "El plan de cuentas es la empresa Holistor (integraciones Sheets de FacturIA), "
+            "no la de la sesión. Si no la dijo o hay más de un plan, "
+            "download_holistor_asientos devuelve needs_empresa o needs_plan: "
+            "preguntá cuál de esa lista y reintentá (o llamá select_holistor_plan). "
+            "Si el contador dice que el plan usado es incorrecto o pide listar planes, "
+            "llamá list_holistor_planes(empresa=...) y ofrecé cambiarlo con select_holistor_plan. "
+            "Si pide agregar el plan de otra empresa o la empresa no existe, NO busques cuentas "
+            "ni pidas CSV: llamá list_holistor_planes(empresa=...) y pasale configure_url con "
+            "el nombre obligatorio plan_cuentas_{empresa}. Si la empresa ya tiene plan, ofrecé el existente. "
+            "Usá cuentas_sistema_detalle y cuentas_frecuentes de select_holistor_plan sin buscar "
+            "palabra por palabra; si hace falta buscar cuentas extra, usá "
+            "search_holistor_cuenta(queries=[...], empresa=...) en una sola llamada. "
+            "Sin padrón el neto va a Mercaderías del plan elegido "
             f"({default_mercaderia_cuenta()}), el IVA a {default_iva_cuenta()} "
             f"y el total a Proveedores ({default_proveedores_cuenta()}). "
             "Si el subtotal y el IVA están en 0 y hay total, es factura B: "
             "seguí igual, el total va entero al gasto. "
-            "En este turno: confirm_invoice_preview y download_holistor_asientos "
-            "una vez por mes. Mostrá lines (Cuenta / Debe / Haber), totales y download_url."
+            "En este turno, con la empresa ya elegida: "
+            "download_holistor_asientos(preview_id=...) una vez por mes. "
+            "Mostrá lines, totales y download_url. "
+            "En el chat, cada cuenta es código (cuenta_nombre), "
+            "por ejemplo 1.1.5.01.000 (Mercaderías). "
+            "El Excel no lleva esos paréntesis."
         )
     elif all_gaps:
         ask = (

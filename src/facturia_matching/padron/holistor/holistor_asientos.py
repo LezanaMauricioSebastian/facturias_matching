@@ -18,7 +18,15 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from openpyxl import Workbook
 
-from facturia_matching.padron.holistor.holistor_plan import is_imputable, plan_loaded
+from facturia_matching.padron.holistor.holistor_plan import (
+    account_by_code,
+    is_imputable,
+    materialize_plan,
+    plan_loaded,
+    resolve_integration,
+    resolve_plan_selection,
+    role_code,
+)
 from facturia_matching.padron.holistor.paths import resolve_holistor_file
 
 HOLISTOR_ASIENTO_COLUMNS: List[str] = [
@@ -68,16 +76,28 @@ def _env(name: str, *aliases: str, default: str = "") -> str:
     return default
 
 
-def default_proveedores_cuenta() -> str:
-    return _env("HOLISTOR_PROVEEDORES_CUENTA", default="2.1.1.01.001")
+def default_proveedores_cuenta(path: Optional[Path] = None) -> str:
+    """Env pisa al plan. Sin env, la cuenta «Proveedor 1» imputable de ese plan."""
+    env = _env("HOLISTOR_PROVEEDORES_CUENTA", default="")
+    if env:
+        return env
+    return role_code("proveedores", path)
 
 
-def default_iva_cuenta() -> str:
-    return _env("HOLISTOR_IVA_CUENTA", default="1.1.4.02.001")
+def default_iva_cuenta(path: Optional[Path] = None) -> str:
+    """Env pisa al plan. Sin env, «IVA Crédito Fiscal» de ese plan."""
+    env = _env("HOLISTOR_IVA_CUENTA", default="")
+    if env:
+        return env
+    return role_code("iva", path)
 
 
-def default_mercaderia_cuenta() -> str:
-    return _env("HOLISTOR_MERCADERIA_CUENTA", default="1.1.5.01.000")
+def default_mercaderia_cuenta(path: Optional[Path] = None) -> str:
+    """Env pisa al plan. Sin env, alias MERC o descripción Mercaderías."""
+    env = _env("HOLISTOR_MERCADERIA_CUENTA", default="")
+    if env:
+        return env
+    return role_code("mercaderia", path)
 
 
 def default_tipo_asiento() -> str:
@@ -508,17 +528,39 @@ def build_asiento_resumen_compras(
     iva_cuenta: Optional[str] = None,
     default_cuenta: Optional[str] = None,
     year_month: Optional[str] = None,
+    plan_path: Optional[Path] = None,
+    empresa: Optional[str] = None,
+    plan: Optional[str] = None,
+    company_id: Optional[int | str] = None,
 ) -> BuildResult:
     """Agrega filas clasificadas a un asiento resumen Holistor (un mes).
 
     year_month: ``YYYY-MM`` para filtrar; si None usa todas las filas con fecha parseable
     y toma el mes de la primera / de ``fecha``.
+
+    ``plan`` / ``empresa`` eligen el plan de cuentas (Sheets FacturIA o fallback local).
+    Sin empresa ni plan se usa el plan legado (demo / ``HOLISTOR_PLAN_CUENTAS``).
     """
     result = BuildResult()
+    plan_slug = ""
+    if plan_path is None and ((plan and str(plan).strip()) or (empresa and str(empresa).strip())):
+        rec, err = resolve_plan_selection(
+            empresa=str(empresa or "").strip(),
+            plan=str(plan or "").strip(),
+            company_id=company_id,
+        )
+        resolved = materialize_plan(record=rec, company_id=company_id) if rec else None
+        if rec is None or resolved is None:
+            who = str(plan or empresa or "").strip()
+            msg = str((err or {}).get("error") or f"No hay plan de cuentas para {who}.")
+            result.warnings.append(msg)
+            return result
+        plan_path = resolved
+        plan_slug = str(rec["slug"])
     tipo = (tipo_cod or default_tipo_asiento()).strip() or "HIVC"
-    prov_cta = (proveedores_cuenta or default_proveedores_cuenta()).strip()
-    iva_cta = (iva_cuenta or default_iva_cuenta()).strip()
-    fallback_cta = (default_cuenta or default_mercaderia_cuenta()).strip()
+    prov_cta = cuenta_cod_sin_rotulo(proveedores_cuenta or default_proveedores_cuenta(plan_path))
+    iva_cta = cuenta_cod_sin_rotulo(iva_cuenta or default_iva_cuenta(plan_path))
+    fallback_cta = cuenta_cod_sin_rotulo(default_cuenta or default_mercaderia_cuenta(plan_path))
 
     filtered: List[Mapping[str, Any]] = []
     inferred_month: Optional[Tuple[int, int]] = None
@@ -568,6 +610,7 @@ def build_asiento_resumen_compras(
         total_iva += sign * iva
 
         cuenta_cod, cuenta_nombre, src = match_cuenta_for_row(row, padron)
+        cuenta_cod = cuenta_cod_sin_rotulo(cuenta_cod)
         if not cuenta_cod:
             if not fallback_cta:
                 result.unclassified.append(
@@ -587,7 +630,7 @@ def build_asiento_resumen_compras(
                 )
                 continue
             cuenta_cod = fallback_cta
-            cuenta_nombre = cuenta_nombre or "Cuenta default (sin match padrón)"
+            cuenta_nombre = cuenta_nombre or descripcion_cuenta(fallback_cta, plan_path)
             src = "default"
             result.unclassified.append(
                 {
@@ -603,7 +646,7 @@ def build_asiento_resumen_compras(
                 }
             )
         # Solo validar imputable si hay plan cargado (evita falsos positivos en Cloud Run).
-        if plan_loaded() and cuenta_cod and not is_imputable(cuenta_cod):
+        if plan_loaded(plan_path) and cuenta_cod and not is_imputable(cuenta_cod, plan_path):
             result.warnings.append(
                 f"Cuenta {cuenta_cod} no figura como imputable en el plan de cuentas."
             )
@@ -629,7 +672,7 @@ def build_asiento_resumen_compras(
                     tipo_cod=tipo,
                     cuenta_cod=cta,
                     debe=monto,
-                    concepto=cuenta_names.get(cta, ""),
+                    concepto=concepto_sin_parentesis(cuenta_names.get(cta, ""), cta, plan_path),
                 )
             )
         else:
@@ -643,12 +686,16 @@ def build_asiento_resumen_compras(
                     tipo_cod=tipo,
                     cuenta_cod=cta,
                     haber=abs(monto),
-                    concepto=cuenta_names.get(cta, ""),
+                    concepto=concepto_sin_parentesis(cuenta_names.get(cta, ""), cta, plan_path),
                 )
             )
         orden += 1
 
-    if total_iva != 0:
+    if total_iva != 0 and not iva_cta:
+        result.warnings.append(
+            "El plan no tiene una cuenta imputable «IVA Crédito Fiscal»."
+        )
+    elif total_iva != 0:
         if total_iva > 0:
             lines.append(
                 AsientoLine(
@@ -677,7 +724,11 @@ def build_asiento_resumen_compras(
             )
         orden += 1
 
-    if total_proveedores != 0:
+    if total_proveedores != 0 and not prov_cta:
+        result.warnings.append(
+            "El plan no tiene una cuenta imputable «Proveedor 1»."
+        )
+    elif total_proveedores != 0:
         if total_proveedores > 0:
             lines.append(
                 AsientoLine(
@@ -716,14 +767,15 @@ def build_asiento_resumen_compras(
         "leyenda": ley,
         "tipo_cod": tipo,
         "filas_origen": str(len(filtered)),
+        "empresa": plan_slug,
     }
     if debe != haber:
         result.warnings.append(
             f"Asiento descuadrado: Debe {result.totals['debe']} ≠ Haber {result.totals['haber']}"
         )
-    if plan_loaded():
+    if plan_loaded(plan_path):
         for cta in (prov_cta, iva_cta):
-            if cta and not is_imputable(cta):
+            if cta and not is_imputable(cta, plan_path):
                 result.warnings.append(
                     f"Cuenta sistema {cta} no imputable en el plan de cuentas."
                 )
@@ -738,14 +790,46 @@ def _xlsx_money_cell(amount: Decimal) -> Optional[float]:
     return float(abs(n))
 
 
+def cuenta_cod_sin_rotulo(codigo: str) -> str:
+    """Saca el nombre entre paréntesis. El chat lo muestra; el Excel no."""
+    raw = str(codigo or "").strip()
+    return re.sub(r"\s*\([^)]*\)\s*", "", raw).strip()
+
+
+def descripcion_cuenta(codigo: str, path: Optional[Path] = None) -> str:
+    """Nombre del plan para ese código. Vacío si el plan no lo trae."""
+    acc = account_by_code(cuenta_cod_sin_rotulo(codigo), path)
+    if not acc:
+        return ""
+    return str(acc.get("descripcion") or "").strip()
+
+
+def concepto_sin_parentesis(
+    texto: str,
+    codigo: str = "",
+    path: Optional[Path] = None,
+) -> str:
+    """Texto de Concepto para el archivo: el nombre, sin ``(…)``."""
+    raw = str(texto or "").strip()
+    if raw in ("default", "cuit", "nombre") or "(" in raw:
+        plan = descripcion_cuenta(codigo, path)
+        if plan:
+            return plan
+        raw = re.sub(r"\s*\([^)]*\)", "", raw).strip()
+        if raw in ("default", "cuit", "nombre"):
+            return ""
+    return raw
+
+
 def format_cuenta_cod_export(codigo: str) -> str:
     """Código de cuenta para XLSX Holistor WEB.
 
     La máscara ``9.9.9.99.999`` se exporta **sin puntos** (``11501000``).
     Si se manda ``1.1.5.01.000`` como celda Excel, el importador lo coerce a
     número y busca la cuenta ``1`` → «La cuenta no existe…».
+    Un rótulo ``1.1.5.01.000 (Mercaderías)`` se exporta solo como código.
     """
-    raw = str(codigo or "").strip()
+    raw = cuenta_cod_sin_rotulo(codigo)
     if not raw:
         return ""
     if raw.isdigit():
@@ -803,10 +887,15 @@ def asiento_line_from_dict(raw: Mapping[str, Any]) -> AsientoLine:
             raw.get("Número Asiento") or raw.get("numero_asiento") or raw.get("Orden") or 1
         ),
         tipo_cod=str(raw.get("Tipo Cód.") or raw.get("tipo_cod") or "HIVC").strip(),
-        cuenta_cod=str(raw.get("Cuenta Cód.") or raw.get("cuenta_cod") or "").strip(),
+        cuenta_cod=cuenta_cod_sin_rotulo(
+            str(raw.get("Cuenta Cód.") or raw.get("cuenta_cod") or "")
+        ),
         debe=parse_money(raw.get("Debe") if raw.get("Debe") not in (None, "") else 0),
         haber=parse_money(raw.get("Haber") if raw.get("Haber") not in (None, "") else 0),
-        concepto=str(raw.get("Concepto") or raw.get("concepto") or "").strip(),
+        concepto=concepto_sin_parentesis(
+            str(raw.get("Concepto") or raw.get("concepto") or ""),
+            str(raw.get("Cuenta Cód.") or raw.get("cuenta_cod") or ""),
+        ),
         fecha_alternativa=str(
             raw.get("Fecha Alternativa") or raw.get("fecha_alternativa") or ""
         ).strip(),
@@ -858,7 +947,7 @@ def lines_to_xlsx_bytes(lines: Sequence[AsientoLine]) -> bytes:
             ln.cc_cod or None,
             ln.anticuacion or None,
             ln.unidades or None,
-            ln.concepto or None,
+            concepto_sin_parentesis(ln.concepto, ln.cuenta_cod) or None,
         ]
         ws.append(row)
         r = ws.max_row
@@ -890,8 +979,22 @@ def lines_to_csv_string(lines: Sequence[AsientoLine]) -> str:
         d["Orden"] = orden_asiento
         d["Número Asiento"] = numero_asiento
         d["Cuenta Cód."] = format_cuenta_cod_export(ln.cuenta_cod)
+        d["Concepto"] = concepto_sin_parentesis(ln.concepto, ln.cuenta_cod)
         writer.writerow([d[c] for c in HOLISTOR_ASIENTO_COLUMNS])
     return buf.getvalue()
+
+
+def line_para_chat(ln: AsientoLine) -> Dict[str, Any]:
+    """Fila del preview. ``cuenta_nombre`` es para el chat; no es columna del Excel."""
+    row = ln.as_dict()
+    row["Cuenta Cód."] = cuenta_cod_sin_rotulo(ln.cuenta_cod)
+    nombre = concepto_sin_parentesis(ln.concepto, ln.cuenta_cod) or descripcion_cuenta(
+        ln.cuenta_cod
+    )
+    row["Concepto"] = nombre
+    if nombre:
+        row["cuenta_nombre"] = nombre
+    return row
 
 
 def build_preview_payload(result: BuildResult) -> Dict[str, Any]:
@@ -901,7 +1004,7 @@ def build_preview_payload(result: BuildResult) -> Dict[str, Any]:
         "totals": result.totals,
         "warnings": result.warnings,
         "unclassified": result.unclassified,
-        "lines": [ln.as_dict() for ln in result.lines],
+        "lines": [line_para_chat(ln) for ln in result.lines],
         "columns": HOLISTOR_ASIENTO_COLUMNS,
     }
 

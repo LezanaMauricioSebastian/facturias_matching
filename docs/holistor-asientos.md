@@ -38,7 +38,7 @@ Fixture: [`fixtures/holistor/importacion_asientos.ods`](fixtures/holistor/import
 | Leyenda | No | Texto del asiento (ej. `Compras ARCA enero 2026`) |
 | Número Asiento | Sí | Mismo id de asiento que `Orden` en el export (si `Orden` va 1..N por línea, Holistor parte el asiento y queda desbalanceado) |
 | Tipo Cód. | Sí | Ver hoja `Tipos de asiento` |
-| Cuenta Cód. | Sí | Código del plan (debe existir e imputable). En el XLSX exportado va **sin puntos** (`11501000`, no `1.1.5.01.000`): Holistor WEB coerce el código con puntos a número y busca la cuenta `1` |
+| Cuenta Cód. | Sí | Código del plan (debe existir e imputable). En el XLSX exportado va **sin puntos** (`11501000`, no `1.1.5.01.000`): Holistor WEB coerce el código con puntos a número y busca la cuenta `1`. El chat muestra el nombre al lado, `1.1.5.01.000 (Mercaderías)`; ese paréntesis no entra al archivo |
 | Debe | Condicional | Importe debe (vacío si va al haber). En XLSX: **número ≥ 0**, nunca string `150.000,00` ni signo `-` |
 | Haber | Condicional | Importe haber (mismo criterio). NC = monto en el otro lado, no negativo |
 | Fecha Alternativa | No | |
@@ -67,6 +67,34 @@ Cada asiento debe **cuadrar** (suma Debe = suma Haber). Cuentas no imputables o 
 | HUSR | Manual |
 
 Para el asiento resumen de compras desde FacturIA usamos **`HIVC`** (IVA Compras) por defecto; override con `HOLISTOR_TIPO_ASIENTO`.
+
+## Plan de cuentas por empresa
+
+No es un archivo único. La fuente principal son las integraciones **Google Sheets** configuradas en FacturIA (`https://facturia.sudata.co/client/facturias/integrations`), leídas dinámicamente desde MySQL (`PROCESS_SCHEMA.company_google_sheets_integrations`, activas y sin `deleted_at`) y compartidas como Lector con `facturia-padron@fudo-481618.iam.gserviceaccount.com`.
+
+### Convención de descubrimiento dinámico
+
+Una integración Sheets se reconoce como plan de cuentas **únicamente** si su nombre sigue la convención `plan_cuentas_{empresa}` o `plan_cuentas_{empresa}_{sufijo}` (permite varios planes por empresa, p. ej. `plan_cuentas_tambo` y `plan_cuentas_tambo_inversiones`). Las hojas cuyo nombre no sigue este prefijo (p. ej. `Asiento_tipo` o `Plan_Cluentas_imputables`) no aparecen como planes aunque compartan columnas.
+
+Exclusiones:
+
+- Se descartan slugs genéricos que no representan una empresa (`demo`, `imputables`) y por defecto `plan_cuentas_imputables` / `Plan_Cluentas_imputables`.
+- Variable de entorno opcional `HOLISTOR_PLAN_EXCLUDE` (nombres o slugs separados por comas) para excluir integraciones adicionales sin borrarlas en FacturIA.
+- Si una sesión MCP tenía seleccionado un plan que pasó a estar excluido, se limpia automáticamente.
+
+Cualquier integración nueva que cumpla la convención aparece automáticamente en el MCP sin tocar código ni JSON. `plan_cuentas_demo.csv` queda fuera del menú. Si se pide una empresa sin plan (o no hay ninguno configurado), el MCP y `/holistor/planes` devuelven `configure_url` apuntando a `{FACTURIA_BASE_URL}/client/facturias/integrations` (default `https://facturia.sudata.co/client/facturias/integrations`, staging si `PROCESS_SCHEMA` contiene `staging`) indicando crear la integración con nombre obligatorio `plan_cuentas_{slug}`.
+
+| Fallback offline / tests | Uso |
+|--------------------------|-----|
+| [`integrations.json`](../src/facturia_matching/padron/holistor/data/integrations.json) + CSV locales | Se usa solo si `HOLISTOR_PLAN_SKIP_DRIVE=1` / `HOLISTOR_PLAN_SKIP_SHEETS=1` o si MySQL no devuelve integraciones. Sus `aliases` / `label` también enriquecen planes con el mismo slug. |
+
+Si al armar el asiento no se indica empresa/plan, la API y el MCP responden `needs_empresa`; si hay más de un plan para la misma empresa sin selección activa, responden `needs_plan` con la lista. Desde el MCP se puede listar planes (`list_holistor_planes`) y fijar el plan activo por empresa en la sesión (`select_holistor_plan`), o pasar `plan=<nombre>` explícitamente (precedencia: `plan` > selección activa > `empresa`).
+
+IVA, Mercaderías y Proveedores se leen de ese plan (descripción `IVA Crédito Fiscal`, alias `MERC` o `Mercaderías`, `Proveedor 1` imputable). `HOLISTOR_IVA_CUENTA`, `HOLISTOR_MERCADERIA_CUENTA` y `HOLISTOR_PROVEEDORES_CUENTA` siguen siendo un override. Si el plan no tiene la cuenta, el asiento avisa y no inventa el código de Tambo.
+
+`HOLISTOR_PLAN_CUENTAS` sigue apuntando a un solo CSV (compat). `HOLISTOR_PLAN_SKIP_DRIVE=1` (o `HOLISTOR_PLAN_SKIP_SHEETS=1`) omite MySQL/Sheets/Drive y usa los CSV locales.
+
+Las integraciones y planes materializados se cachean en memoria (`HOLISTOR_PLAN_CACHE_TTL`, default `300` segundos) para que las búsquedas de cuentas sean instantáneas sin re-leer MySQL ni Google Sheets; `select_holistor_plan` invalida el cache del plan elegido y devuelve `cuentas_sistema_detalle`, `cuentas_frecuentes` y `capitulos` en la misma respuesta. `search_holistor_cuenta` acepta `queries=[...]` para resolver varios términos en una sola llamada (insensible a mayúsculas y tildes).
 
 ## Plan de cuentas piloto (Tambo)
 
@@ -111,8 +139,7 @@ No es un asiento por factura. Se **agrega por mes**:
    **o** importes ya negativos. Los montos se normalizan a absoluto y se aplica
    el signo **una sola vez** (evitar doble negativo si Claude manda NC tipada + montos &lt; 0).
 
-Cuentas de sistema por defecto (override por request/env): IVA `1.1.4.02.001`,
-Proveedores `2.1.1.01.001` — son del plan demo Tambo; cada estudio debe confirmarlas.
+Cuentas de sistema: las del plan de la empresa elegida (en Tambo y GRUCA hoy coinciden: IVA `1.1.4.02.001`, Proveedores `2.1.1.01.001`). Override por request o env.
 
 Costo de ventas (margen 25–30%) queda **fuera** (siempre manual).
 
@@ -140,6 +167,7 @@ Fixture ejemplo: [`fixtures/holistor/padron_proveedores_cuentas.csv`](fixtures/h
 |-------|------|
 | Schema + agregación + XLSX | `padron/holistor/holistor_asientos.py` |
 | Plan de cuentas loader | `padron/holistor/holistor_plan.py` |
+| Catálogo Drive | `padron/holistor/data/integrations.json` |
 | Paths (package/env/docs) | `padron/holistor/paths.py` |
 | Export HTTP | `POST /api/padron-excel/holistor/asientos` (`padron_rows`, `include_xlsx_base64`) |
 | Preview FacturIA | `GET /api/padron-excel/entrega` si la hoja tiene Cuenta Cod + Debe + Haber: mismas líneas del resumen mensual, una por mes |

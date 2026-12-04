@@ -26,6 +26,7 @@ from facturia_matching.mcp.facturia_client import (
     pick_recent_arca_failure,
     pick_reusable_arca_process,
     rows_from_facturia_record,
+    validated_cuit_delegados,
 )
 from facturia_matching.mcp.preview import build_label_indexes, build_match_preview
 
@@ -502,7 +503,8 @@ def tool_start_arca_process(
     Alta de proceso ARCA sin salir de Claude (POST /api/process/arca).
 
     fecha_desde / fecha_hasta: YYYY-MM-DD o DD/MM/YYYY (se envía YYYY-MM-DD).
-    cuit_delegado: CUIT ya delegado en FacturIA (opcional si hay una sola conexión).
+    cuit_delegado: CUIT ya delegado en FacturIA. Opcional si hay una sola
+    conexión validada (GET /api/arca); si hay varias, el tool devuelve candidates.
     Devuelve el process_number enseguida. No espera el OCR adentro.
     Después preguntá qué quiere hacer (Odoo, CSV, planilla u holistor).
     No lo llames de nuevo si ya devolvió un número. No abras el link de subida de fotos.
@@ -513,6 +515,42 @@ def tool_start_arca_process(
         cuit = normalize_cuit_delegado(cuit_delegado) if str(cuit_delegado or "").strip() else ""
     except FacturiaApiError as exc:
         return _err(exc)
+
+    if not cuit:
+        try:
+            connections = _facturia_api().list_arca_connections()
+        except FacturiaApiError as exc:
+            return _err(exc)
+        except Exception as exc:
+            return _err(exc)
+        cuits = validated_cuit_delegados(connections)
+        if len(cuits) == 1:
+            cuit = cuits[0]
+        elif len(cuits) > 1:
+            return {
+                "ok": False,
+                "error": (
+                    "Hay varias conexiones ARCA validadas. "
+                    "Pasá cuit_delegado con uno de candidates."
+                ),
+                "candidates": cuits,
+                "next_step": (
+                    "Mostrá la lista al contador, pedile cuál CUIT usar "
+                    "y volvé a llamar start_arca_process con ese cuit_delegado."
+                ),
+            }
+        else:
+            return {
+                "ok": False,
+                "error": (
+                    "No hay conexión ARCA validada en FacturIA. "
+                    "Pasá cuit_delegado o validá una conexión en FacturIA."
+                ),
+                "next_step": (
+                    "Pedile al contador el CUIT delegado (una vez) "
+                    "o que valide la conexión en FacturIA, y reintentá."
+                ),
+            }
 
     records = _listed_processes()
     reused = pick_reusable_arca_process(

@@ -266,6 +266,8 @@ def tool_download_holistor_asientos(
     year_month: Optional[str] = None,
     numero_asiento: int = 1,
     leyenda: Optional[str] = None,
+    empresa: Optional[str] = None,
+    plan: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Destination=holistor: arma el asiento resumen y devuelve preview Debe/Haber
@@ -273,6 +275,11 @@ def tool_download_holistor_asientos(
     Preferí preview_id del preview_invoice_match — Holistor no usa
     confirm_invoice_preview. confirmation_token sigue valiendo si ya lo tenés.
     El contador descarga e importa en Holistor Útiles → Importar → Asiento.
+
+    ``empresa`` y/o ``plan`` eligen el plan de cuentas (integración Sheets de
+    FacturIA). ``plan`` toma precedencia sobre el plan activo de la sesión.
+    Si falta o es ambiguo, ``needs_empresa`` / ``needs_plan`` trae la lista:
+    preguntá y no armes el XLSX.
     """
     pid = (preview_id or "").strip()
     token = (confirmation_token or "").strip()
@@ -311,12 +318,24 @@ def tool_download_holistor_asientos(
     if not rows:
         return {"ok": False, "error": "Sin filas para armar el asiento Holistor."}
 
+    from facturia_matching.mcp.tools_holistor import resolve_holistor_plan_for_mcp
+
+    plan_rec, cid, err = resolve_holistor_plan_for_mcp(empresa=empresa, plan=plan)
+    if err is not None or plan_rec is None:
+        return err
+
+    chosen_empresa = str(plan_rec.get("empresa") or plan_rec["slug"])
+    chosen_plan = str(plan_rec.get("name") or plan_rec["slug"])
+
     try:
         preview, _raw_json, _ = _api().holistor_asientos(
             rows,
             year_month=year_month,
             numero_asiento=numero_asiento,
             leyenda=leyenda,
+            empresa=chosen_empresa,
+            plan=chosen_plan,
+            company_id=cid,
             fmt="json",
         )
         _pj, xlsx_bytes, ctype = _api().holistor_asientos(
@@ -324,6 +343,9 @@ def tool_download_holistor_asientos(
             year_month=year_month,
             numero_asiento=numero_asiento,
             leyenda=leyenda,
+            empresa=chosen_empresa,
+            plan=chosen_plan,
+            company_id=cid,
             fmt="xlsx",
         )
     except MatchingApiError as exc:
@@ -347,6 +369,8 @@ def tool_download_holistor_asientos(
     return {
         "ok": True,
         "destination": DESTINATION_HOLISTOR,
+        "empresa": chosen_empresa,
+        "plan": chosen_plan,
         "process_number": rec.process_number,
         "preview": preview or {},
         "xlsx_base64": b64,
@@ -356,32 +380,98 @@ def tool_download_holistor_asientos(
         "download_url": link.get("download_url") or "",
         "message": (
             "XLSX listo. Mostrá download_url como link: al abrirlo se descarga "
-            "el Excel. No digas que hay que esperar. El Importar en Holistor sigue siendo manual."
+            "el Excel. En el chat, cada cuenta es código (cuenta_nombre). "
+            "El archivo no lleva esos paréntesis. "
+            "No digas que hay que esperar. El Importar en Holistor sigue siendo manual."
         ),
-        "next_step": "Si unbalanced o unclassified, corregí cuentas y regenerá preview.",
+        "next_step": (
+            "Si el contador dice que el plan es incorrecto, llamá "
+            "list_holistor_planes y select_holistor_plan para cambiarlo. "
+            "Si unbalanced o unclassified, corregí cuentas y regenerá preview."
+        ),
     }
 
 
 def tool_search_holistor_cuenta(
-    query: str,
+    query: str = "",
+    queries: Optional[List[str]] = None,
     limit: int = 20,
     imputable_only: bool = True,
+    empresa: Optional[str] = None,
+    plan: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Busca cuentas imputables del plan Holistor (fixture Tambo / plan cargado)."""
+    """
+    Busca cuentas imputables del plan Holistor de esa empresa o plan elegido.
+
+    Preferí ``queries=["caja", "banco", "IVA", ...]`` para buscar varios términos
+    en UNA sola llamada en lugar de llamar al tool una vez por palabra.
+    Sigue aceptando ``query="..."`` para un único término.
+    """
     q = (query or "").strip()
-    if len(q) < 1:
-        return {"ok": False, "error": "Pasá query (código o nombre de cuenta)."}
+    q_list = [str(item).strip() for item in (queries or []) if str(item or "").strip()]
+    if q and q_list and q not in q_list:
+        q_list.insert(0, q)
+    if not q and not q_list:
+        return {
+            "ok": False,
+            "error": "Pasá query (string) o queries (lista de términos, p. ej. ['IVA', 'caja', 'banco']).",
+            "next_step": (
+                "Llamá search_holistor_cuenta(queries=[...], empresa=...) con todos los términos "
+                "en una sola llamada, o usá cuentas_sistema_detalle de select_holistor_plan."
+            ),
+        }
+    from facturia_matching.mcp.tools_holistor import resolve_holistor_plan_for_mcp
+
+    plan_rec, cid, err = resolve_holistor_plan_for_mcp(empresa=empresa, plan=plan)
+    if err is not None or plan_rec is None:
+        return err
+    chosen_empresa = str(plan_rec.get("empresa") or plan_rec["slug"])
+    chosen_plan = str(plan_rec.get("name") or plan_rec["slug"])
     try:
         data = _api().holistor_plan_cuentas(
-            q, imputable_only=imputable_only, limit=limit
+            "" if q_list else q,
+            queries=q_list or None,
+            imputable_only=imputable_only,
+            limit=limit,
+            empresa=chosen_empresa,
+            plan=chosen_plan,
+            company_id=cid,
         )
     except MatchingApiError as exc:
-        return _err(exc)
-    return {
+        return {
+            "ok": False,
+            "error": f"No se pudo consultar el plan {chosen_plan}: {exc}",
+            "empresa": chosen_empresa,
+            "plan": chosen_plan,
+            "next_step": (
+                "Si falló por red/hoja, reintentá una vez o llamá list_holistor_planes "
+                "y select_holistor_plan para verificar el plan activo."
+            ),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error": f"Error buscando en plan {chosen_plan}: {exc}",
+            "empresa": chosen_empresa,
+            "plan": chosen_plan,
+            "next_step": "Verificá el plan con list_holistor_planes o pasá queries=[...] en una sola llamada.",
+        }
+
+    if isinstance(data, dict) and data.get("ok") is False:
+        return data
+
+    out: Dict[str, Any] = {
         "ok": True,
-        "query": q,
+        "empresa": chosen_empresa,
+        "plan": chosen_plan,
         "count": data.get("count") if isinstance(data, dict) else None,
         "accounts": (data.get("accounts") if isinstance(data, dict) else None) or [],
-        "next_step": "Usá el código en assign_line_fields(account_id=...) del preview holistor.",
+        "next_step": "Usá el código en assign_line_fields(account_id=...) o en export_holistor_asientos.",
     }
+    if q_list:
+        out["queries"] = q_list
+        out["results"] = (data.get("results") if isinstance(data, dict) else None) or {}
+    else:
+        out["query"] = q
+    return out
 

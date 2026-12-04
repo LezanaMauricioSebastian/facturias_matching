@@ -785,36 +785,185 @@ class HolistorAsientoRequest(BaseModel):
     proveedores_cuenta: Optional[str] = None
     iva_cuenta: Optional[str] = None
     default_cuenta: Optional[str] = None
+    empresa: Optional[str] = None
+    plan: Optional[str] = None
+    company_id: Optional[int] = None
     padron_path: Optional[str] = None
     format: str = "xlsx"  # xlsx | csv | json
     include_xlsx_base64: bool = False  # solo con format=json
 
 
+def _holistor_plan_or_error(
+    empresa: str = "",
+    *,
+    plan: str = "",
+    company_id: Optional[int] = None,
+):
+    from facturia_matching.padron.holistor_plan import (
+        materialize_plan,
+        needs_empresa_payload,
+        resolve_plan_selection,
+    )
+
+    rec, err = resolve_plan_selection(
+        empresa=(empresa or "").strip(),
+        plan=(plan or "").strip(),
+        company_id=company_id,
+    )
+    if err is not None or rec is None:
+        return None, None, err or needs_empresa_payload(empresa, company_id=company_id)
+    path = materialize_plan(record=rec, company_id=company_id)
+    if path is None:
+        return None, None, needs_empresa_payload(plan or empresa, company_id=company_id)
+    return rec, path, None
+
+
+@router.get("/holistor/planes")
+def holistor_planes(
+    empresa: str = Query(""),
+    company_id: Optional[int] = Query(None),
+    include_summary: bool = Query(True),
+):
+    """Lista planes de cuentas disponibles (Sheets FacturIA o fallback local)."""
+    from facturia_matching.padron.holistor_plan import (
+        configure_plan_guidance,
+        list_planes,
+        summarize_plan,
+    )
+
+    who = (empresa or "").strip()
+    items = list_planes(company_id=company_id, empresa=who or None)
+    if include_summary:
+        planes = [summarize_plan(item, company_id=company_id) for item in items]
+    else:
+        planes = [
+            {
+                "name": str(item.get("name") or ""),
+                "slug": str(item.get("slug") or ""),
+                "empresa": str(item.get("empresa") or item.get("slug") or ""),
+                "suffix": str(item.get("suffix") or ""),
+                "label": str(item.get("label") or ""),
+                "source": str(item.get("source") or ""),
+                "integration_id": item.get("integration_id"),
+                "spreadsheet_id": str(item.get("spreadsheet_id") or ""),
+                "sheet_title": str(item.get("sheet_title") or ""),
+                "sheet_gid": str(item.get("sheet_gid") or ""),
+                "hoja": str(item.get("hoja") or ""),
+            }
+            for item in items
+        ]
+    out: Dict[str, Any] = {
+        "ok": True,
+        "count": len(planes),
+        "empresa_filtro": who or None,
+        "planes": planes,
+    }
+    if not planes:
+        guidance = configure_plan_guidance(who)
+        out["configure_url"] = guidance["configure_url"]
+        out["expected_name"] = guidance["expected_name"]
+        out["next_step"] = guidance["next_step"]
+    return out
+
+
+def _parse_queries_param(raw: str) -> List[str]:
+    text = (raw or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item or "").strip()]
+        except ValueError:
+            pass
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
 @router.get("/holistor/plan-cuentas")
 def holistor_plan_cuentas(
     q: str = Query(""),
+    queries: str = Query(""),
     imputable_only: bool = Query(True),
     limit: int = Query(50, ge=1, le=500),
+    empresa: str = Query(""),
+    plan: str = Query(""),
+    company_id: Optional[int] = Query(None),
 ):
-    """Lista / busca cuentas del plan (env ``HOLISTOR_PLAN_CUENTAS`` o demo package)."""
+    """Busca cuentas del plan de esa empresa/plan (uno o varios términos en una llamada)."""
     from facturia_matching.padron.holistor_plan import (
-        default_plan_path,
         imputable_accounts,
+        list_planes,
         plan_as_dicts,
         suggest_codes,
+        suggest_codes_multi,
     )
 
+    who = (empresa or "").strip()
+    want_plan = (plan or "").strip()
+    if not who and not want_plan:
+        empresas = [
+            {
+                "slug": item["slug"],
+                "empresa": item.get("empresa") or item["slug"],
+                "name": item.get("name") or "",
+                "label": item["label"],
+            }
+            for item in list_planes(company_id=company_id)
+        ]
+        return {
+            "ok": False,
+            "needs_empresa": True,
+            "empresas": empresas,
+            "planes": empresas,
+            "accounts": [],
+            "count": 0,
+            "message": "Elegí la empresa o plan de cuentas.",
+        }
+    rec, path, err = _holistor_plan_or_error(who, plan=want_plan, company_id=company_id)
+    if err:
+        return err
+
+    terms = _parse_queries_param(queries)
+    if terms:
+        grouped = suggest_codes_multi(
+            terms,
+            limit=limit,
+            path=path,
+            imputable_only=imputable_only,
+        )
+        seen_codes: set[str] = set()
+        merged: List[Dict[str, Any]] = []
+        for items in grouped.values():
+            for acc in items:
+                code = str(acc.get("codigo") or "")
+                if code and code not in seen_codes:
+                    seen_codes.add(code)
+                    merged.append(acc)
+        return {
+            "ok": True,
+            "count": len(merged),
+            "queries": terms,
+            "results": grouped,
+            "accounts": merged,
+            "empresa": str((rec or {}).get("empresa") or who),
+            "plan": str((rec or {}).get("name") or want_plan),
+            "plan_path": str(path),
+        }
+
     if q.strip():
-        rows = suggest_codes(q, limit=limit)
+        rows = suggest_codes(q, limit=limit, path=path, imputable_only=imputable_only)
     elif imputable_only:
-        rows = imputable_accounts()[:limit]
+        rows = imputable_accounts(path)[:limit]
     else:
-        rows = plan_as_dicts()[:limit]
+        rows = plan_as_dicts(path)[:limit]
     return {
         "ok": True,
         "count": len(rows),
         "accounts": rows,
-        "plan_path": str(default_plan_path()),
+        "empresa": str((rec or {}).get("empresa") or who),
+        "plan": str((rec or {}).get("name") or want_plan),
+        "plan_path": str(path),
     }
 
 
@@ -843,6 +992,18 @@ def export_holistor_asiento_parts(
         padron_path=body.padron_path,
         use_default_file=True,
     )
+    resolved_plan_path = None
+    resolved_plan_name = ""
+    if (body.plan or "").strip() or (body.empresa or "").strip():
+        rec, path, err = _holistor_plan_or_error(
+            body.empresa or "",
+            plan=body.plan or "",
+            company_id=body.company_id,
+        )
+        if err is not None or path is None:
+            raise HTTPException(400, detail=err)
+        resolved_plan_path = path
+        resolved_plan_name = str((rec or {}).get("name") or "")
     result = build_asiento_resumen_compras(
         body.rows,
         padron=padron,
@@ -853,6 +1014,10 @@ def export_holistor_asiento_parts(
         proveedores_cuenta=body.proveedores_cuenta,
         iva_cuenta=body.iva_cuenta,
         default_cuenta=body.default_cuenta,
+        plan_path=resolved_plan_path,
+        empresa=None if resolved_plan_path is not None else body.empresa,
+        plan=None if resolved_plan_path is not None else body.plan,
+        company_id=body.company_id,
     )
     balanced = "1" if result.balanced else "0"
     from facturia_matching.padron.holistor_asientos import holistor_asiento_filename

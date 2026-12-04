@@ -1,0 +1,191 @@
+codigo,descripcion,nivel,imputable,alias,capitulo
+1.0.0.00.000,ACTIVO,1,0,,Activo
+1.1.0.00.000,ACTIVO CORRIENTE,2,0,,Activo
+1.1.1.00.000,CAJA Y BANCOS,3,0,,Activo
+1.1.1.01.000,Caja,4,1,CAJA,Activo
+1.1.1.02.000,Bancos Ctas. Ctes.,4,0,,Activo
+1.1.1.02.001,NBCH Cta 1024508,5,1,,Activo
+1.1.1.02.002,Banco Galicia Cta.Cte.,5,1,,Activo
+1.1.1.02.003,NBCH Cta 1031709,5,1,,Activo
+1.1.1.02.004,NBCH Cta 1037103,5,1,,Activo
+1.1.1.02.005,NBCH Cta 1332310,5,1,,Activo
+1.1.1.02.006,Banco COMAFI 1780-00187-2,5,1,,Activo
+1.1.1.03.000,Bancos Cajas de Ahorro,4,0,,Activo
+1.1.1.03.001,BANCO COMAFI 1781-02650-2,5,1,,Activo
+1.1.1.04.000,Moneda Extranjera,4,0,,Activo
+1.1.1.04.001,Dólares EEUU,5,1,DOLAR,Activo
+1.1.1.04.002,Euros,5,1,EURO,Activo
+1.1.2.00.000,INVERSIONES,3,0,,Activo
+1.1.2.01.000,Depósito a Plazo Fijo,4,1,,Activo
+1.1.2.02.000,FCI FIMA,4,1,,Activo
+1.1.2.03.000,Acciones con cotización,4,1,,Activo
+1.1.3.00.000,CRÉDITOS POR VENTAS,3,0,,Activo
+1.1.3.01.000,Deudores por Ventas,4,0,,Activo
+1.1.3.01.001,Cliente 1,5,1,,Activo
+1.1.3.01.002,Cliente 2,5,1,,Activo
+1.1.3.02.000,Cheques diferidos,4,1,,Activo
+1.1.3.03.000,Tarjetas de Crédito,4,0,,Activo
+1.1.3.03.001,Tarjeta de Crédito VISA,5,1,,Activo
+1.1.3.03.002,Tarjeta de Crédito Mastercard,5,1,,Activo
+1.1.3.04.000,Deudores Morosos,4,1,,Activo
+1.1.3.05.000,Previsión para Deudores Incobrables,4,1,,Activo
+1.1.4.00.000,OTROS CRÉDITOS,3,0,,Activo
+1.1.4.01.000,Deudores Varios,4,1,,Activo
+1.1.4.02.000,Créditos IVA,4,0,,Activo
+1.1.4.02.001,IVA Crédito Fiscal,5,1,,Activo
+1.1.4.02.002,IVA Retenciones,5,1,,Activo
+1.1.4.02.003,IVA Saldo a favor,5,1,,Activo
+1.1.4.02.004,Iva Saldo de Libre disponibilidad,5,1,,Activo
+1.1.4.03.000,Créditos Ingresos Brutos,4,0,,Activo
+1.1.4.03.001,Ingresos Brutos Retenciones,5,1,,Activo
+1.1.4.03.002,Ingresos Brutos Saldo a favor,5,1,,Activo
+1.1.4.03.003,Ingresos Brutos Percepciones,5,1,,Activo
+1.1.4.04.000,Créditos Impuesto a las Ganancias,4,0,,Activo
+1.1.4.04.001,Impuesto a las Ganancias Retenciones,5,1,,Activo
+1.1.4.04.002,Impuestos a los Debitos y Creditos,5,1,,Activo
+1.1.4.04.003,Anticipo a Imp a las Ganancias,5,1,,Activo
+1.1.4.05.000,Otros Creditos,4,0,,Activo
+1.1.4.05.001,Plan de ahorro FIAT,5,1,,Activo
+1.1.5.00.000,BIENES DE CAMBIO,3,0,,Activo
+1.1.5.01.000,Mercaderías,4,1,MERC,Activo
+1.1.5.02.000,Materias Primas,4,1,,Activo
+1.1.5.03.000,Productos en Proceso,4,1,,Activo
+1.1.5.04.000,Productos Terminados,4,1,,Activo
+1.2.0.00.000,ACTIVO NO CORRIENTE,2,0,,Activo
+1.2.1.00.000,BIENES DE USO,3,0,,Activo
+1.2.1.01.000,Muebles y Utiles,4,1,,Activo
+1.2.1.02.000,Amort.Acum. Muebles y Utiles,4,1,,Activo
+1.2.1.03.000,Rodados,4,1,,Activo
+1.2.1.04.000,Amort.Acum. Rodados,4,1,,Activo
+1.2.1.05.000,Instalaciones,4,1,,Activo
+1.2.1.06.000,Amort.Acum. Instalaciones,4,1,,Activo
+1.2.1.07.000,Edificios,4,1,,Activo
+1.2.1.08.000,Amort.Acum. Edificios,4,1,,Activo
+1.2.1.09.000,Maquinarias,4,1,,Activo
+1.2.1.10.000,Amort.Acum. Maquinarias,4,1,,Activo
+1.2.2.00.000,ACTIVOS INTANGIBLES,3,0,,Activo
+1.2.2.01.000,Marcas de Fábrica,4,1,,Activo
+1.2.2.02.000,Amort.Acum. Marcas de Fábrica,4,1,,Activo
+1.2.2.03.000,Patentes de Invención,4,1,,Activo
+1.2.2.04.000,Amort.Acum. Patentes de Invención,4,1,,Activo
+2.0.0.00.000,PASIVO,1,0,,Pasivo
+2.1.0.00.000,PASIVOS CORRIENTES,2,0,,Pasivo
+2.1.1.00.000,DEUDAS COMERCIALES,3,0,,Pasivo
+2.1.1.01.000,Proveedores,4,0,,Pasivo
+2.1.1.01.001,Proveedor 1,5,1,,Pasivo
+2.1.1.01.002,Proveedor 2,5,1,,Pasivo
+2.1.2.00.000,DEUDAS SOCIALES,3,0,,Pasivo
+2.1.2.01.000,Sueldos a Pagar,4,1,,Pasivo
+2.1.2.02.000,SUSS a Pagar,4,1,,Pasivo
+2.1.2.03.000,Cuotas Sindicales a Pagar,4,1,,Pasivo
+2.1.2.04.000,FAECYS a Pagar,4,1,,Pasivo
+2.1.2.05.000,La Estrella a Pagar,4,1,,Pasivo
+2.1.2.06.000,Fondo de Salud a Pagar,4,1,,Pasivo
+2.1.2.07.000,Inacap a Pagar,4,1,,Pasivo
+2.1.3.00.000,DEUDAS FISCALES,3,0,,Pasivo
+2.1.3.01.000,Ingresos Brutos a Pagar,4,0,,Pasivo
+2.1.3.01.001,Ing.Brutos a Pagar Pcia.1,5,1,,Pasivo
+2.1.3.01.002,Ing.Brutos a Pagar Pcia.2,5,1,,Pasivo
+2.1.3.02.000,Débitos IVA,4,0,,Pasivo
+2.1.3.02.001,IVA Débito Fiscal,5,1,,Pasivo
+2.1.3.02.002,IVA Saldo a Pagar,5,1,,Pasivo
+2.1.3.03.000,Impuesto a las Ganancias a Pagar,4,1,,Pasivo
+2.1.3.04.000,Tasa Municipal de Comercio a Pagar,4,1,,Pasivo
+2.1.3.05.000,Provision Impuestos a las Ganancias,4,1,,Pasivo
+2.1.3.06.000,Plan de PAGOS,4,0,,Pasivo
+2.1.3.06.001,Nro de plan: S139619,5,1,,Pasivo
+2.1.3.06.002,Nro de plan: R501350,5,1,,Pasivo
+2.1.3.06.003,PLAN DE PAGO ARCA T302668,5,1,,Pasivo
+2.1.3.06.004,PLAN DE PAGO ARCA T891012,5,1,,Pasivo
+2.1.3.06.005,PLAN DE PAGO ARCA T891230,5,1,,Pasivo
+2.1.3.06.006,PLAN DE PAGO ATP 256168,5,1,,Pasivo
+2.1.3.06.007,PLAN DE PAGO ARCA - U308637,5,1,,Pasivo
+2.1.3.06.008,INT NEG ADELAN - U308637,5,1,,Pasivo
+2.1.3.06.009,PLAN DE PAGO ARCA - U317690,5,1,,Pasivo
+2.1.3.06.010,INT NEG ADEL - U317690,5,1,,Pasivo
+2.1.3.06.011,PLAN DE PAGO ARCA - V303444,5,1,,Pasivo
+2.1.3.06.012,INT NEG ADEL - V303444,5,1,,Pasivo
+2.1.3.06.013,PLAN DE PAGO ARCA - V412227,5,1,,Pasivo
+2.1.3.06.014,INT NEG ADEL - V412227,5,1,,Pasivo
+2.1.3.06.015,PLAN DE PAGO ARCA - V417735,5,1,,Pasivo
+2.1.3.06.016,INT NEG ADEL - V417735,5,1,,Pasivo
+2.1.3.06.017,PLAN DE PAGO ATP - 781210,5,1,,Pasivo
+2.1.4.00.000,DEUDAS BANCARIAS,3,0,,Pasivo
+2.1.4.01.000,Préstamos y Acuerdos Bancarios,4,1,,Pasivo
+2.1.4.02.000,Intereses adelantados Prestamo,4,1,,Pasivo
+2.1.5.00.000,CUENTAS PARTICULARES SOCIOS,3,0,,Pasivo
+2.1.5.01.000,Socio Esteban Stefanoff,4,1,,Pasivo
+2.1.5.02.000,Socio 2 Simon Correas,4,1,,Pasivo
+2.1.5.03.000,Socio 3 Cta. Part.,4,1,,Pasivo
+2.1.6.00.000,OTRAS DEUDAS,3,0,,Pasivo
+2.1.6.03.000,Alquileres a Pagar,4,1,,Pasivo
+2.1.6.04.000,Seguros a Pagar,4,1,,Pasivo
+2.1.7.00.000,PREVISIONES,3,0,,Pasivo
+2.1.7.01.000,Previsión para despidos,4,1,,Pasivo
+2.1.7.02.000,Previsión para juicios,4,1,,Pasivo
+3.0.0.00.000,PATRIMONIO NETO,1,0,,Patrimonio Neto
+3.1.0.00.000,"CAPITAL, RESERVAS Y RESULTADOS",2,0,,Patrimonio Neto
+3.1.1.00.000,CAPITAL,3,0,,Patrimonio Neto
+3.1.1.01.000,Capital Social,4,1,CAP,Patrimonio Neto
+3.1.1.02.000,Ajuste al Capital,4,1,,Patrimonio Neto
+3.1.1.03.000,Aporte Irrevocables,4,1,,Patrimonio Neto
+3.1.2.00.000,RESERVAS,3,0,,Patrimonio Neto
+3.1.2.01.000,Reserva Legal,4,1,,Patrimonio Neto
+3.1.2.02.000,Reserva Estatutaria,4,1,,Patrimonio Neto
+3.1.3.00.000,RESULTADOS,3,0,,Patrimonio Neto
+3.1.3.01.000,Resultado del Ejercicio,4,1,,Patrimonio Neto
+3.1.3.02.000,Resultados No Asignados,4,1,,Patrimonio Neto
+3.1.3.03.000,Ajuste Resultado Ejercicios Anteriores,4,1,AREA,Patrimonio Neto
+4.0.0.00.000,RESULTADOS,1,0,,Resultados
+4.1.0.00.000,INGRESOS,2,0,,Resultados
+4.1.1.00.000,INGRESOS POR VENTAS Y SERVICIOS,3,0,,Resultados
+4.1.1.01.000,Ventas por Mayor,4,1,,Resultados
+4.1.1.02.000,Ventas por Menor,4,1,,Resultados
+4.1.1.03.000,Ventas al Exterior,4,1,,Resultados
+4.1.2.00.000,OTROS INGRESOS,3,0,,Resultados
+4.1.2.01.000,Descuentos Obtenidos,4,1,,Resultados
+4.1.2.02.000,Bonificaciones Obtenidas,4,1,,Resultados
+4.1.2.03.000,Intereses Ganados,4,1,,Resultados
+4.1.2.04.000,Gastos Recuperados,4,1,,Resultados
+4.1.2.05.000,Otros Ingresos,4,1,,Resultados
+4.2.0.00.000,GASTOS,2,0,,Resultados
+4.2.1.00.000,COSTO DE VENTAS,3,0,,Resultados
+4.2.1.01.000,Costo de Mercaderías Vendidas,4,1,,Resultados
+4.2.1.02.000,Insumos Materias Primas,4,1,,Resultados
+4.2.1.03.000,Amortizaciones,4,1,,Resultados
+4.2.1.04.000,Sueldos Fábrica,4,1,,Resultados
+4.2.1.05.000,Cargas Sociales Fábrica,4,1,,Resultados
+4.2.1.06.000,Gastos Varios Fábrica,4,1,,Resultados
+4.2.2.00.000,GASTOS DE COMERCIALIZACION,3,0,,Resultados
+4.2.2.01.000,Sueldos Comercialización,4,1,,Resultados
+4.2.2.02.000,Cargas Sociales Comercialización,4,1,,Resultados
+4.2.2.03.000,Gastos de Embalaje y Fletes,4,1,,Resultados
+4.2.2.04.000,Movilidad,4,1,,Resultados
+4.2.2.05.000,Impuestos y Tasas,4,1,,Resultados
+4.2.2.06.000,Alquileres Comercialización,4,1,,Resultados
+4.2.2.07.000,Publicidad e Imprenta,4,1,,Resultados
+4.2.2.08.000,Bonificaciones Concedidas,4,1,,Resultados
+4.2.2.09.000,Ingresos Brutos,4,1,,Resultados
+4.2.2.10.000,Gastos Varios de Comercialización,4,1,,Resultados
+4.2.2.11.000,Reparacoin y Mantenimiento Bs de Uso,4,1,,Resultados
+4.2.2.12.000,Impuesto a las Ganancias,4,1,,Resultados
+4.2.2.13.000,"Luz,Agua y Servicios",4,1,,Resultados
+4.2.2.14.000,Industria y Comercio Resistencia,4,1,,Resultados
+4.2.3.00.000,GASTOS DE ADMINISTRACION,3,0,,Resultados
+4.2.3.01.000,Honorarios,4,1,,Resultados
+4.2.3.02.000,Sueldos Administración,4,1,,Resultados
+4.2.3.03.000,Cargas Sociales Administración,4,1,,Resultados
+4.2.3.04.000,Papelería y Utiles de Oficina,4,1,,Resultados
+4.2.3.05.000,Gastos Varios de Administración,4,1,,Resultados
+4.2.3.06.000,Alquileres Administración,4,1,,Resultados
+4.2.4.00.000,GASTOS FINANCIEROS,3,0,,Resultados
+4.2.4.01.000,Intereses y Gastos Bancarios,4,1,,Resultados
+4.2.4.02.000,Intereses y recargos Fiscales,4,1,,Resultados
+4.2.4.03.000,Intereses Varios,4,1,,Resultados
+4.2.4.04.000,Descuentos Concedidos,4,1,,Resultados
+4.2.5.00.000,OTROS EGRESOS,3,0,,Resultados
+4.2.5.01.000,Seguros,4,1,,Resultados
+4.3.0.00.000,RTDOS. FINANC. Y POR TENENCIA,2,0,,Resultados
+4.3.1.00.000,Resultados por Tenencia,3,1,,Resultados
+4.3.2.00.000,RECPAM,3,1,,Resultados
+4.3.3.00.000,TRANSFERENCIA ENTRE CUENTAS,3,1,,Resultados

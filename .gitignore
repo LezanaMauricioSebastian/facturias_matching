@@ -31,4 +31,5 @@ secrets/
 
 # Padron Excel local store
 data/padrones/files/
+data/holistor/cache/
 data/facturas_excel.json

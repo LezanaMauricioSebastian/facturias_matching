@@ -32,6 +32,8 @@ class FacturiaApiClient:
     Endpoints FacturIA:
 
     - POST /api/process                         → alta + OCR (multipart files[])
+    - POST /api/process/arca                    → alta ARCA (exige cuit_delegado)
+    - GET  /api/arca                            → conexiones ARCA de la empresa
     - GET  /api/process/{id}/erp-import/init    → import_id + callback_token
     - POST /api/erp-imports/webhook             → lo dispara matching UI tras import
     """
@@ -138,8 +140,9 @@ class FacturiaApiClient:
         Alta del proceso masivo de comprobantes recibidos. El body lleva fechas
         ``YYYY-MM-DD`` (el ``input type=date`` de FacturIA). ``DD/MM/YYYY`` se
         convierte antes de postear: FacturIA responde 400 si se las mandás así.
-        ``cuit_delegado`` es el CUIT ya delegado; si viene vacío, FacturIA usa
-        la conexión guardada.
+        ``cuit_delegado`` es obligatorio en FacturIA; si falta responde
+        «Faltan parámetros requeridos». El MCP lo completa desde ``GET /api/arca``
+        cuando hay una sola conexión validada.
         """
         headers = self._require_auth()
         body: Dict[str, str] = {
@@ -166,6 +169,31 @@ class FacturiaApiClient:
                 body=payload,
             )
         return payload if isinstance(payload, dict) else {"raw": payload}
+
+    def list_arca_connections(self) -> List[Dict[str, Any]]:
+        """Filas de ``GET /api/arca`` (conexiones ARCA de la empresa de la sesión)."""
+        headers = self._require_auth()
+        resp = self.session.get(
+            self._url("/api/arca"),
+            headers=headers,
+            timeout=self.timeout,
+        )
+        try:
+            payload = resp.json() if resp.content else None
+        except ValueError:
+            payload = resp.text
+        if resp.status_code >= 400:
+            raise FacturiaApiError(
+                f"GET /api/arca falló ({resp.status_code}): {payload}",
+                status_code=resp.status_code,
+                body=payload,
+            )
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)]
+        if isinstance(payload, list):
+            return [item for item in payload if isinstance(item, dict)]
+        return []
 
     def list_process_records(self, process_number: str = "") -> List[Dict[str, Any]]:
         """Filas de ``GET /api/process``. Con número, pide ese proceso si el listado lo filtra."""
@@ -504,6 +532,33 @@ def normalize_cuit_delegado(raw: str) -> str:
     if len(digits) not in (10, 11):
         raise FacturiaApiError("cuit_delegado debe tener 11 dígitos.")
     return digits
+
+
+def _is_validated_arca_connection(conn: Dict[str, Any]) -> bool:
+    raw = conn.get("validado")
+    if raw in (True, 1, "1"):
+        return True
+    if isinstance(raw, str) and raw.strip().lower() in {"true", "yes", "si", "sí"}:
+        return True
+    return False
+
+
+def validated_cuit_delegados(connections: Optional[List[Dict[str, Any]]]) -> List[str]:
+    """CUIT únicos con ``validado`` (mismo criterio que el select de Upload en FacturIA)."""
+    out: List[str] = []
+    seen: set[str] = set()
+    for conn in connections or []:
+        if not isinstance(conn, dict) or not _is_validated_arca_connection(conn):
+            continue
+        try:
+            cuit = normalize_cuit_delegado(str(conn.get("cuit_delegado") or ""))
+        except FacturiaApiError:
+            continue
+        if not cuit or cuit in seen:
+            continue
+        seen.add(cuit)
+        out.append(cuit)
+    return out
 
 
 def _positive_int(raw: Any) -> Optional[int]:
