@@ -84,7 +84,7 @@ flowchart LR
 | Contador vía ChatGPT/Claude/Cursor | `facturia-mcp` / mount `/mcp` | [mcp.md](mcp.md) |
 | Callback post-import | `facturia/erp_import_webhook.py` → FacturIA | [modulos-python.md](modulos-python.md#facturia) |
 
-Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla`/`sheet`, `holistor`.
+Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla`/`sheet`, `holistor`. Además `miguitas` (paquete `miguitas/`: maestros y alta de facturas por API REST, flujo propio en `/static/miguitas.html` y tools `preview_miguitas` / `import_miguitas`; ver [miguitas.md](miguitas.md)).
 
 ## Capas y responsabilidades
 

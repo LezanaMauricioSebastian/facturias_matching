@@ -92,7 +92,14 @@ Mostrale solo el upload_url (pantalla FacturIA /client/facturias) con un mensaje
 corto: "Abrí este link, subí la factura ahí y pegame el número de proceso".
 No uses base64, no inventes links de subida temporales, no ofrezcas hosts públicos.
 
-Destinos: odoo (borrador) | csv | planilla | holistor.
+Miguitas Gastos (empresa con ERP Miguitas): preview_miguitas(process_number)
+matchea contra los maestros de Miguitas y no escribe. Mostrá el resumen
+(proveedor, tipo, total, categoría, centro de costo, issues) y pedí OK. Con el OK,
+import_miguitas(process_number, confirm=true). No uses confirm_invoice_preview
+ni los tools de Odoo para este destino. Si falta categoría o centro de costo,
+ofrecé las listas del preview y pasalas en overrides.
+
+Destinos: odoo (borrador) | csv | planilla | holistor | miguitas.
 Si el contador no lo dijo, preview_invoice_match sin destination devuelve el
 menú. Preguntá y no llames un tool de cierre hasta que elija. No asumas Odoo
 ni Holistor.
@@ -285,6 +292,7 @@ def _persist_preview_rows(rec) -> Optional[str]:
 
 from facturia_matching.mcp.tools_search import tool_odoo_health, tool_search_proveedor, tool_search_producto, tool_search_cuenta, tool_search_diario, tool_search_otros_impuestos
 from facturia_matching.mcp.tools_preview import _rows_for_comprobante, _rebuild_preview_summary, tool_assign_line_fields, tool_assign_comprobante_header, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
+from facturia_matching.mcp.tools_miguitas import tool_import_miguitas, tool_preview_miguitas
 from facturia_matching.mcp.tools_upload import _decode_file_payload, tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
 from facturia_matching.mcp.tools_holistor import (
     tool_export_holistor_asientos,
@@ -359,6 +367,8 @@ def create_mcp_server():
     for _tool_name, _tool_fn in (
         ("list_holistor_planes", tool_list_holistor_planes),
         ("select_holistor_plan", tool_select_holistor_plan),
+        ("preview_miguitas", tool_preview_miguitas),
+        ("import_miguitas", tool_import_miguitas),
     ):
         _tool_fn.__name__ = _tool_name
         try:

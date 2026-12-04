@@ -512,9 +512,23 @@ UI principal (misma grilla): `/static/?excel_user=1&proceso={n}&empresa={id}` �
 
 ---
 
+## Miguitas Gastos
+
+Página: `/static/miguitas.html?proceso=N[&empresa=]`. Detalle, mapeos y síntomas: [miguitas.md](miguitas.md). Requiere `MIGUITAS_EMAIL` / `MIGUITAS_PASSWORD` (cuenta Operador).
+
+| Método | Path | Uso |
+|--------|------|-----|
+| GET | `/api/miguitas/health` | Login contra Miguitas; devuelve `rol` y `can_write` (solo rol Operador) |
+| GET | `/api/miguitas/catalog` | Maestros (`proveedores`, `categorias`, `centros_costo`, `tipos_comprobante`, `alicuotas_iva`); `force=true` ignora cache |
+| GET | `/api/miguitas/proceso/{n}` | Preview: por comprobante `payload`, `proveedor`, `tipo`, `categoria_id`, `centro_costo_id`, `issues`, `warnings`, `duplicate`, `importable`. No escribe. `use_history=false` omite el historial del proveedor |
+| POST | `/api/miguitas/proceso/{n}/preview` | Mismo preview aplicando `comprobantes[]` (correcciones del operador por `index`) |
+| POST | `/api/miguitas/import` | Body `{process_number, empresa?, confirm: true, only?: [index], comprobantes?: [{index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, punto_venta?, numero?, fecha_emision?}]}` → `{ok, created[], skipped_duplicates[], errors[]}`. Sin `confirm=true` responde 400 |
+
+Errores: Miguitas no configurado → 503; error de la API de Miguitas (`401`/`403`/`422`/red) → 502 con el detalle.
+
 ## Extender la API
 
-1. Agregar handler en `api/route_meta.py`, `route_odoo.py` o `route_proceso.py` (facade `routes.py`).
+1. Agregar handler en `api/route_meta.py`, `route_odoo.py`, `route_miguitas.py` o `route_proceso.py` (facade `routes.py`).
 2. Si usa Odoo: envolver con `_with_odoo_profile`.
 3. Errores de dominio: `ProcessConversionError` → 400; `MySQLUnavailableError` → 503.
 4. Documentar payload aquí y en el módulo de dominio que implementa la lógica.

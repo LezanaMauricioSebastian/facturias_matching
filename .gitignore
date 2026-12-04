@@ -33,3 +33,6 @@ secrets/
 data/padrones/files/
 data/holistor/cache/
 data/facturas_excel.json
+
+# Miguitas probe output
+data/miguitas_probe/

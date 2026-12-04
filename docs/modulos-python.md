@@ -23,6 +23,7 @@ Servidor MCP para ChatGPT/Claude/Cursor. Doc de uso: [mcp.md](mcp.md).
 | `tools_search.py` | `tool_odoo_health`, `tool_search_proveedor`, `tool_search_producto`, `tool_search_cuenta`. |
 | `tools_preview.py` | Preview, assign, fill accounts, init ERP, confirm, import draft. |
 | `tools_upload.py` | Prepare/upload/wait de factura y `start_arca_process`. |
+| `tools_miguitas.py` | `tool_preview_miguitas` / `tool_import_miguitas` (destino Miguitas Gastos; llaman `api/route_miguitas.py` en proceso). Ver [miguitas.md](miguitas.md). |
 | `tools_holistor.py` | `tool_list_holistor_planes`, `tool_select_holistor_plan`, `tool_export_holistor_asientos`, resolución de plan activo en sesión MCP. |
 | `api_client.py` | HTTP contra matching UI (`FACTURIA_MATCHING_URL`). En loopback llama las rutas en proceso (lectura, conversión, import, CSV, planilla, Holistor, búsquedas). |
 | `facturia_client.py` | HTTP FacturIA: `POST /api/process`, `POST /api/process/arca`, `GET /api/arca`, `GET /api/process/{id}/erp-import/init`. |
@@ -39,7 +40,8 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 
 | Archivo | Rol |
 |---------|-----|
-| `routes.py` | Facade: compone `route_meta` + `route_odoo` + `route_proceso` + `route_padron_excel`. |
+| `routes.py` | Facade: compone `route_meta` + `route_odoo` + `route_miguitas` + `route_proceso` + `route_padron_excel`. |
+| `route_miguitas.py` | `/api/miguitas/*`: health, catálogo, preview e import (`POST /api/facturas` de Miguitas). Ver [miguitas.md](miguitas.md). |
 | `profile.py` | `_resolve_request_odoo_profile`, `_with_odoo_profile`, `_public_health_payload`. |
 | `proceso_response.py` | `_build_proceso_response`, `_handle_process_load_errors` (MySQL→503 / conversión→400). |
 | `route_meta.py` | `/`, metadata, bootstrap, options, padrón, CSV. **`POST /api/partners`** y **`POST /api/products`**: alta en Odoo solo si el perfil activo es Aliare (`odoo/catalog_create.py`). |
@@ -130,6 +132,20 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 | `template_sheet_memory.py` | Memoria de plantilla Excel: parsea `process_conversions.converted_data` en formato hojas FacturIA (`columns`/`rows`). Índice concepto/producto → forma de pago (primera aparición gana). Lo usa `column_suggest` en `/entrega` antes de IA/fuzzy. |
 | `saved_row_remap.py` | **`remap_saved_rows_to_catalog`**: al abrir conversión guardada, actualiza IDs de producto/tipo doc/etc. si el catálogo cambió. |
 | `__init__.py` | Marcador. |
+
+---
+
+## `miguitas/`
+
+Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md](miguitas.md).
+
+| Archivo | Rol |
+|---------|-----|
+| `client.py` | `MiguitasClient`: login Bearer, re-login ante `401`, `list_proveedores` / `list_maestro` / `list_facturas` / `get_factura` / `create_factura`. `get_client()` singleton, `reset_client()`. |
+| `catalog.py` | `load_catalog()` con cache TTL (`MIGUITAS_CATALOG_TTL`), `invalidate_catalog_cache()`. |
+| `matching.py` | `parse_factura` (FacturIA → borrador), match de proveedor (reusa `padron.excel.match_proveedor_excel`), tipo de comprobante, alícuotas, historial por proveedor y fuzzy de categoría. |
+| `export.py` | `resolve_comprobante`, `validate_payload` (reglas del front de Miguitas), `find_duplicate`, `preview_process`, `import_process` (exige `confirm=True`). |
+| `__init__.py` | Solo reexporta. |
 
 ---
 

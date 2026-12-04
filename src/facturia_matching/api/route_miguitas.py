@@ -1,0 +1,148 @@
+"""Rutas Miguitas Gastos: preview (matching) e import (POST /api/facturas). Ver docs/miguitas.md."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from facturia_matching.miguitas import export as mig_export
+from facturia_matching.miguitas.catalog import invalidate_catalog_cache, load_catalog
+from facturia_matching.miguitas.client import (
+    MiguitasError,
+    MiguitasNotConfiguredError,
+    get_client,
+)
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/miguitas", tags=["miguitas"])
+
+
+class ComprobanteOverride(BaseModel):
+    index: int
+    proveedor_id: Optional[int] = None
+    tipo_comprobante_id: Optional[int] = None
+    categoria_id: Optional[int] = None
+    centro_costo_id: Optional[int] = None
+    punto_venta: Optional[str] = None
+    numero: Optional[str] = None
+    fecha_emision: Optional[str] = None
+    fecha_vencimiento: Optional[str] = None
+    observaciones: Optional[str] = None
+
+
+class ImportRequest(BaseModel):
+    process_number: int
+    empresa: Optional[str] = None
+    confirm: bool = False
+    only: Optional[List[int]] = Field(
+        default=None, description="Índices de comprobantes a importar (default: todos)"
+    )
+    comprobantes: List[ComprobanteOverride] = Field(default_factory=list)
+
+
+def _overrides_by_index(items: List[ComprobanteOverride]) -> Dict[int, Dict[str, Any]]:
+    out: Dict[int, Dict[str, Any]] = {}
+    for it in items:
+        data = it.model_dump(exclude_unset=True)
+        idx = data.pop("index")
+        out[idx] = data
+    return out
+
+
+def _http_error(exc: MiguitasError) -> HTTPException:
+    if isinstance(exc, MiguitasNotConfiguredError):
+        return HTTPException(status_code=503, detail=str(exc))
+    return HTTPException(status_code=502, detail=str(exc))
+
+
+def _process_row(process_number: int, empresa: Optional[str]) -> Dict[str, Any]:
+    from facturia_matching.persistence.back_check import (
+        AmbiguousProcessError,
+        MySQLUnavailableError,
+        ProcessTableError,
+        get_process,
+    )
+
+    try:
+        row = get_process(process_number, empresa=empresa)
+    except AmbiguousProcessError as e:
+        raise HTTPException(
+            status_code=409,
+            detail="El número de proceso existe en más de una empresa: pasá ?empresa=.",
+        ) from e
+    except (MySQLUnavailableError, ProcessTableError) as e:
+        logger.warning("miguitas process lookup pn=%s: %s", process_number, e)
+        raise HTTPException(status_code=503, detail="No se pudo leer el proceso (MySQL).") from e
+    if not row:
+        raise HTTPException(status_code=404, detail=f"No se encontró el proceso {process_number}.")
+    if not row.get("json_data"):
+        raise HTTPException(status_code=404, detail="El proceso no tiene json_data.")
+    return row
+
+
+@router.get("/health")
+def miguitas_health():
+    """Login contra Miguitas y rol de la cuenta (no expone el token)."""
+    try:
+        client = get_client()
+        client.login()
+    except MiguitasError as exc:
+        raise _http_error(exc) from exc
+    rol = (client.usuario or {}).get("rol")
+    return {"ok": True, "rol": rol, "can_write": rol == "Operador", "base": client.base}
+
+
+@router.get("/catalog")
+def miguitas_catalog(force: bool = Query(False)):
+    try:
+        if force:
+            invalidate_catalog_cache()
+        return load_catalog(force=force)
+    except MiguitasError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/proceso/{process_number}")
+def miguitas_proceso(
+    process_number: int,
+    empresa: Optional[str] = Query(None),
+    use_history: bool = Query(True),
+):
+    """Preview: matchea cada comprobante del proceso contra Miguitas. No escribe."""
+    row = _process_row(process_number, empresa)
+    try:
+        prev = mig_export.preview_process(row, use_history=use_history)
+    except MiguitasError as exc:
+        raise _http_error(exc) from exc
+    return {"process_number": process_number, "empresa": empresa, **prev}
+
+
+@router.post("/proceso/{process_number}/preview")
+def miguitas_proceso_preview(process_number: int, body: ImportRequest):
+    """Preview con correcciones del operador (mismo formato que el import)."""
+    row = _process_row(process_number, body.empresa)
+    try:
+        prev = mig_export.preview_process(row, overrides=_overrides_by_index(body.comprobantes))
+    except MiguitasError as exc:
+        raise _http_error(exc) from exc
+    return {"process_number": process_number, "empresa": body.empresa, **prev}
+
+
+@router.post("/import")
+def miguitas_import(body: ImportRequest):
+    """Crea las facturas en Miguitas. Requiere ``confirm=true``."""
+    if not body.confirm:
+        raise HTTPException(status_code=400, detail="confirm=true es obligatorio para importar.")
+    row = _process_row(body.process_number, body.empresa)
+    try:
+        return mig_export.import_process(
+            row,
+            confirm=True,
+            overrides=_overrides_by_index(body.comprobantes),
+            only=body.only,
+        )
+    except MiguitasError as exc:
+        raise _http_error(exc) from exc

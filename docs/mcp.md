@@ -12,8 +12,13 @@ No reemplaza OCR de FacturIA ni el pipeline de impuestos. Llama la API REST de e
 | `csv`, `excel`, `pepe` | `export_csv` | CSV Pepe. Mismo id interno `excel` |
 | `planilla`, `sheet`, `sheets` | `append_gastos_sheet` | `POST /api/padron-excel/gastos/append`. Mismo id interno `excel` |
 | `holistor` | `download_holistor_asientos` | `POST /api/padron-excel/holistor/asientos` (XLSX + link de descarga) |
+| `miguitas` | `import_miguitas` | `POST /api/miguitas/import` (alta por API en Miguitas Gastos). Flujo propio, ver abajo |
 
-Si `destination` viene vacío, `preview_invoice_match` no arma el preview: devuelve las cuatro opciones. Preguntá. No asumas Odoo ni Holistor, tampoco en ARCA.
+Si `destination` viene vacío, `preview_invoice_match` no arma el preview: devuelve las cuatro opciones (Odoo, CSV, planilla, Holistor). Preguntá. No asumas Odoo ni Holistor, tampoco en ARCA. Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
+
+### Miguitas Gastos
+
+Flujo propio, sin `confirm_invoice_preview`: `preview_miguitas(process_number)` → mostrar el resumen y pedir OK → `import_miguitas(process_number, confirm=true, overrides=[…])`. El preview no escribe y trae por comprobante `importable`, `issues`, `warnings`, `duplicate` y las listas de categorías / centros de costo para elegir. El gate es `confirm=true` más la revalidación y el dedupe del lado del servidor; no usa token firmado. Detalle y mapeos: [miguitas.md](miguitas.md).
 
 ## Flujo
 
@@ -115,6 +120,8 @@ La empresa sale de la sesión (`GET /api/users/getuserdata`), la de ese usuario.
 | `import_odoo_draft` | Solo `destination=odoo`; normaliza fecha y número como la UI; `target_state=draft` + webhook FacturIA. Si Odoo responde `ok: false` o `errors`, el tool también vuelve `ok: false` |
 | `export_csv` | Tras confirm: CSV Odoo (`/api/csv`) o layout Pepe |
 | `append_gastos_sheet` | Tras confirm excel: write-back al Sheet o al mismo `.xlsx` de Drive (Enviar al Sheet) |
+| `preview_miguitas` | Miguitas: matchea proveedor, tipo, alícuotas, categoría y centro de costo contra los maestros de Miguitas. No escribe |
+| `import_miguitas` | Miguitas: `POST /api/facturas` por comprobante importable. Exige `confirm=true`; omite duplicados; `ok: true` solo si creó al menos una y no hubo errores |
 | `download_holistor_asientos` | Holistor: `preview_id` + `empresa` y/o `plan` (precedencia: `plan` > selección activa de sesión > `empresa`) → líneas, `xlsx_base64` y `download_url`. Sin empresa o ambiguo: `needs_empresa` / `needs_plan` y no arma el XLSX. El chat muestra `código (cuenta_nombre)`; el XLSX no lleva los paréntesis |
 | `export_holistor_asientos` | Asiento Holistor: `rows` + `padron_rows` + `empresa`/`plan` → lines, `xlsx_base64` y `download_url` |
 
@@ -268,6 +275,7 @@ facturia-mcp
 | `mcp/tools_upload.py` | Alta ARCA/foto, `wait_process_ready` y el criterio de listo (un `GET /api/process` por poll) |
 | `mcp/tools_preview.py` | Preview, confirm, import borrador, assign / fill |
 | `mcp/tools_export.py` | CSV, planilla y descarga Holistor tras confirm |
+| `mcp/tools_miguitas.py` | `preview_miguitas` / `import_miguitas` (llaman `/api/miguitas/*` en proceso) |
 | `mcp/tools_holistor.py` | `export_holistor_asientos` (atajo sin preview) |
 | `mcp/tools_search.py` | Salud Odoo y búsqueda de proveedor, producto y cuenta |
 | `mcp/session_company.py` | Empresa de la sesión y mapa a perfil Odoo |

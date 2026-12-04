@@ -51,6 +51,7 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_rubro_profile.py` | Columnas rubro según perfil |
 | `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
 | `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
+| `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login y re-login ante `401`, `403` → rol Operador, match proveedor/tipo/alícuotas (IVA 0 → No gravado, residuo, tasa inferida), historial y fuzzy de categoría, validaciones del front, dedupe, `confirm` obligatorio, un error no frena a los demás |
 | `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
 
 ### Integración
@@ -108,6 +109,7 @@ Requieren `pip install -e .` y `.env` configurado.
 | `build_padron_from_odoo.py` | Generar padrón desde facturas Odoo (sin vista PG) |
 | `seed_aliare_proveedores.py` | Seed datos Aliare (entorno específico) |
 | `seed_aliare_rubros.py` | Seed rubros Aliare |
+| `probe_miguitas.py` | Sondeo **solo lectura** de la API de Miguitas (login, `GET /facturas`, detalle, rutas de maestros). Env `MIGUITAS_EMAIL`/`MIGUITAS_PASSWORD`. Salida enmascarada en `data/miguitas_probe/` (gitignored). Ver [miguitas.md](miguitas.md) |
 
 Uso típico de diagnóstico cuando el matching falla en un proveedor o rubro.
 
