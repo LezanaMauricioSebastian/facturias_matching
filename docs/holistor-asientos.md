@@ -139,7 +139,7 @@ No es un asiento por factura. Se **agrega por mes**:
    **o** importes ya negativos. Los montos se normalizan a absoluto y se aplica
    el signo **una sola vez** (evitar doble negativo si Claude manda NC tipada + montos &lt; 0).
 
-Si el preview cubre varios meses, `build_asiento_resumen_compras` (sin `year_month`) arma **un asiento por mes** (fecha = fin de mes, `Número Asiento` / `Orden` 1..N) y los concatena en **un solo XLSX**. Holistor Importar → Asiento los separa. Con `year_month=YYYY-MM` se filtra a un mes.
+Si el preview cubre varios meses, `build_asiento_resumen_compras` (sin `year_month`) arma **un asiento por mes** (fecha = fin de mes, `Número Asiento` / `Orden` 1..N) y los concatena en **un solo XLSX** (un `download_url`; el `decir` dice “un solo Excel con los N asientos; Holistor los separa”). Holistor Importar → Asiento los separa. Con `year_month=YYYY-MM` se filtra a un mes — el MCP no debe llamar el tool una vez por mes.
 
 Cuentas de sistema: las del plan de la empresa elegida (en Tambo y GRUCA hoy coinciden: IVA `1.1.4.02.001`, Proveedores `2.1.1.01.001`). Override por request o env.
 

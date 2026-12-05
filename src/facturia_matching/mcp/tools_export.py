@@ -363,7 +363,12 @@ def tool_download_holistor_asientos(
 
     raw = xlsx_bytes or b""
     b64 = _api().bytes_as_base64(raw)
-    from facturia_matching.mcp.holistor_download import decir_asiento_listo, publish_xlsx
+    from facturia_matching.mcp.holistor_download import (
+        aviso_no_loop_por_mes,
+        decir_asiento_listo,
+        months_from_rows,
+        publish_xlsx,
+    )
     from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
 
     totals = (preview or {}).get("totals") if isinstance(preview, dict) else None
@@ -373,6 +378,12 @@ def tool_download_holistor_asientos(
     meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
     if year_month and not meses:
         meses = [str(year_month).strip()]
+    meses_preview = months_from_rows(rows)
+    aviso = aviso_no_loop_por_mes(
+        year_month=year_month,
+        meses_en_resultado=meses,
+        meses_en_preview=meses_preview,
+    )
     fname = holistor_asiento_filename(
         fecha_s=(totals or {}).get("fecha") if isinstance(totals, dict) else None,
         year_month=year_month,
@@ -383,6 +394,16 @@ def tool_download_holistor_asientos(
         fname,
         sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
     )
+
+    message = (
+        "Decile al contador el texto de decir y el único link del Excel "
+        "(download_url): ahí sí, 'Abrí el link para descargar el Excel'. "
+        "No armes un Excel por mes ni una tabla con un Bajar por mes. "
+        "En el chat, cada cuenta es código (cuenta_nombre). "
+        "El archivo no lleva esos paréntesis."
+    )
+    if aviso:
+        message = f"{aviso} {message}"
 
     return {
         "ok": True,
@@ -397,15 +418,10 @@ def tool_download_holistor_asientos(
         "filename": link.get("filename") or fname,
         "download_url": link.get("download_url") or "",
         "decir": decir_asiento_listo(year_month, meses=meses),
-        "message": (
-            "Decile al contador el texto de decir y el único link del Excel "
-            "(download_url): ahí sí, 'Abrí el link para descargar el Excel'. "
-            "No armes un Excel por mes. "
-            "En el chat, cada cuenta es código (cuenta_nombre). "
-            "El archivo no lleva esos paréntesis."
-        ),
+        "message": message,
         "next_step": (
-            "Si el contador dice que el plan es incorrecto, llamá "
+            (f"{aviso} " if aviso else "")
+            + "Si el contador dice que el plan es incorrecto, llamá "
             "list_holistor_planes y select_holistor_plan para cambiarlo. "
             "Si unbalanced o unclassified, corregí cuentas y regenerá preview."
         ),

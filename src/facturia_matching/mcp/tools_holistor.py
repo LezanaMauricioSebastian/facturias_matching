@@ -351,13 +351,23 @@ def tool_export_holistor_asientos(
         "padron_rows" if padron_rows else ("default_file" if padron else "empty")
     )
     if include_xlsx:
-        from facturia_matching.mcp.holistor_download import decir_asiento_listo, publish_xlsx
+        from facturia_matching.mcp.holistor_download import (
+            aviso_no_loop_por_mes,
+            decir_asiento_listo,
+            months_from_rows,
+            publish_xlsx,
+        )
 
         raw = lines_to_xlsx_bytes(result.lines)
         meses_raw = str((result.totals or {}).get("meses") or "")
         meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
         if year_month and not meses:
             meses = [str(year_month).strip()]
+        aviso = aviso_no_loop_por_mes(
+            year_month=year_month,
+            meses_en_resultado=meses,
+            meses_en_preview=months_from_rows(classified),
+        )
         fname = holistor_asiento_filename(
             fecha_s=(result.totals or {}).get("fecha"),
             year_month=year_month,
@@ -375,9 +385,10 @@ def tool_export_holistor_asientos(
 
         payload["decir"] = decir_asiento_listo(year_month, meses=meses)
         payload["next_step"] = (
-            "Decile el texto de decir y el único link del Excel (ahí sí: "
+            (f"{aviso} " if aviso else "")
+            + "Decile el texto de decir y el único link del Excel (ahí sí: "
             "'Abrí el link para descargar el Excel'). "
-            "No armes un Excel por mes. "
+            "No armes un Excel por mes ni una tabla con un Bajar por mes. "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis. "
             "Si balanced=true, ese archivo va a Holistor → Útiles → Importar → Asiento → Validar. "

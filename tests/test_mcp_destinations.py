@@ -147,7 +147,7 @@ class TestPreviewGapsByDestination(unittest.TestCase):
         self.assertIn("armar_asiento_holistor(preview_id=", summary["ask_user"])
         self.assertIn("UNA sola llamada", summary["ask_user"])
         self.assertIn("sin year_month", summary["ask_user"])
-        self.assertNotIn("una vez por mes", summary["ask_user"])
+        self.assertIn("PROHIBIDO llamar una vez por mes", summary["ask_user"])
         self.assertIn("No llames confirm_invoice_preview", summary["ask_user"])
         self.assertNotIn(
             "confirm_invoice_preview y armar_asiento_holistor",
@@ -157,12 +157,29 @@ class TestPreviewGapsByDestination(unittest.TestCase):
 
 class TestConfirmNextStep(unittest.TestCase):
     def test_empty_destination_asks(self):
-        out = tools_preview.tool_preview_invoice_match("10", destination="")
+        row = {
+            "__comprobante_idx": 0,
+            "partner_id": "ACME SA",
+            "l10n_latam_document_number": "0001-00000001",
+            "invoice_date": "01/10/2026",
+            "__fac_total": "100",
+            "cuit_proveedor": "30717025055",
+        }
+        with mock.patch(
+            "facturia_matching.mcp.tools_upload.facturia_process_view",
+            return_value={"status": "success", "rows": [row], "record": {}, "records": []},
+        ):
+            out = tools_preview.tool_preview_invoice_match("10", destination="")
         self.assertTrue(out["ok"])
         self.assertTrue(out["needs_destination"])
         labels = [item["label"] for item in out["options"]]
         self.assertEqual(labels, ["Borrador en Odoo", "CSV", "Planilla", "Holistor"])
         self.assertNotIn("preview_id", out)
+        self.assertEqual(out["process_number"], "10")
+        self.assertEqual(out["summary"]["comprobante_count"], 1)
+        self.assertEqual(out["summary"]["comprobantes"][0]["proveedor"], "ACME SA")
+        self.assertIn("preguntá el destino", out["next_step"].lower())
+        self.assertIn("destination=", out["next_step"])
 
     def test_csv_and_planilla_share_excel_destination(self):
         self.assertEqual(parse_destination_choice("csv"), (DESTINATION_EXCEL, "export_csv"))
@@ -378,7 +395,7 @@ class TestDestinationGate(unittest.TestCase):
             self.assertIn("armar_asiento_holistor(preview_id=", out["next_step"])
             self.assertIn("UNA sola llamada", out["next_step"])
             self.assertIn("sin year_month", out["next_step"])
-            self.assertNotIn("una vez por mes", out["next_step"])
+            self.assertIn("PROHIBIDO llamar una vez por mes", out["next_step"])
 
     def test_portable_token_keeps_destination(self):
         a = ConfirmStore(secret="shared-dest")

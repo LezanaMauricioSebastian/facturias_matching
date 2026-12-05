@@ -36,14 +36,51 @@ def normalize_destination(raw: Optional[str]) -> str:
     return v
 
 
-def destination_choices() -> Dict[str, Any]:
-    """Menú de cierre. No arma preview y no asume Odoo ni Holistor."""
+def browse_process_overview(
+    rows: List[dict],
+    *,
+    process_number: str,
+) -> Dict[str, Any]:
+    """Resumen neutro (sin gaps ni destino) para mostrar antes de elegir cierre."""
+    items: List[Dict[str, Any]] = []
+    for idx, group in _group_rows(rows).items():
+        first = group[0] if group else {}
+        items.append(
+            {
+                "comprobante_idx": idx,
+                "numero": _display_doc(_s(first, "l10n_latam_document_number")),
+                "fecha": _display_date(_s(first, "invoice_date")),
+                "proveedor": _s(first, "partner_id") or None,
+                "cuit": _s(first, "CUIT", "cuit", "cuit_proveedor", "vat") or None,
+                "total_fac": _s(first, "__fac_total", "total") or None,
+            }
+        )
     return {
+        "process_number": str(process_number),
+        "comprobante_count": len(items),
+        "comprobantes": items,
+    }
+
+
+def destination_choices(
+    *,
+    process_number: Optional[str] = None,
+    overview: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Menú de cierre. No asume Odoo ni Holistor. Con overview: mostrá resumen y preguntá."""
+    out: Dict[str, Any] = {
         "ok": True,
         "needs_destination": True,
         "message": (
-            "Preguntá qué quiere hacer el contador: borrador en Odoo, CSV, "
-            "planilla u holistor. No asumas un destino."
+            "Mostrá el resumen de comprobantes (si viene) y preguntá el destino: "
+            "borrador en Odoo, CSV, planilla u holistor. No asumas un destino. "
+            "Después llamá preview_invoice_match con ese destination."
+        ),
+        "next_step": (
+            "Mostrá el resumen al contador y preguntá el destino "
+            "(odoo, csv, planilla u holistor). "
+            "Con la elección, llamá preview_invoice_match(process_number=..., destination=...). "
+            "Si ya dijo el destino en el pedido, usalo sin preguntar."
         ),
         "options": [
             {
@@ -72,6 +109,13 @@ def destination_choices() -> Dict[str, Any]:
             },
         ],
     }
+    pn = str(process_number or "").strip()
+    if pn:
+        out["process_number"] = pn
+    if overview:
+        out["summary"] = dict(overview)
+        out["row_count"] = int(overview.get("comprobante_count") or 0)
+    return out
 
 
 def parse_destination_choice(raw: Optional[str]) -> Tuple[str, str]:
@@ -618,6 +662,7 @@ def build_match_preview(
             "En este turno, con la empresa ya elegida: "
             "UNA sola llamada armar_asiento_holistor(preview_id=...) sin year_month "
             "(todos los meses en un Excel y un solo download_url). "
+            "PROHIBIDO llamar una vez por mes o armar una tabla con Bajar por mes. "
             "year_month=YYYY-MM solo si el contador pide un mes. "
             "Decí que estás armando el asiento. "
             "Mostrá lines, totales y el único link (\"Abrí el link para descargar el Excel\"). "

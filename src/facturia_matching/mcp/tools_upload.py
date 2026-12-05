@@ -221,7 +221,8 @@ def tool_upload_invoice_process(
         out["ready"] = False
         out["next_step"] = (
             f"Proceso {pn} creado (OCR pending). "
-            "Cuando termine: wait_process_ready o preview_invoice_match."
+            "Cuando esté listo: wait_process_ready y después "
+            f"preview_invoice_match(process_number=\"{pn}\") sin destination."
         )
         return out
 
@@ -232,9 +233,7 @@ def tool_upload_invoice_process(
     out["ready"] = bool(ready.get("ready"))
     out["wait"] = ready
     if out["ready"]:
-        out["next_step"] = (
-            f"OCR listo. Preguntá el destino y llamá preview_invoice_match(process_number=\"{pn}\", destination=...)."
-        )
+        out["next_step"] = _preview_then_ask_destination_step(pn)
     else:
         status = str(ready.get("facturia_status") or "").strip().lower()
         if status:
@@ -307,14 +306,21 @@ _IN_PROGRESS_STATUSES = frozenset({"partial", "pending", "processing"})
 _READY_STATUSES = frozenset({"success", "completed", "completo", "completado", "done", "ok", "exitoso"})
 
 
-def _ask_destination_step(process_number: Any) -> str:
+def _preview_then_ask_destination_step(process_number: Any) -> str:
     return (
-        f"Proceso {process_number} listo. Preguntá qué quiere hacer: "
-        "borrador en Odoo (destination=odoo), CSV (destination=csv), "
-        "planilla (destination=planilla) u holistor (destination=holistor). "
-        "No asumas un destino. Después preview_invoice_match con ese destination. "
+        f"Proceso {process_number} listo. "
+        f"Llamá preview_invoice_match(process_number=\"{process_number}\") "
+        "SIN destination: muestra el resumen y el menú. "
+        "Mostrá ese resumen al contador y recién ahí preguntá el destino "
+        "(odoo, csv, planilla u holistor). No asumas un destino. "
+        "Si ya lo dijo en el pedido, usá ese destination en el preview. "
         "No inicies otro proceso ARCA."
     )
+
+
+def _ask_destination_step(process_number: Any) -> str:
+    """Compat: mismo copy que el flujo preview → destino."""
+    return _preview_then_ask_destination_step(process_number)
 
 
 def _wait_for_success_message(process_number: Any, status: str) -> str:
@@ -392,7 +398,9 @@ def _next_step_after_wait(process_number: Any, ready: Dict[str, Any], fallback: 
     if status in _IN_PROGRESS_STATUSES:
         return str(ready.get("error") or _wait_for_success_message(process_number, status))
     if status in _READY_STATUSES or ready.get("ready"):
-        return str(ready.get("next_step") or _ask_destination_step(process_number))
+        return str(
+            ready.get("next_step") or _preview_then_ask_destination_step(process_number)
+        )
     return fallback
 
 
@@ -411,7 +419,7 @@ def _ready_from_rows(
         "empresa": empresa,
         "row_count": len(rows),
         "attempts": attempts,
-        "next_step": _ask_destination_step(pn),
+        "next_step": _preview_then_ask_destination_step(pn),
     }
     if facturia_status:
         ready_out["facturia_status"] = facturia_status
@@ -463,7 +471,7 @@ def holistor_empty_block(
             alt_pn = _process_number_of(alternative)
             out["use_process_number"] = alt_pn
             out["row_count"] = arca_invoice_count(alternative)
-            out["next_step"] = _ask_destination_step(alt_pn)
+            out["next_step"] = _preview_then_ask_destination_step(alt_pn)
         return out
     status = str(record.get("status") or "").strip().lower()
     if arca_invoice_count(record) == 0 and status == "success":
@@ -506,7 +514,8 @@ def tool_start_arca_process(
     cuit_delegado: CUIT ya delegado en FacturIA. Opcional si hay una sola
     conexión validada (GET /api/arca); si hay varias, el tool devuelve candidates.
     Devuelve el process_number enseguida. No espera el OCR adentro.
-    Después preguntá qué quiere hacer (Odoo, CSV, planilla u holistor).
+    Cuando esté listo o reused: preview_invoice_match SIN destination (resumen + menú);
+    recién después preguntá el destino. Si el contador ya lo dijo, usalo.
     No lo llames de nuevo si ya devolvió un número. No abras el link de subida de fotos.
     """
     try:
@@ -568,13 +577,13 @@ def tool_start_arca_process(
             "row_count": count,
             "empresa": emp,
             "company_id": emp,
-            "needs_destination": True,
+            "needs_preview": True,
             "facturia_base": _facturia_api().base_url,
             "message": (
                 f"Ya están los comprobantes en el proceso {pn_reused}. "
                 "No se volvió a consultar ARCA."
             ),
-            "next_step": _ask_destination_step(pn_reused),
+            "next_step": _preview_then_ask_destination_step(pn_reused),
         }
     failed = pick_recent_arca_failure(
         records, fecha_desde=desde, fecha_hasta=hasta, cuit=cuit
@@ -625,7 +634,7 @@ def tool_start_arca_process(
         "message": raw.get("message") if isinstance(raw, dict) else None,
         "facturia_base": _facturia_api().base_url,
         "empresa": emp,
-        "needs_destination": True,
+        "needs_preview": True,
     }
     if emp and out.get("company_id") is None:
         out["company_id"] = emp
@@ -638,10 +647,11 @@ def tool_start_arca_process(
         out["ready"] = False
         out["next_step"] = (
             f"Proceso ARCA {pn} creado. El OCR puede seguir. "
-            "Preguntá el destino: odoo, csv, planilla u holistor. "
-            "No lo trates como terminado. "
-            "Si FacturIA ya lo marcó success, no llames wait_process_ready: "
-            "pasá a preview_invoice_match. "
+            "No lo trates como terminado y no preguntes el destino todavía. "
+            "Si FacturIA ya lo marcó success o reused, no llames wait_process_ready: "
+            f"llamá preview_invoice_match(process_number=\"{pn}\") SIN destination "
+            "(resumen + menú) y recién ahí preguntá odoo/csv/planilla/holistor. "
+            "Si el contador ya dijo el destino, usalo en el preview. "
             "Si sigue en partial, pending o processing sin facturas, "
             "reintentá wait_process_ready más tarde."
         )
@@ -654,7 +664,7 @@ def tool_start_arca_process(
     out["ready"] = bool(ready.get("ready"))
     out["wait"] = ready
     if out["ready"]:
-        out["next_step"] = _ask_destination_step(pn)
+        out["next_step"] = _preview_then_ask_destination_step(pn)
     else:
         status = str(ready.get("facturia_status") or "").strip().lower()
         if status:
@@ -688,7 +698,8 @@ def tool_wait_process_ready(
     poll_seconds: int = 5,
 ) -> Dict[str, Any]:
     """
-    Si FacturIA dice success (o completed), ready=true: pedí el destino.
+    Si FacturIA dice success (o completed), ready=true: llamá preview_invoice_match
+    SIN destination (resumen + menú) y recién después preguntá el destino.
     No vuelvas a llamar este tool.
     partial, pending o processing con facturas en el listado o en el matching: también listo.
     Esos estados sin facturas en los dos: una sola lectura. FacturIA ya respondió.
@@ -728,7 +739,8 @@ def tool_wait_process_ready(
         )
         ready_out["message"] = (
             f"El proceso {pn} está en {status}. Está listo. "
-            "Pedí el destino. No vuelvas a llamar wait_process_ready."
+            "Llamá preview_invoice_match sin destination. "
+            "No vuelvas a llamar wait_process_ready."
         )
         return ready_out
     # El listado no trajo filas. El matching se carga en proceso si la
@@ -789,7 +801,8 @@ def tool_wait_process_ready(
         )
         ready_out["message"] = (
             f"El proceso {pn} está en {status}. Está listo. "
-            "Pedí el destino. No vuelvas a llamar wait_process_ready."
+            "Llamá preview_invoice_match sin destination. "
+            "No vuelvas a llamar wait_process_ready."
         )
         return ready_out
     if not last_error:

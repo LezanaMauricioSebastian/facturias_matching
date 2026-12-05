@@ -493,6 +493,7 @@ def _preview_next_step(dest: str, close_hint: str) -> str:
             "No preguntes cuentas ni OK. No llames confirm_invoice_preview. "
             "En este turno UNA sola llamada armar_asiento_holistor(preview_id=…) "
             "sin year_month (todos los meses en un Excel y un solo download_url). "
+            "PROHIBIDO llamar una vez por mes o armar una tabla con Bajar por mes. "
             "year_month=YYYY-MM solo si el contador pide un mes. "
             "Decí que estás armando el asiento. "
             "Mostrá lines, totales y el único link (\"Abrí el link para descargar el Excel\"). "
@@ -517,6 +518,35 @@ def _preview_next_step(dest: str, close_hint: str) -> str:
     )
 
 
+def _preview_menu_without_destination(process_number: str) -> Dict[str, Any]:
+    """Resumen neutro + menú de destinos. No crea preview_id ni asume cierre."""
+    pn = str(process_number or "").strip()
+    if not pn:
+        return destination_choices()
+    overview = None
+    try:
+        from facturia_matching.mcp.tools_upload import (
+            facturia_process_view,
+            matching_proceso,
+            resolve_session_empresa,
+        )
+
+        view = facturia_process_view(pn)
+        rows = list(view.get("rows") or [])
+        if not rows:
+            empresa = resolve_session_empresa()
+            payload, _err = matching_proceso(pn, empresa)
+            if isinstance(payload, dict) and payload.get("found") is not False:
+                rows = list(payload.get("rows") or [])
+        if rows:
+            from facturia_matching.mcp.preview import browse_process_overview
+
+            overview = browse_process_overview(rows, process_number=pn)
+    except Exception:
+        overview = None
+    return destination_choices(process_number=pn, overview=overview)
+
+
 def tool_preview_invoice_match(
     process_number: str,
     destination: str = "",
@@ -526,13 +556,14 @@ def tool_preview_invoice_match(
 ) -> Dict[str, Any]:
     """
     Carga el proceso FacturIA vía matching UI, resume matches/gaps y crea un preview_id.
-    destination: odoo | csv | planilla | excel | holistor. Vacío: devolvé las opciones
-    y preguntá. No escribe en Odoo/Sheet. La empresa sale de la sesión.
+    destination: odoo | csv | planilla | excel | holistor. Vacío: resumen neutro + menú
+    (mostrá y preguntá destino; no asumas Odoo ni Holistor). No escribe en Odoo/Sheet.
+    La empresa sale de la sesión.
     Opcional: import_id + token de init_erp_import / deep-link FacturIA (solo Odoo).
     """
     pn = str(process_number or "").strip()
     if not str(destination or "").strip():
-        return destination_choices()
+        return _preview_menu_without_destination(pn)
     if not pn:
         return {
             "ok": False,
@@ -542,7 +573,7 @@ def tool_preview_invoice_match(
         dest, close_hint = parse_destination_choice(destination)
     except ValueError as exc:
         if str(exc) == "ask":
-            return destination_choices()
+            return _preview_menu_without_destination(pn)
         return _err(exc)
 
     from facturia_matching.mcp.session_company import require_session_company
@@ -728,6 +759,7 @@ def tool_confirm_invoice_preview(preview_id: str) -> Dict[str, Any]:
                 "next_step": (
                     "UNA sola llamada armar_asiento_holistor(preview_id="
                     f"{preview_id}) sin year_month (todos los meses en un Excel). "
+                    "PROHIBIDO llamar una vez por mes o armar una tabla con Bajar por mes. "
                     "year_month=YYYY-MM solo si pide un mes. "
                     "Decí que estás armando el asiento. "
                     "Mostrá lines, totales y el único link "

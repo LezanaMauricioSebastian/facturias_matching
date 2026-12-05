@@ -23,6 +23,7 @@ from facturia_matching.padron.holistor.holistor_asientos import (
     HOLISTOR_ASIENTO_COLUMNS,
     lines_from_export_dicts,
     lines_to_xlsx_bytes,
+    parse_date,
 )
 
 router = APIRouter(tags=["holistor-download"])
@@ -67,12 +68,12 @@ def decir_asiento_listo(
     if not month_keys and (year_month or "").strip():
         month_keys = [(year_month or "").strip()]
     if len(month_keys) > 1:
-        labels = [_label_year_month(m) or m for m in month_keys]
-        cuando = ", ".join(labels)
+        n = len(month_keys)
         return (
-            f"Los asientos ({cuando}) están armados en un solo Excel. "
+            f"Un solo Excel con los {n} asientos del período. "
+            "Holistor los separa al importar. "
             "Abrí el link para descargar el Excel. "
-            "En Holistor se importa a mano: Útiles → Importar → Asiento."
+            "En Holistor: Útiles → Importar → Asiento."
         )
     cuando = _label_year_month(month_keys[0] if month_keys else "") or "ese período"
     return (
@@ -80,6 +81,48 @@ def decir_asiento_listo(
         "Abrí el link para descargar el Excel. "
         "En Holistor se importa a mano: Útiles → Importar → Asiento."
     )
+
+
+def months_from_rows(rows: Optional[List[Any]]) -> List[str]:
+    """Meses YYYY-MM presentes en las filas del preview (ordenados)."""
+    seen: Dict[str, None] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        d = parse_date(row.get("fecha") or row.get("Fecha") or row.get("invoice_date"))
+        if not d:
+            continue
+        seen[f"{d.year:04d}-{d.month:02d}"] = None
+    return sorted(seen.keys())
+
+
+def aviso_no_loop_por_mes(
+    *,
+    year_month: Optional[str] = None,
+    meses_en_resultado: Optional[List[str]] = None,
+    meses_en_preview: Optional[List[str]] = None,
+) -> str:
+    """Si el modelo filtró un mes de un preview multi-mes, no debe volver a llamar."""
+    ym = (year_month or "").strip()
+    preview_months = [str(m).strip() for m in (meses_en_preview or []) if str(m).strip()]
+    result_months = [str(m).strip() for m in (meses_en_resultado or []) if str(m).strip()]
+    if ym and len(preview_months) > 1:
+        n = len(preview_months)
+        return (
+            f"PROHIBIDO: no llames otra vez con otro year_month. "
+            f"Este preview tiene {n} meses. "
+            "UNA sola llamada armar_asiento_holistor(preview_id=…) sin year_month "
+            f"devuelve un solo Excel con los {n} asientos; Holistor los separa al importar. "
+            "No armes una tabla con un link Bajar por mes."
+        )
+    if not ym and len(result_months) > 1:
+        n = len(result_months)
+        return (
+            f"Mostrá un solo download_url (un Excel con los {n} asientos). "
+            "No armes una tabla con un link Bajar por mes. "
+            "Holistor separa los asientos al importar."
+        )
+    return ""
 
 
 def _public_base() -> str:

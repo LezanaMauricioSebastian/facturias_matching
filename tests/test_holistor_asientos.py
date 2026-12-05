@@ -566,6 +566,32 @@ def test_holistor_asiento_filename_mes():
     )
 
 
+def test_decir_asiento_multi_mes_un_solo_excel():
+    from facturia_matching.mcp.holistor_download import (
+        aviso_no_loop_por_mes,
+        decir_asiento_listo,
+        months_from_rows,
+    )
+
+    decir = decir_asiento_listo(meses=["2026-01", "2026-02", "2026-03"])
+    assert "Un solo Excel con los 3 asientos" in decir
+    assert "Holistor los separa" in decir
+
+    rows = [
+        {"fecha": "15/01/2026"},
+        {"fecha": "10/02/2026"},
+        {"fecha": "01/03/2026"},
+    ]
+    assert months_from_rows(rows) == ["2026-01", "2026-02", "2026-03"]
+    aviso = aviso_no_loop_por_mes(
+        year_month="2026-01",
+        meses_en_preview=months_from_rows(rows),
+        meses_en_resultado=["2026-01"],
+    )
+    assert "PROHIBIDO" in aviso
+    assert "sin year_month" in aviso
+
+
 def test_asiento_multi_mes_un_solo_xlsx():
     """Sin year_month: varios meses → varios asientos en un XLSX."""
     from openpyxl import load_workbook
