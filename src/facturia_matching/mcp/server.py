@@ -59,19 +59,26 @@ Si un preview trae use_process_number, usá ese número.
 Flujo ARCA (orden fijo):
 1) start_arca_process
 2) Si no está listo: wait_process_ready. Si ready/reused/success: no lo llames.
-3) preview_invoice_match(process_number=…) SIN destination: muestra resumen + menú.
-   Mostrá ese resumen. Recién después preguntá el destino
+3) preview_invoice_match(process_number=…) SIN destination: trae tabla de datos
+   reales (summary.tabla_markdown). Default vista=mes (secciones Enero/Febrero…
+   con filas fecha/proveedor/tipo/neto/IVA/total). Si pide tabla/CSV plano:
+   preview_invoice_match(..., vista="plano"). PROHIBIDO mostrar solo un conteo
+   por mes. Mostrá esa tabla. Recién después preguntá el destino
    (borrador en Odoo, CSV, planilla u holistor). No asumas Holistor ni Odoo.
 4) Con el destino elegido (o si ya lo dijo en el pedido): preview_invoice_match
-   con ese destination y el tool de cierre.
+   con ese destination (igual mostrá la tabla antes de cerrar) y el tool de cierre.
 No pases empresa ni odoo_profile: salen de la sesión. Si el tool dice que la
 empresa no tiene Odoo habilitado, no elijas otro perfil y no menciones
 variables de entorno ni archivos. Ofrecé csv, planilla u holistor.
 
-Cuando el destination elegido es holistor: no preguntes cuentas, CUIT ni tipo,
-y no ofrezcas "una cuenta por proveedor" o "una cuenta general". Sin padrón
-usá Mercaderías del plan elegido. Neto e IVA en 0 con total es factura B, no un problema.
-No llames confirm_invoice_preview (Holistor no lo usa; el pedido ya es el OK).
+Cuando el destination elegido es holistor: PRIMERO mostrá summary.tabla_markdown
+(vista mes default; plano si lo pide). Preguntá si hay que reclasificar algo
+(ej. honorarios → otra cuenta); si no clasifica, no pasa nada. Para marcar:
+search_holistor_cuenta + assign_comprobante_cuenta(preview_id, comprobante_idx
+o comprobante_idxs, cuenta_cod, cuenta_nombre). No ofrezcas "una cuenta por
+proveedor" o "una cuenta general" si no lo pidió. Sin padrón usá Mercaderías
+del plan elegido. Neto e IVA en 0 con total es factura B, no un problema.
+No llames confirm_invoice_preview (Holistor no lo usa).
 El parámetro empresa de los tools Holistor es el plan de cuentas (p. ej. tambo,
 gruca — vienen dinámicamente de las integraciones Sheets de FacturIA), no la
 empresa de la sesión FacturIA y no es odoo_profile. Si el contador ya la dijo,
@@ -126,10 +133,11 @@ ni los tools de Odoo para este destino. Si falta categoría o centro de costo,
 ofrecé las listas del preview y pasalas en overrides.
 
 Destinos: odoo (borrador) | csv | planilla | holistor | miguitas.
-preview_invoice_match sin destination: resumen neutro + menú. Mostrá el
-resumen, preguntá el destino y no llames un tool de cierre hasta que elija.
+preview_invoice_match sin destination: tabla de datos (vista=mes default) + menú.
+Mostrá summary.tabla_markdown (no un conteo). vista=plano si pide CSV/tabla plana.
+Preguntá el destino y no llames un tool de cierre hasta que elija.
 No asumas Odoo ni Holistor. Si ya lo dijo en el pedido, usá ese destination
-directo (sin menú).
+directo (sin menú), pero igual mostrá la tabla antes de cerrar.
 
 process_number es el correlativo por empresa, no un id global.
 La empresa sale de la sesión (no se la pidas ni la pases). Si un tool dice
@@ -150,8 +158,9 @@ start_arca_process con el número recién creado no significa que ya esté listo
 Con process_number (pegado o ya conocido):
 1) Si todavía no está en success y no hay facturas, wait_process_ready.
    Si ya está en success, no lo llames. Si el destino aún no se sabe:
-   preview_invoice_match sin destination → mostrá resumen → preguntá destino.
-   Si el destino ya vino en el pedido: preview_invoice_match(destination=…)
+   preview_invoice_match sin destination → mostrá tabla (vista=mes; plano si lo
+   pide) → preguntá destino. Si el destino ya vino en el pedido:
+   preview_invoice_match(destination=…) y igual mostrá la tabla antes de cerrar.
 2) En Odoo, si falta proveedor o diario: search_proveedor / search_diario y
    assign_comprobante_header. No inventes ids. El número de comprobante también
    se edita ahí: assign_comprobante_header(document_number="99999-99999999").
@@ -161,18 +170,19 @@ Con process_number (pegado o ya conocido):
    lista el desplegable y el nombre exacto va a assign_line_fields(otros_impuestos=...).
    El preview Odoo usa las filas del matching (las de la pantalla) y la misma
    validación que el import.
-   En Holistor no preguntes nada más ni llames confirm_invoice_preview:
-   el pedido ya es el OK. Armá el asiento en el mismo turno con
-   armar_asiento_holistor(preview_id=…) sin year_month (un solo Excel).
-   Si import_odoo_draft vuelve
+   En Holistor: mostrá la tabla, preguntá reclasificación opcional
+   (assign_comprobante_cuenta), no llames confirm_invoice_preview, y con OK
+   armá el asiento con armar_asiento_holistor(preview_id=…) sin year_month
+   (un solo Excel). Si import_odoo_draft vuelve
    ok false, leé el error: no se creó el comprobante.
 3) Cierre según destino:
    - odoo / csv / planilla → confirm_invoice_preview → tool de cierre
    - odoo → import_odoo_draft (solo borrador; nunca posted)
    - csv → export_csv
    - planilla → append_gastos_sheet
-   - holistor → UNA sola armar_asiento_holistor(preview_id=…) sin confirm
-     y sin year_month (todos los meses en un Excel; el Importar en Holistor es manual)
+   - holistor → (opcional assign_comprobante_cuenta) → UNA sola
+     armar_asiento_holistor(preview_id=…) sin confirm y sin year_month
+     (todos los meses en un Excel; el Importar en Holistor es manual)
 Atajo Holistor (rows + padrón del estudio):
   export_holistor_asientos(rows=…, padron_rows=…, include_xlsx=true)
   sin year_month (todos los meses en un Excel). year_month=YYYY-MM solo
@@ -323,7 +333,7 @@ def _persist_preview_rows(rec) -> Optional[str]:
 
 
 from facturia_matching.mcp.tools_search import tool_odoo_health, tool_search_proveedor, tool_search_producto, tool_search_cuenta, tool_search_diario, tool_search_otros_impuestos
-from facturia_matching.mcp.tools_preview import _rows_for_comprobante, _rebuild_preview_summary, tool_assign_line_fields, tool_assign_comprobante_header, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
+from facturia_matching.mcp.tools_preview import _rows_for_comprobante, _rebuild_preview_summary, tool_assign_line_fields, tool_assign_comprobante_header, tool_assign_comprobante_cuenta, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
 from facturia_matching.mcp.tools_miguitas import tool_import_miguitas, tool_preview_miguitas
 from facturia_matching.mcp.tools_upload import _decode_file_payload, tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
 from facturia_matching.mcp.tools_holistor import (
@@ -384,6 +394,7 @@ def create_mcp_server():
     mcp.tool(description=tool_preview_invoice_match.__doc__)(tool_preview_invoice_match)
     mcp.tool(description=tool_assign_line_fields.__doc__)(tool_assign_line_fields)
     mcp.tool(description=tool_assign_comprobante_header.__doc__)(tool_assign_comprobante_header)
+    mcp.tool(description=tool_assign_comprobante_cuenta.__doc__)(tool_assign_comprobante_cuenta)
     mcp.tool(description=tool_fill_missing_accounts.__doc__)(tool_fill_missing_accounts)
     mcp.tool(description=tool_confirm_invoice_preview.__doc__)(tool_confirm_invoice_preview)
     mcp.tool(description=tool_import_odoo_draft.__doc__)(tool_import_odoo_draft)

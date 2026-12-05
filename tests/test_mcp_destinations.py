@@ -10,10 +10,15 @@ from facturia_matching.mcp.preview import (
     DESTINATION_EXCEL,
     DESTINATION_HOLISTOR,
     DESTINATION_ODOO,
+    VISTA_MES,
+    VISTA_PLANO,
+    browse_process_overview,
+    build_comprobantes_tabla,
     build_match_preview,
     destination_choices,
     next_step_after_confirm,
     normalize_destination,
+    normalize_vista,
     parse_destination_choice,
 )
 from facturia_matching.mcp import server as mcp_server
@@ -143,16 +148,119 @@ class TestPreviewGapsByDestination(unittest.TestCase):
         self.assertEqual(comp["total_fac"], "211981.51")
         self.assertEqual(comp["lineas"][0]["cuenta_id"], "1.1.5.01.000")
         self.assertIn("factura B", summary["ask_user"])
-        self.assertIn("No le preguntes", summary["ask_user"])
+        self.assertIn("tabla_markdown", summary["ask_user"])
+        self.assertIn("assign_comprobante_cuenta", summary["ask_user"])
         self.assertIn("armar_asiento_holistor(preview_id=", summary["ask_user"])
         self.assertIn("UNA sola llamada", summary["ask_user"])
         self.assertIn("sin year_month", summary["ask_user"])
         self.assertIn("PROHIBIDO llamar una vez por mes", summary["ask_user"])
         self.assertIn("No llames confirm_invoice_preview", summary["ask_user"])
+        self.assertEqual(summary["vista"], VISTA_MES)
+        self.assertIn("###", summary["tabla_markdown"])
         self.assertNotIn(
             "confirm_invoice_preview y armar_asiento_holistor",
             summary["ask_user"],
         )
+
+
+class TestPreviewTablaVistas(unittest.TestCase):
+    def _rows(self):
+        return [
+            {
+                "__comprobante_idx": 0,
+                "partner_id": "A SA",
+                "invoice_date": "15/01/2026",
+                "tipo_comprobante": "FA",
+                "__fac_subtotal": "100",
+                "__fac_iva_monto": "21",
+                "__fac_total": "121",
+                "l10n_latam_document_number": "0001-1",
+            },
+            {
+                "__comprobante_idx": 1,
+                "partner_id": "B SA",
+                "invoice_date": "10/02/2026",
+                "tipo_comprobante": "FB",
+                "__fac_subtotal": "0",
+                "__fac_iva_monto": "0",
+                "__fac_total": "500",
+                "l10n_latam_document_number": "0001-2",
+            },
+        ]
+
+    def test_normalize_vista(self):
+        self.assertEqual(normalize_vista(None), VISTA_MES)
+        self.assertEqual(normalize_vista("plano"), VISTA_PLANO)
+        self.assertEqual(normalize_vista("csv"), VISTA_PLANO)
+        self.assertEqual(normalize_vista("por_mes"), VISTA_MES)
+
+    def test_tabla_por_mes_default(self):
+        overview = browse_process_overview(self._rows(), process_number="20")
+        self.assertEqual(overview["vista"], VISTA_MES)
+        md = overview["tabla_markdown"]
+        self.assertIn("### Enero 2026", md)
+        self.assertIn("### Febrero 2026", md)
+        self.assertIn("A SA", md)
+        self.assertIn("B SA", md)
+        self.assertEqual(len(overview["meses"]), 2)
+        self.assertIn("conteo por mes", overview["mostrar"].lower())
+
+    def test_tabla_plana(self):
+        table = build_comprobantes_tabla(
+            browse_process_overview(self._rows(), process_number="20")["comprobantes"],
+            vista="plano",
+        )
+        self.assertEqual(table["vista"], VISTA_PLANO)
+        self.assertNotIn("### Enero", table["tabla_markdown"])
+        self.assertIn("A SA", table["tabla_markdown"])
+        self.assertIn("B SA", table["tabla_markdown"])
+        self.assertIn('vista="mes"', table["mostrar"])
+
+    def test_empty_destination_includes_tabla(self):
+        rows = self._rows()
+        with mock.patch(
+            "facturia_matching.mcp.tools_upload.facturia_process_view",
+            return_value={"status": "success", "rows": rows, "record": {}, "records": []},
+        ):
+            out = tools_preview.tool_preview_invoice_match("20", destination="")
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["needs_destination"])
+        self.assertIn("tabla_markdown", out["summary"])
+        self.assertIn("### Enero 2026", out["summary"]["tabla_markdown"])
+        self.assertEqual(out["summary"]["vista"], VISTA_MES)
+
+    def test_assign_comprobante_cuenta(self):
+        store = ConfirmStore(secret="cuenta-secret")
+        with mock.patch.object(mcp_server, "_store", store):
+            rows = [
+                {
+                    "__comprobante_idx": 0,
+                    "partner_id": "Honorarios SA",
+                    "invoice_date": "2026-01-10",
+                    "__fac_total": "1000",
+                    "invoice_line_ids/account_id": "",
+                }
+            ]
+            rec = store.create_preview(
+                process_number="99",
+                rows=rows,
+                summary=build_match_preview(
+                    rows, process_number="99", destination=DESTINATION_HOLISTOR
+                ),
+                destination=DESTINATION_HOLISTOR,
+            )
+            out = tools_preview.tool_assign_comprobante_cuenta(
+                rec.preview_id,
+                cuenta_cod="4.2.3.05.000",
+                comprobante_idx=0,
+                cuenta_nombre="Gastos admin",
+            )
+            self.assertTrue(out["ok"])
+            self.assertEqual(out["comprobante_idxs"], [0])
+            self.assertEqual(rec.rows[0]["cuenta_cod"], "4.2.3.05.000")
+            self.assertEqual(rec.rows[0]["invoice_line_ids/account_id"], "4.2.3.05.000")
+            self.assertEqual(rec.rows[0]["cuenta_nombre"], "Gastos admin")
+            self.assertIn("armar_asiento_holistor", out["next_step"])
 
 
 class TestConfirmNextStep(unittest.TestCase):

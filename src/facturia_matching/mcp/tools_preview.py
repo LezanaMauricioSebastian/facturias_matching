@@ -6,7 +6,7 @@ import base64
 import os
 import re
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlparse
 
 import requests
@@ -97,12 +97,14 @@ def _rebuild_preview_summary(rec) -> Dict[str, Any]:
         empresa=rec.empresa if isinstance(rec.empresa, str) else None,
         odoo_profile=str(rec.odoo_profile or "default"),
     )
+    prev = rec.summary if isinstance(getattr(rec, "summary", None), dict) else {}
     return build_match_preview(
         rec.rows,
         process_number=rec.process_number,
         odoo_profile=str(rec.odoo_profile or "default"),
         destination=str(getattr(rec, "destination", None) or "odoo"),
         label_indexes=label_indexes,
+        vista=prev.get("vista"),
     )
 
 
@@ -456,6 +458,109 @@ def tool_fill_missing_accounts(
     }
 
 
+def tool_assign_comprobante_cuenta(
+    preview_id: str,
+    cuenta_cod: str,
+    comprobante_idx: Optional[int] = None,
+    comprobante_idxs: Optional[Union[List[int], str]] = None,
+    cuenta_nombre: str = "",
+) -> Dict[str, Any]:
+    """
+    Clasificación opcional: asigna cuenta Holistor a uno o más comprobantes del preview.
+    Escribe cuenta_cod, cuenta_nombre e invoice_line_ids/account_id en todas las
+    líneas de esos comprobantes (el asiento Holistor las toma como cuenta explícita).
+    Pasá comprobante_idx (uno) o comprobante_idxs (lista / "1,5,7").
+    Buscá el código con search_holistor_cuenta antes si hace falta.
+    Si el contador no clasifica, no llames este tool.
+    """
+    cod = str(cuenta_cod or "").strip()
+    if not cod:
+        return {"ok": False, "error": "Falta cuenta_cod"}
+    idxs: List[int] = []
+    if comprobante_idxs is not None and str(comprobante_idxs).strip() != "":
+        raw = comprobante_idxs
+        if isinstance(raw, str):
+            parts = [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
+            try:
+                idxs = [int(p) for p in parts]
+            except ValueError:
+                return {
+                    "ok": False,
+                    "error": "comprobante_idxs debe ser una lista de enteros o '1,5,7'.",
+                }
+        elif isinstance(raw, list):
+            try:
+                idxs = [int(x) for x in raw]
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "comprobante_idxs inválido."}
+        else:
+            return {"ok": False, "error": "comprobante_idxs inválido."}
+    elif comprobante_idx is not None:
+        idxs = [int(comprobante_idx)]
+    else:
+        return {
+            "ok": False,
+            "error": "Pasá comprobante_idx o comprobante_idxs (números # de la tabla).",
+        }
+    name = str(cuenta_nombre or "").strip()
+    try:
+        rec = _store.get_preview(preview_id)
+    except ConfirmationError as exc:
+        return _err(exc)
+
+    wanted = set(idxs)
+    updated_rows = 0
+    touched = set()
+    for row in rec.rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            idx = int(row.get("__comprobante_idx") or 0)
+        except (TypeError, ValueError):
+            idx = 0
+        if idx not in wanted:
+            continue
+        row["cuenta_cod"] = cod
+        row["invoice_line_ids/account_id"] = cod
+        if name:
+            row["cuenta_nombre"] = name
+        updated_rows += 1
+        touched.add(idx)
+    missing = sorted(wanted - touched)
+    if not touched:
+        return {
+            "ok": False,
+            "error": f"No hay filas para comprobante_idx(s)={sorted(wanted)}",
+        }
+    summary = _rebuild_preview_summary(rec)
+    try:
+        rec = _store.update_preview_rows(preview_id, rec.rows, summary)
+    except ConfirmationError as exc:
+        return _err(exc)
+    persist_err = _persist_preview_rows(rec)
+    next_hol = (
+        "Mostrá summary.tabla_markdown actualizado. "
+        "Si el contador OK → armar_asiento_holistor(preview_id=...) sin year_month."
+    )
+    next_other = (
+        "Mostrá el summary actualizado. Si el contador OK → confirm_invoice_preview."
+    )
+    dest = str(getattr(rec, "destination", None) or "")
+    return {
+        "ok": True,
+        "preview_id": preview_id,
+        "cuenta_cod": cod,
+        "cuenta_nombre": name or None,
+        "comprobante_idxs": sorted(touched),
+        "comprobantes_faltantes": missing,
+        "lines_updated": updated_rows,
+        "saved_conversion": persist_err is None,
+        "save_error": persist_err,
+        "summary": summary,
+        "next_step": next_hol if dest == DESTINATION_HOLISTOR else next_other,
+    }
+
+
 def tool_init_erp_import(process_id: str) -> Dict[str, Any]:
     """
     Llama FacturIA GET /api/process/{id}/erp-import/init (auth requerida).
@@ -490,12 +595,13 @@ def tool_init_erp_import(process_id: str) -> Dict[str, Any]:
 def _preview_next_step(dest: str, close_hint: str) -> str:
     if dest == DESTINATION_HOLISTOR:
         return (
-            "No preguntes cuentas ni OK. No llames confirm_invoice_preview. "
-            "En este turno UNA sola llamada armar_asiento_holistor(preview_id=…) "
-            "sin year_month (todos los meses en un Excel y un solo download_url). "
+            "Mostrá summary.tabla_markdown (vista mes default; plano si lo pide). "
+            "Preguntá si hay que reclasificar (assign_comprobante_cuenta); si no, no pasa nada. "
+            "No llames confirm_invoice_preview. "
+            "Con OK: UNA sola armar_asiento_holistor(preview_id=…) sin year_month "
+            "(un Excel, un download_url). "
             "PROHIBIDO llamar una vez por mes o armar una tabla con Bajar por mes. "
             "year_month=YYYY-MM solo si el contador pide un mes. "
-            "Decí que estás armando el asiento. "
             "Mostrá lines, totales y el único link (\"Abrí el link para descargar el Excel\"). "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis."
@@ -518,7 +624,11 @@ def _preview_next_step(dest: str, close_hint: str) -> str:
     )
 
 
-def _preview_menu_without_destination(process_number: str) -> Dict[str, Any]:
+def _preview_menu_without_destination(
+    process_number: str,
+    *,
+    vista: str = "",
+) -> Dict[str, Any]:
     """Resumen neutro + menú de destinos. No crea preview_id ni asume cierre."""
     pn = str(process_number or "").strip()
     if not pn:
@@ -541,7 +651,9 @@ def _preview_menu_without_destination(process_number: str) -> Dict[str, Any]:
         if rows:
             from facturia_matching.mcp.preview import browse_process_overview
 
-            overview = browse_process_overview(rows, process_number=pn)
+            overview = browse_process_overview(
+                rows, process_number=pn, vista=vista or None
+            )
     except Exception:
         overview = None
     return destination_choices(process_number=pn, overview=overview)
@@ -553,17 +665,19 @@ def tool_preview_invoice_match(
     regenerate: bool = False,
     import_id: Optional[int] = None,
     token: Optional[str] = None,
+    vista: str = "mes",
 ) -> Dict[str, Any]:
     """
     Carga el proceso FacturIA vía matching UI, resume matches/gaps y crea un preview_id.
     destination: odoo | csv | planilla | excel | holistor. Vacío: resumen neutro + menú
     (mostrá y preguntá destino; no asumas Odoo ni Holistor). No escribe en Odoo/Sheet.
+    vista: mes (default, secciones por mes con filas reales) | plano (tabla estilo CSV).
     La empresa sale de la sesión.
     Opcional: import_id + token de init_erp_import / deep-link FacturIA (solo Odoo).
     """
     pn = str(process_number or "").strip()
     if not str(destination or "").strip():
-        return _preview_menu_without_destination(pn)
+        return _preview_menu_without_destination(pn, vista=vista)
     if not pn:
         return {
             "ok": False,
@@ -573,7 +687,7 @@ def tool_preview_invoice_match(
         dest, close_hint = parse_destination_choice(destination)
     except ValueError as exc:
         if str(exc) == "ask":
-            return _preview_menu_without_destination(pn)
+            return _preview_menu_without_destination(pn, vista=vista)
         return _err(exc)
 
     from facturia_matching.mcp.session_company import require_session_company
@@ -707,6 +821,7 @@ def tool_preview_invoice_match(
         destination=dest,
         source=(proceso.get("source") if isinstance(proceso, dict) else None),
         label_indexes=label_indexes,
+        vista=vista,
     )
     erp_id = import_id if import_id is not None else None
     erp_tok = (token or "").strip() or None
@@ -726,6 +841,7 @@ def tool_preview_invoice_match(
         "preview_expires_minutes": int(_store.preview_ttl_sec // 60),
         "process_number": pn,
         "destination": dest,
+        "vista": summary.get("vista"),
         "odoo_profile": rec.odoo_profile,
         "empresa": rec.empresa,
         "row_count": len(rows),

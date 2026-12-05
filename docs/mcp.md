@@ -14,7 +14,7 @@ No reemplaza OCR de FacturIA ni el pipeline de impuestos. Llama la API REST de e
 | `holistor` | `armar_asiento_holistor` | `POST /api/padron-excel/holistor/asientos` (arma el Excel y deja el link) |
 | `miguitas` | `import_miguitas` | `POST /api/miguitas/import` (alta por API en Miguitas Gastos). Flujo propio, ver abajo |
 
-Si `destination` viene vacío, `preview_invoice_match` no crea `preview_id` de cierre: trae un resumen neutro de comprobantes (si el proceso ya tiene filas) más las cuatro opciones (Odoo, CSV, planilla, Holistor). Mostrá el resumen y preguntá. No asumas Odoo ni Holistor, tampoco en ARCA. Si el contador ya dijo el destino en el pedido, pasalo directo. Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
+Si `destination` viene vacío, `preview_invoice_match` no crea `preview_id` de cierre: trae una **tabla de datos reales** (`summary.tabla_markdown`: fecha, proveedor, tipo, neto, IVA, total, cuenta) más las cuatro opciones (Odoo, CSV, planilla, Holistor). Default `vista=mes` (secciones Enero/Febrero… con filas dentro de cada mes). `vista=plano` = tabla estilo CSV de todos juntos. PROHIBIDO reemplazar por un conteo por mes. Mostrá la tabla y preguntá destino. No asumas Odoo ni Holistor, tampoco en ARCA. Si el contador ya dijo el destino en el pedido, pasalo directo (igual mostrá la tabla antes de cerrar). Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
 
 ### Miguitas Gastos
 
@@ -53,8 +53,8 @@ sequenceDiagram
   end
   alt Destino aún no dicho
     Chat->>MCP: preview_invoice_match sin destination
-    MCP-->>Chat: resumen neutro + menú
-    Chat->>User: Resumen; Odoo CSV planilla u Holistor?
+    MCP-->>Chat: tabla por mes (o plano) + menú
+    Chat->>User: Tabla de comprobantes; Odoo CSV planilla u Holistor?
     User->>Chat: elige destino
   end
   Chat->>MCP: preview_invoice_match destination
@@ -63,7 +63,10 @@ sequenceDiagram
     MCP->>API: GET /api/proceso/N
   end
   alt destination holistor
-    Note over Chat,MCP: Pedido = OK. Sin confirm. Un solo Excel.
+    Note over Chat,MCP: Mostrar tabla; clasificar opcional; sin confirm. Un solo Excel.
+    opt Reclasificar
+      Chat->>MCP: assign_comprobante_cuenta
+    end
     Chat->>MCP: armar_asiento_holistor preview_id
   else odoo / csv / planilla
     Chat->>User: Datos correctos?
@@ -121,8 +124,9 @@ La empresa sale de la sesión (`GET /api/users/getuserdata`), la de ese usuario.
 | `start_arca_process` | FacturIA `GET /api/arca` (si falta CUIT) + `POST /api/process/arca`. Una conexión validada se completa sola; varias → `candidates`. Devuelve el número enseguida. No pregunta destino todavía: el siguiente paso es preview sin destination cuando esté listo. No dice que el proceso está listo. `success` previo del mismo período se reutiliza |
 | `wait_process_ready` | Una sola lectura. `success` / `completed`: `ready: true`, llamá `preview_invoice_match` sin destination; no lo vuelvas a llamar. `partial` / `pending` / `processing` con facturas en el listado o en el matching: listo. Sin facturas en los dos: FacturIA ya respondió; no espera los 120s adentro y no se vuelve a llamar en el mismo turno. Si el matching dice que el proceso no está en la empresa de la sesión, no es un OCR pendiente |
 | `init_erp_import` | FacturIA `GET /api/process/{id}/erp-import/init` → `import_id` + `token` |
-| `preview_invoice_match` | Sin `destination`: resumen neutro + menú (sin `preview_id`). Con destino: resumen + gaps, `preview_id`. En Odoo usa las filas del matching (pantalla) si existen; si no, el listado. El resumen es el comprobante que se importa y `ready_for_draft_import` solo si pasa `validate_rows_for_import` |
+| `preview_invoice_match` | Sin `destination`: tabla de datos (`tabla_markdown`) + menú (sin `preview_id`). `vista=mes` (default) o `vista=plano`. Con destino: misma tabla + gaps, `preview_id`. En Odoo usa las filas del matching (pantalla) si existen; si no, el listado. `ready_for_draft_import` solo si pasa `validate_rows_for_import` |
 | `assign_line_fields` | Setea `product_id`, `account_id` y/o `otros_impuestos` (nombre de `search_otros_impuestos`, en el slot del monto FacturIA) en una línea (1-based) del preview + guarda conversión. Si el nombre no está, devuelve `candidatos`; si no hay coincidencias, el catálogo completo |
+| `assign_comprobante_cuenta` | Clasificación opcional Holistor/Excel: `cuenta_cod` (+ `cuenta_nombre`) en un comprobante o varios (`comprobante_idx` / `comprobante_idxs`). Pisa `invoice_line_ids/account_id` y `cuenta_cod` para el asiento. Si no clasifica, no hace falta |
 | `assign_comprobante_header` | Setea `partner_id` y/o `journal_id` (id o nombre del catálogo) en todas las líneas del comprobante, y/o `document_number` (AFIP `00001-00000001`) en la cabecera + guarda conversión. Hay que volver a confirmar |
 | `fill_missing_accounts` | Aplica una cuenta a líneas sin cuenta (o a todas) |
 | `confirm_invoice_preview` | Contador OK (Odoo/CSV/planilla) → `confirmation_token` + `next_step`. Holistor no lo usa |
@@ -306,4 +310,4 @@ Tests: `tests/test_mcp_confirm.py`, `tests/test_mcp_destinations.py`, `tests/tes
 
 Foto o PDF: `prepare_invoice_upload` → link a FacturIA `/client/facturias`; el contador sube ahí y pega el `process_number`.
 
-ARCA: `start_arca_process` → listo → `preview_invoice_match` **sin** destination (resumen + menú) → el contador elige → preview con destino → cierre. Si ya dijo Holistor: preview holistor → **una** `armar_asiento_holistor` (sin `year_month`; un Excel con todos los meses), con el único link. Al contador: "estoy armando el asiento"; "descargar" solo al dar ese link.
+ARCA: `start_arca_process` → listo → `preview_invoice_match` **sin** destination (tabla por mes + menú; `vista=plano` si pide CSV) → el contador elige → preview con destino (igual mostrar tabla) → reclasificar opcional con `assign_comprobante_cuenta` → cierre. Si ya dijo Holistor: preview holistor (tabla primero) → opcional clasificar → **una** `armar_asiento_holistor` (sin `year_month`; un Excel con todos los meses), con el único link. Al contador: "estoy armando el asiento"; "descargar" solo al dar ese link. Pendiente: asientos 100% separados por categoría (hoy distintas cuentas van en el mismo asiento mensual).
