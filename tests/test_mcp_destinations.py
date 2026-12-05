@@ -441,7 +441,7 @@ class TestDestinationGate(unittest.TestCase):
             out = tools_export.tool_download_holistor_asientos(token, empresa="tambo")
             self.assertTrue(out["ok"], out)
             self.assertTrue(out["xlsx_base64"])
-            self.assertTrue(out["download_url"].endswith(".xlsx") or "/api/holistor/asientos/" in out["download_url"])
+            self.assertIn("/api/holistor/asientos/d/", out["download_url"])
             self.assertEqual(out["destination"], DESTINATION_HOLISTOR)
 
     def test_download_holistor_by_preview_id_no_confirm(self):

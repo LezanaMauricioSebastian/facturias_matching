@@ -550,8 +550,8 @@ def next_step_after_confirm(destination: str) -> str:
         return (
             "Llamá armar_asiento_holistor(preview_id=...) "
             "para armar el Excel de Útiles → Importar → Asiento. "
-            "Pasale el link del Excel (ahí sí: 'Abrí el link para descargar el Excel'); "
-            "antes hablá de armar el asiento. "
+            "Pasale el link como [Descargar Excel](<download_url>) "
+            "(nunca la URL cruda); antes hablá de armar el asiento. "
             "No uses confirm_invoice_preview en Holistor."
         )
     return (
@@ -1086,11 +1086,11 @@ def build_match_preview(
             "Si el subtotal y el IVA están en 0 y hay total, es factura B. "
             "Cuando el contador OK (con o sin reclasificar): UNA sola llamada "
             "armar_asiento_holistor(preview_id=...) sin year_month "
-            "(todos los meses en un Excel y un solo download_url). "
+            "(todos los meses en un Excel y un solo download_url corto). "
             "PROHIBIDO llamar una vez por mes o armar una tabla con Bajar por mes. "
             "year_month=YYYY-MM solo si el contador pide un mes. "
-            "Mostrá lines, totales y el único link "
-            "(\"Abrí el link para descargar el Excel\"). "
+            "Mostrá lines, totales y el único link como "
+            "[Descargar Excel](<download_url>) (nunca la URL cruda). "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis. "
             "Pendiente: asientos completamente separados por categoría "

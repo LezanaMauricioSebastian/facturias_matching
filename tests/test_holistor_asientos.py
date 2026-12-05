@@ -568,6 +568,7 @@ def test_holistor_asiento_filename_mes():
 
 def test_decir_asiento_multi_mes_un_solo_excel():
     from facturia_matching.mcp.holistor_download import (
+        DOWNLOAD_LINK_LABEL,
         aviso_no_loop_por_mes,
         decir_asiento_listo,
         months_from_rows,
@@ -576,6 +577,7 @@ def test_decir_asiento_multi_mes_un_solo_excel():
     decir = decir_asiento_listo(meses=["2026-01", "2026-02", "2026-03"])
     assert "Un solo Excel con los 3 asientos" in decir
     assert "Holistor los separa" in decir
+    assert DOWNLOAD_LINK_LABEL in decir
 
     rows = [
         {"fecha": "15/01/2026"},

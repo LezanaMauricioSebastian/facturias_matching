@@ -282,9 +282,10 @@ def tool_download_holistor_asientos(
     En Holistor el Importar sigue siendo manual: Útiles → Importar → Asiento.
 
     Al contador hablale en español y decile que estás armando el asiento.
-    Una sola llamada, un solo ``download_url``. La palabra "descargar" solo
-    va al dar ese link: "Abrí el link para descargar el Excel". Si la
-    respuesta trae ``decir``, decile eso y el link.
+    Una sola llamada, un solo ``download_url`` corto
+    (``/api/holistor/asientos/d/...``). Al dar el link: markdown
+    ``[Descargar Excel](<download_url>)`` — NUNCA pegues la URL cruda.
+    Si la respuesta trae ``decir``, decile eso y ese markdown.
 
     ``empresa`` y/o ``plan`` eligen el plan de cuentas (integración Sheets de
     FacturIA). ``plan`` toma precedencia sobre el plan activo de la sesión.
@@ -364,6 +365,7 @@ def tool_download_holistor_asientos(
     raw = xlsx_bytes or b""
     b64 = _api().bytes_as_base64(raw)
     from facturia_matching.mcp.holistor_download import (
+        DOWNLOAD_MARKDOWN_HINT,
         aviso_no_loop_por_mes,
         decir_asiento_listo,
         months_from_rows,
@@ -396,8 +398,8 @@ def tool_download_holistor_asientos(
     )
 
     message = (
-        "Decile al contador el texto de decir y el único link del Excel "
-        "(download_url): ahí sí, 'Abrí el link para descargar el Excel'. "
+        "Decile al contador el texto de decir y el único link del Excel. "
+        f"{DOWNLOAD_MARKDOWN_HINT} "
         "No armes un Excel por mes ni una tabla con un Bajar por mes. "
         "En el chat, cada cuenta es código (cuenta_nombre). "
         "El archivo no lleva esos paréntesis."

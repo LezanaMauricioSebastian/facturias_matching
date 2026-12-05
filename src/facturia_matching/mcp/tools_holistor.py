@@ -286,7 +286,9 @@ def tool_export_holistor_asientos(
     contador lo baje y lo suba en Holistor Útiles → Importar → Asiento.
 
     Mostrá siempre las ``lines`` (Debe / Haber) y los totales; un solo
-    ``download_url``. En el chat, cada cuenta es código (cuenta_nombre). El
+    ``download_url`` corto. Al contador: markdown
+    ``[Descargar Excel](<download_url>)`` — NUNCA la URL cruda.
+    En el chat, cada cuenta es código (cuenta_nombre). El
     Excel no lleva esos paréntesis: Cuenta Cód. es solo el código.
     No armes planillas inventadas ni secciones de “sin clasificar” como entregable:
     el entregable es el XLSX de asiento (hojas Asientos + Tipos de asiento).
@@ -352,6 +354,7 @@ def tool_export_holistor_asientos(
     )
     if include_xlsx:
         from facturia_matching.mcp.holistor_download import (
+            DOWNLOAD_MARKDOWN_HINT,
             aviso_no_loop_por_mes,
             decir_asiento_listo,
             months_from_rows,
@@ -386,8 +389,7 @@ def tool_export_holistor_asientos(
         payload["decir"] = decir_asiento_listo(year_month, meses=meses)
         payload["next_step"] = (
             (f"{aviso} " if aviso else "")
-            + "Decile el texto de decir y el único link del Excel (ahí sí: "
-            "'Abrí el link para descargar el Excel'). "
+            + f"Decile el texto de decir y el único link del Excel. {DOWNLOAD_MARKDOWN_HINT} "
             "No armes un Excel por mes ni una tabla con un Bajar por mes. "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis. "

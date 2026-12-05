@@ -665,6 +665,35 @@ class TestHolistorSkipsMatchingDb(unittest.TestCase):
 
 
 class TestHolistorDownloadLink(unittest.TestCase):
+    def setUp(self):
+        from facturia_matching.mcp.holistor_download import clear_short_links
+
+        clear_short_links()
+
+    def _sample_rows(self):
+        return [
+            {
+                "Fecha": "30/09/2026",
+                "Orden": 1,
+                "Leyenda": "Compras ARCA septiembre 2026",
+                "Número Asiento": 1,
+                "Tipo Cód.": "HIVC",
+                "Cuenta Cód.": "1.1.5.01.000",
+                "Debe": "174.309,84",
+                "Haber": "",
+            },
+            {
+                "Fecha": "30/09/2026",
+                "Orden": 2,
+                "Leyenda": "Compras ARCA septiembre 2026",
+                "Número Asiento": 1,
+                "Tipo Cód.": "HIVC",
+                "Cuenta Cód.": "2.1.1.01.001",
+                "Debe": "",
+                "Haber": "174.309,84",
+            },
+        ]
+
     def test_link_downloads_xlsx_more_than_once(self):
         from datetime import date
         from io import BytesIO
@@ -678,31 +707,15 @@ class TestHolistorDownloadLink(unittest.TestCase):
         link = publish_xlsx(
             b"",
             "holistor_asientos.xlsx",
-            sheet_rows=[
-                {
-                    "Fecha": "30/09/2026",
-                    "Orden": 1,
-                    "Leyenda": "Compras ARCA septiembre 2026",
-                    "Número Asiento": 1,
-                    "Tipo Cód.": "HIVC",
-                    "Cuenta Cód.": "1.1.5.01.000",
-                    "Debe": "174.309,84",
-                    "Haber": "",
-                },
-                {
-                    "Fecha": "30/09/2026",
-                    "Orden": 2,
-                    "Leyenda": "Compras ARCA septiembre 2026",
-                    "Número Asiento": 1,
-                    "Tipo Cód.": "HIVC",
-                    "Cuenta Cód.": "2.1.1.01.001",
-                    "Debe": "",
-                    "Haber": "174.309,84",
-                },
-            ],
+            sheet_rows=self._sample_rows(),
         )
         self.assertNotIn("download_ttl_seconds", link)
         url = link["download_url"]
+        self.assertIn("/api/holistor/asientos/d/", url)
+        # URL corta: sin JWT enorme en el path
+        short_tail = url.split("/api/holistor/asientos/d/", 1)[1]
+        self.assertLess(len(short_tail), 40)
+        self.assertNotIn(".", short_tail)
         path = url[url.index("/api/holistor/") :]
         client = TestClient(app)
         first = client.get(path)
@@ -734,6 +747,44 @@ class TestHolistorDownloadLink(unittest.TestCase):
         self.assertEqual(ws.cell(3, 2).value, 1)
         self.assertEqual(ws.cell(2, 4).value, 1)
         self.assertEqual(ws.cell(3, 4).value, 1)
+
+    def test_long_token_route_still_works(self):
+        """Compat: GET /api/holistor/asientos/{token} con JWT largo."""
+        import time
+
+        from fastapi.testclient import TestClient
+
+        from facturia_matching.main import app
+        from facturia_matching.mcp.holistor_download import (
+            _LINK_TTL_SEC,
+            _sheet_rows,
+            register_short_link,
+        )
+        from facturia_matching.mcp.oauth_as import sign_payload
+
+        rows = _sheet_rows(self._sample_rows())
+        token = sign_payload(
+            {
+                "typ": "holistor_xlsx",
+                "fn": "holistor_asientos.xlsx",
+                "rows": rows,
+                "exp": int(time.time()) + _LINK_TTL_SEC,
+            }
+        )
+        # No registrar short: la ruta larga debe bastar sola.
+        self.assertGreater(len(token), 80)
+        client = TestClient(app)
+        resp = client.get(f"/api/holistor/asientos/{token}")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.content.startswith(b"PK"))
+        # short desconocido → 404
+        miss = client.get("/api/holistor/asientos/d/does-not-exist")
+        self.assertEqual(miss.status_code, 404)
+        # registrar y bajar por corto
+        sid = register_short_link(token)
+        short = client.get(f"/api/holistor/asientos/d/{sid}")
+        self.assertEqual(short.status_code, 200)
+        self.assertEqual(short.content, resp.content)
 
 
 class TestProcessListShape(unittest.TestCase):
