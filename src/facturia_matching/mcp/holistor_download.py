@@ -45,17 +45,36 @@ _MESES = (
 )
 
 
-def decir_asiento_listo(year_month: Optional[str] = None) -> str:
-    """Frase para el contador: el Excel está armado y el link lo descarga."""
-    raw = (year_month or "").strip()
-    cuando = "ese período"
-    if len(raw) >= 7 and raw[4] == "-":
+def _label_year_month(raw: str) -> str:
+    text = (raw or "").strip()
+    if len(text) >= 7 and text[4] == "-":
         try:
-            mes = int(raw[5:7])
+            mes = int(text[5:7])
         except ValueError:
             mes = 0
         if 1 <= mes <= 12:
-            cuando = f"{_MESES[mes - 1]} {raw[:4]}"
+            return f"{_MESES[mes - 1]} {text[:4]}"
+    return ""
+
+
+def decir_asiento_listo(
+    year_month: Optional[str] = None,
+    *,
+    meses: Optional[List[str]] = None,
+) -> str:
+    """Frase para el contador: el Excel está armado y el link lo descarga."""
+    month_keys = [str(m).strip() for m in (meses or []) if str(m).strip()]
+    if not month_keys and (year_month or "").strip():
+        month_keys = [(year_month or "").strip()]
+    if len(month_keys) > 1:
+        labels = [_label_year_month(m) or m for m in month_keys]
+        cuando = ", ".join(labels)
+        return (
+            f"Los asientos ({cuando}) están armados en un solo Excel. "
+            "Abrí el link para descargar el Excel. "
+            "En Holistor se importa a mano: Útiles → Importar → Asiento."
+        )
+    cuando = _label_year_month(month_keys[0] if month_keys else "") or "ese período"
     return (
         f"El asiento de {cuando} está armado. "
         "Abrí el link para descargar el Excel. "

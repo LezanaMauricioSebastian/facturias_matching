@@ -184,9 +184,16 @@ def holistor_asiento_filename(
     fecha: Optional[date] = None,
     fecha_s: Optional[str] = None,
     year_month: Optional[str] = None,
+    meses: Optional[Sequence[str]] = None,
     ext: str = "xlsx",
 ) -> str:
-    """Nombre de descarga: ``holistor_asiento_febrero.xlsx``."""
+    """Nombre de descarga: un mes → ``holistor_asiento_febrero.xlsx``; varios → ``holistor_asientos.xlsx``."""
+    suffix = (ext or "xlsx").lstrip(".") or "xlsx"
+    month_keys = [str(m).strip() for m in (meses or ()) if str(m).strip()]
+    if len(month_keys) > 1:
+        return f"holistor_asientos.{suffix}"
+    if len(month_keys) == 1 and not year_month:
+        year_month = month_keys[0]
     d = fecha
     if d is None and fecha_s:
         d = parse_date(fecha_s)
@@ -197,7 +204,6 @@ def holistor_asiento_filename(
         except ValueError:
             d = None
     mes = mes_nombre(d) if d else "asiento"
-    suffix = (ext or "xlsx").lstrip(".") or "xlsx"
     return f"holistor_asiento_{mes}.{suffix}"
 
 
@@ -516,6 +522,18 @@ def _row_amounts(row: Mapping[str, Any]) -> Tuple[Decimal, Decimal, Decimal]:
     return total, neto, iva
 
 
+def _group_rows_by_month(
+    rows: Sequence[Mapping[str, Any]],
+) -> Dict[Tuple[int, int], List[Mapping[str, Any]]]:
+    by_month: Dict[Tuple[int, int], List[Mapping[str, Any]]] = {}
+    for row in rows:
+        d = parse_date(row.get("fecha") or row.get("Fecha") or row.get("invoice_date"))
+        if not d:
+            continue
+        by_month.setdefault((d.year, d.month), []).append(row)
+    return by_month
+
+
 def build_asiento_resumen_compras(
     rows: Sequence[Mapping[str, Any]],
     *,
@@ -533,10 +551,11 @@ def build_asiento_resumen_compras(
     plan: Optional[str] = None,
     company_id: Optional[int | str] = None,
 ) -> BuildResult:
-    """Agrega filas clasificadas a un asiento resumen Holistor (un mes).
+    """Agrega filas clasificadas a asiento(s) resumen Holistor.
 
-    year_month: ``YYYY-MM`` para filtrar; si None usa todas las filas con fecha parseable
-    y toma el mes de la primera / de ``fecha``.
+    year_month: ``YYYY-MM`` para un solo mes. Si None, arma **todos** los meses
+    del preview en un solo resultado (varios asientos / números / fechas) listo
+    para un único XLSX de Importar → Asiento.
 
     ``plan`` / ``empresa`` eligen el plan de cuentas (Sheets FacturIA o fallback local).
     Sin empresa ni plan se usa el plan legado (demo / ``HOLISTOR_PLAN_CUENTAS``).
@@ -557,6 +576,57 @@ def build_asiento_resumen_compras(
             return result
         plan_path = resolved
         plan_slug = str(rec["slug"])
+
+    # Sin year_month: un asiento por mes, mismo archivo (Holistor separa por fecha/número).
+    if not (year_month or "").strip():
+        by_month = _group_rows_by_month(rows)
+        if len(by_month) > 1:
+            merged = BuildResult()
+            month_keys: List[str] = []
+            start_n = int(numero_asiento or 1)
+            for offset, ((y, m), month_rows) in enumerate(sorted(by_month.items())):
+                ym = f"{y:04d}-{m:02d}"
+                month_keys.append(ym)
+                part = build_asiento_resumen_compras(
+                    month_rows,
+                    padron=padron,
+                    numero_asiento=start_n + offset,
+                    tipo_cod=tipo_cod,
+                    leyenda=leyenda,
+                    proveedores_cuenta=proveedores_cuenta,
+                    iva_cuenta=iva_cuenta,
+                    default_cuenta=default_cuenta,
+                    year_month=ym,
+                    plan_path=plan_path,
+                    company_id=company_id,
+                )
+                merged.lines.extend(part.lines)
+                merged.warnings.extend(part.warnings)
+                merged.unclassified.extend(part.unclassified)
+                if not plan_slug:
+                    plan_slug = str((part.totals or {}).get("empresa") or "")
+            debe = sum((ln.debe for ln in merged.lines), Decimal("0"))
+            haber = sum((ln.haber for ln in merged.lines), Decimal("0"))
+            first = month_keys[0]
+            last = month_keys[-1]
+            merged.totals = {
+                "debe": format_holistor_money(debe),
+                "haber": format_holistor_money(haber),
+                "diferencia": format_holistor_money(debe - haber),
+                "fecha": (merged.lines[0].fecha if merged.lines else ""),
+                "leyenda": leyenda or f"Compras ARCA {first} a {last}",
+                "tipo_cod": (tipo_cod or default_tipo_asiento()).strip() or "HIVC",
+                "filas_origen": str(sum(len(v) for v in by_month.values())),
+                "empresa": plan_slug,
+                "meses": ",".join(month_keys),
+                "asientos": str(len(month_keys)),
+            }
+            if debe != haber:
+                merged.warnings.append(
+                    f"Asiento descuadrado: Debe {merged.totals['debe']} ≠ Haber {merged.totals['haber']}"
+                )
+            return merged
+
     tipo = (tipo_cod or default_tipo_asiento()).strip() or "HIVC"
     prov_cta = cuenta_cod_sin_rotulo(proveedores_cuenta or default_proveedores_cuenta(plan_path))
     iva_cta = cuenta_cod_sin_rotulo(iva_cuenta or default_iva_cuenta(plan_path))
@@ -759,6 +829,11 @@ def build_asiento_resumen_compras(
     result.lines = lines
     debe = sum((ln.debe for ln in lines), Decimal("0"))
     haber = sum((ln.haber for ln in lines), Decimal("0"))
+    ym_key = ""
+    if year_month and inferred_month:
+        ym_key = f"{inferred_month[0]:04d}-{inferred_month[1]:02d}"
+    elif inferred_month:
+        ym_key = f"{inferred_month[0]:04d}-{inferred_month[1]:02d}"
     result.totals = {
         "debe": format_holistor_money(debe),
         "haber": format_holistor_money(haber),
@@ -768,6 +843,8 @@ def build_asiento_resumen_compras(
         "tipo_cod": tipo,
         "filas_origen": str(len(filtered)),
         "empresa": plan_slug,
+        "meses": ym_key,
+        "asientos": "1" if lines else "0",
     }
     if debe != haber:
         result.warnings.append(

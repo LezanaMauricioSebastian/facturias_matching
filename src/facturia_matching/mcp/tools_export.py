@@ -270,17 +270,21 @@ def tool_download_holistor_asientos(
     plan: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Arma el asiento de Holistor de un mes y deja el link del Excel.
+    Arma el asiento Holistor del preview y deja un solo link del Excel.
     Este es el tool para armar el asiento (armar_asiento_holistor).
+
+    Por defecto (sin ``year_month``) incluye **todos** los meses del preview
+    en un único XLSX (varios asientos / fechas / números). Solo pasá
+    ``year_month=YYYY-MM`` si el contador pide un mes explícito.
 
     Preferí preview_id del preview_invoice_match — Holistor no usa
     confirm_invoice_preview. confirmation_token sigue valiendo si ya lo tenés.
     En Holistor el Importar sigue siendo manual: Útiles → Importar → Asiento.
 
     Al contador hablale en español y decile que estás armando el asiento.
-    La palabra "descargar" solo va al dar el link del Excel (``download_url``):
-    "Abrí el link para descargar el Excel". Si la respuesta trae ``decir``,
-    decile eso y el link.
+    Una sola llamada, un solo ``download_url``. La palabra "descargar" solo
+    va al dar ese link: "Abrí el link para descargar el Excel". Si la
+    respuesta trae ``decir``, decile eso y el link.
 
     ``empresa`` y/o ``plan`` eligen el plan de cuentas (integración Sheets de
     FacturIA). ``plan`` toma precedencia sobre el plan activo de la sesión.
@@ -359,20 +363,26 @@ def tool_download_holistor_asientos(
 
     raw = xlsx_bytes or b""
     b64 = _api().bytes_as_base64(raw)
-    from facturia_matching.mcp.holistor_download import publish_xlsx
+    from facturia_matching.mcp.holistor_download import decir_asiento_listo, publish_xlsx
     from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
 
     totals = (preview or {}).get("totals") if isinstance(preview, dict) else None
+    meses_raw = ""
+    if isinstance(totals, dict):
+        meses_raw = str(totals.get("meses") or "")
+    meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
+    if year_month and not meses:
+        meses = [str(year_month).strip()]
     fname = holistor_asiento_filename(
         fecha_s=(totals or {}).get("fecha") if isinstance(totals, dict) else None,
         year_month=year_month,
+        meses=meses,
     )
     link = publish_xlsx(
         raw,
         fname,
         sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
     )
-    from facturia_matching.mcp.holistor_download import decir_asiento_listo
 
     return {
         "ok": True,
@@ -386,10 +396,11 @@ def tool_download_holistor_asientos(
         "content_type": ctype,
         "filename": link.get("filename") or fname,
         "download_url": link.get("download_url") or "",
-        "decir": decir_asiento_listo(year_month),
+        "decir": decir_asiento_listo(year_month, meses=meses),
         "message": (
-            "Decile al contador el texto de decir y el link del Excel "
+            "Decile al contador el texto de decir y el único link del Excel "
             "(download_url): ahí sí, 'Abrí el link para descargar el Excel'. "
+            "No armes un Excel por mes. "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El archivo no lleva esos paréntesis."
         ),

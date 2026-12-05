@@ -1022,14 +1022,18 @@ def export_holistor_asiento_parts(
     balanced = "1" if result.balanced else "0"
     from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
 
+    meses_raw = str((result.totals or {}).get("meses") or "")
+    meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
     fname_xlsx = holistor_asiento_filename(
         fecha_s=(result.totals or {}).get("fecha"),
         year_month=body.year_month,
+        meses=meses,
         ext="xlsx",
     )
     fname_csv = holistor_asiento_filename(
         fecha_s=(result.totals or {}).get("fecha"),
         year_month=body.year_month,
+        meses=meses,
         ext="csv",
     )
     fmt = (body.format or "xlsx").strip().lower()

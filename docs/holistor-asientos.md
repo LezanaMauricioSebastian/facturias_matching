@@ -139,6 +139,8 @@ No es un asiento por factura. Se **agrega por mes**:
    **o** importes ya negativos. Los montos se normalizan a absoluto y se aplica
    el signo **una sola vez** (evitar doble negativo si Claude manda NC tipada + montos &lt; 0).
 
+Si el preview cubre varios meses, `build_asiento_resumen_compras` (sin `year_month`) arma **un asiento por mes** (fecha = fin de mes, `Número Asiento` / `Orden` 1..N) y los concatena en **un solo XLSX**. Holistor Importar → Asiento los separa. Con `year_month=YYYY-MM` se filtra a un mes.
+
 Cuentas de sistema: las del plan de la empresa elegida (en Tambo y GRUCA hoy coinciden: IVA `1.1.4.02.001`, Proveedores `2.1.1.01.001`). Override por request o env.
 
 Costo de ventas (margen 25–30%) queda **fuera** (siempre manual).
@@ -171,7 +173,7 @@ Fixture ejemplo: [`fixtures/holistor/padron_proveedores_cuentas.csv`](fixtures/h
 | Paths (package/env/docs) | `padron/holistor/paths.py` |
 | Export HTTP | `POST /api/padron-excel/holistor/asientos` (`padron_rows`, `include_xlsx_base64`) |
 | Preview FacturIA | `GET /api/padron-excel/entrega` si la hoja tiene Cuenta Cod + Debe + Haber: mismas líneas del resumen mensual, una por mes |
-| MCP | `preview_invoice_match(destination=holistor)` → `armar_asiento_holistor(preview_id=…)` (sin confirm; único nombre del tool, sin alias; el chat dice que arma el asiento y pasa el link). La palabra "download" / "descargar" solo se usa al dar el link del Excel (`download_url`: "Abrí el link para descargar el Excel"). Atajo `export_holistor_asientos` → preview + `xlsx_base64` |
+| MCP | `preview_invoice_match(destination=holistor)` → **una sola** `armar_asiento_holistor(preview_id=…)` sin `year_month` (todos los meses del preview en un XLSX; Holistor separa asientos por fecha/número). `year_month=YYYY-MM` solo si el contador pide un mes. Único nombre del tool, sin alias; el chat dice que arma el asiento y pasa **un** link. La palabra "download" / "descargar" solo se usa al dar ese link (`download_url`: "Abrí el link para descargar el Excel"). Atajo `export_holistor_asientos` → preview + `xlsx_base64` |
 | Link descarga | `GET /api/holistor/asientos/{token}` reconstruye el XLSX con `lines_to_xlsx_bytes` (fecha Excel, cuenta sin puntos, montos ≥ 0). No volcar `as_dict()` crudo: Holistor Validar lo rechaza |
 
 Cuentas de sistema (proveedores / IVA / default) y plan: env `HOLISTOR_*` o parámetros por request. El plan demo en package no es obligatorio si el estudio manda códigos válidos; sin plan cargado no se emiten warnings falsos de “no imputable”.

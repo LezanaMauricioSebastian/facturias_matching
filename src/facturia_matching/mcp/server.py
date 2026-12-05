@@ -93,9 +93,11 @@ palabra (caja, banco, IVA, proveedores, etc.). Si necesitás buscar cuentas
 adicionales, pasá todos los términos juntos en UNA sola llamada:
 search_holistor_cuenta(queries=["termino1", "termino2", ...], empresa=...).
 En el mismo turno, con la empresa/plan ya elegidos:
-armar_asiento_holistor(preview_id=…, empresa=…, plan=…) una vez por mes
-(year_month=YYYY-MM). Mostrá lines, totales, plan usado y el link del Excel
-(ahí sí: "Abrí el link para descargar el Excel").
+UNA sola llamada armar_asiento_holistor(preview_id=…, empresa=…, plan=…)
+sin year_month: arma todos los meses del preview en un solo Excel y un solo
+download_url. Solo pasá year_month=YYYY-MM si el contador pide un mes.
+Mostrá lines, totales, plan usado y ese único link
+(ahí sí: "Abrí el link para descargar el Excel"). No armes un Excel por mes.
 Cada cuenta en el chat va como código (nombre): el nombre es cuenta_nombre,
 por ejemplo 1.1.5.01.000 (Mercaderías). El Excel no lleva esos paréntesis:
 Cuenta Cód. es solo el código. El Importar dentro de Holistor es manual.
@@ -158,12 +160,14 @@ Con process_number (pegado o ya conocido) y destination ya elegido:
    - planilla → append_gastos_sheet
    - holistor → armar_asiento_holistor(preview_id=…) sin confirm
      (arma el Excel y deja el link; el Importar en Holistor es manual)
-Atajo Holistor (mes ya en rows + padrón del estudio):
-  export_holistor_asientos(rows=…, padron_rows=…, year_month=YYYY-MM, include_xlsx=true).
-  Mostrá lines, totales y download_url. En el chat, cada cuenta es
-  código (cuenta_nombre). El Excel no lleva los paréntesis.
-  xlsx_base64 queda de respaldo. No armes planillas inventadas ni tablas
-  “sin clasificar” como entregable — eso va en unclassified del JSON.
+Atajo Holistor (rows + padrón del estudio):
+  export_holistor_asientos(rows=…, padron_rows=…, include_xlsx=true)
+  sin year_month (todos los meses en un Excel). year_month=YYYY-MM solo
+  si pide un mes. Mostrá lines, totales y un solo download_url.
+  En el chat, cada cuenta es código (cuenta_nombre). El Excel no lleva
+  los paréntesis. xlsx_base64 queda de respaldo. No armes planillas
+  inventadas ni tablas “sin clasificar” como entregable — eso va en
+  unclassified del JSON.
 Nunca inventes impuestos ni partner_id. Odoo/CSV/planilla: nunca cierres sin
 confirmation_token. Holistor: cerrá con preview_id, sin confirm.
 upload_invoice_process solo si el usuario te pasa una file_url corta explícita.

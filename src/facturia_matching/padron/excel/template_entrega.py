@@ -189,66 +189,22 @@ def _holistor_asiento_rows(
     from facturia_matching.padron.holistor.holistor_asientos import (
         build_asiento_resumen_compras,
         format_holistor_money,
-        parse_date,
         resolve_padron,
     )
 
     source = [_factura_to_asiento_row(fac if isinstance(fac, dict) else {}) for fac in facturas or []]
-    by_month: Dict[tuple, List[Dict[str, Any]]] = {}
-    for row in source:
-        parsed = parse_date(row.get("fecha"))
-        if not parsed:
-            continue
-        by_month.setdefault((parsed.year, parsed.month), []).append(row)
-
     tipo = _static_value(columns, "tipo cod") or None
     leyenda = _static_value(columns, "leyenda") or None
     padron = resolve_padron(use_default_file=True)
-    lines = []
-    for numero, (year, month) in enumerate(sorted(by_month), start=1):
-        built = build_asiento_resumen_compras(
-            by_month[(year, month)],
-            padron=padron,
-            numero_asiento=numero,
-            tipo_cod=tipo,
-            leyenda=leyenda,
-            year_month=f"{year:04d}-{month:02d}",
-        )
-        lines.extend(built.lines)
-
-    # #region agent log
-    try:
-        import json as _json
-        import time as _time
-
-        with open(
-            "/home/cdlezana/Downloads/Trabajo/facturia-matching-ui/.cursor/debug-7bff05.log",
-            "a",
-            encoding="utf-8",
-        ) as _fh:
-            _fh.write(
-                _json.dumps(
-                    {
-                        "sessionId": "7bff05",
-                        "hypothesisId": "H1",
-                        "location": "template_entrega.py:_holistor_asiento_rows",
-                        "message": "asiento proyectado",
-                        "data": {
-                            "facturas": len(source),
-                            "meses": len(by_month),
-                            "lineas": len(lines),
-                            "cuentas": [ln.cuenta_cod for ln in lines],
-                            "debe": [format_holistor_money(ln.debe) if ln.debe else "" for ln in lines],
-                            "haber": [format_holistor_money(ln.haber) if ln.haber else "" for ln in lines],
-                        },
-                        "timestamp": int(_time.time() * 1000),
-                    }
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
+    # Sin year_month: un asiento por mes en el mismo resultado (preview / Excel único).
+    built = build_asiento_resumen_compras(
+        source,
+        padron=padron,
+        numero_asiento=1,
+        tipo_cod=tipo,
+        leyenda=leyenda,
+    )
+    lines = list(built.lines)
 
     rows: List[Dict[str, str]] = []
     for ln in lines:

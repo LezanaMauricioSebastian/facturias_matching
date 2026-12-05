@@ -561,6 +561,61 @@ def test_holistor_asiento_filename_mes():
     assert holistor_asiento_filename(fecha=date(2026, 2, 28)) == "holistor_asiento_febrero.xlsx"
     assert holistor_asiento_filename(year_month="2026-03") == "holistor_asiento_marzo.xlsx"
     assert holistor_asiento_filename(fecha_s="31/01/2026", ext="csv") == "holistor_asiento_enero.csv"
+    assert (
+        holistor_asiento_filename(meses=["2026-01", "2026-02"]) == "holistor_asientos.xlsx"
+    )
+
+
+def test_asiento_multi_mes_un_solo_xlsx():
+    """Sin year_month: varios meses → varios asientos en un XLSX."""
+    from openpyxl import load_workbook
+
+    padron = resolve_padron(
+        padron_rows=[
+            {"cuit": "30712345678", "razon_social": "AGUIAR", "cuenta_cod": "1.1.5.01.000"},
+            {"cuit": "30787654321", "razon_social": "BOLS", "cuenta_cod": "4.2.2.03.000"},
+        ]
+    )
+    rows = [
+        {
+            "fecha": "15/01/2026",
+            "cuit": "30712345678",
+            "proveedor": "AGUIAR S.A.",
+            "neto": "10000",
+            "iva": "2100",
+            "total": "12100",
+        },
+        {
+            "fecha": "10/02/2026",
+            "cuit": "30787654321",
+            "proveedor": "BOLS PLUS S.R.L.",
+            "neto": "5000",
+            "iva": "1050",
+            "total": "6050",
+        },
+    ]
+    result = build_asiento_resumen_compras(rows, padron=padron)
+    assert result.balanced, result.warnings
+    assert result.totals.get("meses") == "2026-01,2026-02"
+    assert result.totals.get("asientos") == "2"
+    numeros = {ln.numero_asiento for ln in result.lines}
+    assert numeros == {1, 2}
+    fechas = {ln.fecha for ln in result.lines}
+    assert "31/01/2026" in fechas
+    assert "28/02/2026" in fechas
+    xlsx = lines_to_xlsx_bytes(result.lines)
+    wb = load_workbook(io.BytesIO(xlsx))
+    ws = wb["Asientos"]
+    # header + líneas de ambos meses
+    assert ws.max_row > 1
+    nums_xlsx = {ws.cell(r, 4).value for r in range(2, ws.max_row + 1)}
+    assert nums_xlsx == {1, 2}
+
+    solo_enero = build_asiento_resumen_compras(
+        rows, padron=padron, year_month="2026-01"
+    )
+    assert solo_enero.totals.get("meses") == "2026-01"
+    assert {ln.fecha for ln in solo_enero.lines} == {"31/01/2026"}
 
 
 def test_arca_shape_factura_b_y_nc_b():

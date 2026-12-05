@@ -263,9 +263,12 @@ def tool_export_holistor_asientos(
     """
     Arma el asiento resumen Holistor (Importar → Asientos) para cualquier estudio.
 
-    Pasá ``rows`` (facturas del mes) y preferí ``padron_rows`` con el mapeo
+    Pasá ``rows`` (facturas del período) y preferí ``padron_rows`` con el mapeo
     proveedor→cuenta del estudio:
       [{cuit, razon_social, cuenta_cod, cuenta_nombre}, ...]
+
+    Sin ``year_month`` arma **todos** los meses de ``rows`` en un solo XLSX
+    (varios asientos). Solo pasá ``year_month=YYYY-MM`` si pedís un mes.
 
     Notas de crédito: en cada row poné ``tipo_comprobante="Nota de Crédito"``
     o ``es_nc=true`` (montos en positivo). Si mandás montos negativos, también
@@ -282,9 +285,9 @@ def tool_export_holistor_asientos(
     Con ``include_xlsx=true`` (default) devolvé ``xlsx_base64`` listo para que el
     contador lo baje y lo suba en Holistor Útiles → Importar → Asiento.
 
-    Mostrá siempre las ``lines`` (Debe / Haber) y los totales.
-    En el chat, cada cuenta es código (cuenta_nombre). El Excel no lleva
-    esos paréntesis: Cuenta Cód. es solo el código.
+    Mostrá siempre las ``lines`` (Debe / Haber) y los totales; un solo
+    ``download_url``. En el chat, cada cuenta es código (cuenta_nombre). El
+    Excel no lleva esos paréntesis: Cuenta Cód. es solo el código.
     No armes planillas inventadas ni secciones de “sin clasificar” como entregable:
     el entregable es el XLSX de asiento (hojas Asientos + Tipos de asiento).
     """
@@ -348,12 +351,17 @@ def tool_export_holistor_asientos(
         "padron_rows" if padron_rows else ("default_file" if padron else "empty")
     )
     if include_xlsx:
-        from facturia_matching.mcp.holistor_download import publish_xlsx
+        from facturia_matching.mcp.holistor_download import decir_asiento_listo, publish_xlsx
 
         raw = lines_to_xlsx_bytes(result.lines)
+        meses_raw = str((result.totals or {}).get("meses") or "")
+        meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
+        if year_month and not meses:
+            meses = [str(year_month).strip()]
         fname = holistor_asiento_filename(
             fecha_s=(result.totals or {}).get("fecha"),
             year_month=year_month,
+            meses=meses,
         )
         payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
         payload["filename"] = fname
@@ -364,12 +372,12 @@ def tool_export_holistor_asientos(
                 sheet_rows=[ln.as_dict() for ln in result.lines],
             )
         )
-        from facturia_matching.mcp.holistor_download import decir_asiento_listo
 
-        payload["decir"] = decir_asiento_listo(year_month)
+        payload["decir"] = decir_asiento_listo(year_month, meses=meses)
         payload["next_step"] = (
-            "Decile el texto de decir y el link del Excel (ahí sí: "
+            "Decile el texto de decir y el único link del Excel (ahí sí: "
             "'Abrí el link para descargar el Excel'). "
+            "No armes un Excel por mes. "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis. "
             "Si balanced=true, ese archivo va a Holistor → Útiles → Importar → Asiento → Validar. "

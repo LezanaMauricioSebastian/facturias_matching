@@ -491,10 +491,11 @@ def _preview_next_step(dest: str, close_hint: str) -> str:
     if dest == DESTINATION_HOLISTOR:
         return (
             "No preguntes cuentas ni OK. No llames confirm_invoice_preview. "
-            "En este turno armar_asiento_holistor(preview_id=…) "
-            "una vez por mes (year_month=YYYY-MM). "
+            "En este turno UNA sola llamada armar_asiento_holistor(preview_id=…) "
+            "sin year_month (todos los meses en un Excel y un solo download_url). "
+            "year_month=YYYY-MM solo si el contador pide un mes. "
             "Decí que estás armando el asiento. "
-            "Mostrá lines, totales y el link (\"Abrí el link para descargar el Excel\"). "
+            "Mostrá lines, totales y el único link (\"Abrí el link para descargar el Excel\"). "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis."
         )
@@ -725,10 +726,12 @@ def tool_confirm_invoice_preview(preview_id: str) -> Dict[str, Any]:
                     "El pedido ya es el OK."
                 ),
                 "next_step": (
-                    "Llamá armar_asiento_holistor(preview_id="
-                    f"{preview_id}) una vez por mes (year_month=YYYY-MM). "
+                    "UNA sola llamada armar_asiento_holistor(preview_id="
+                    f"{preview_id}) sin year_month (todos los meses en un Excel). "
+                    "year_month=YYYY-MM solo si pide un mes. "
                     "Decí que estás armando el asiento. "
-                    "Mostrá lines, totales y el link (\"Abrí el link para descargar el Excel\"). "
+                    "Mostrá lines, totales y el único link "
+                    "(\"Abrí el link para descargar el Excel\"). "
                     "En el chat, cada cuenta es código (cuenta_nombre). "
                     "El Excel no lleva esos paréntesis."
                 ),

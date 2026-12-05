@@ -145,6 +145,9 @@ class TestPreviewGapsByDestination(unittest.TestCase):
         self.assertIn("factura B", summary["ask_user"])
         self.assertIn("No le preguntes", summary["ask_user"])
         self.assertIn("armar_asiento_holistor(preview_id=", summary["ask_user"])
+        self.assertIn("UNA sola llamada", summary["ask_user"])
+        self.assertIn("sin year_month", summary["ask_user"])
+        self.assertNotIn("una vez por mes", summary["ask_user"])
         self.assertIn("No llames confirm_invoice_preview", summary["ask_user"])
         self.assertNotIn(
             "confirm_invoice_preview y armar_asiento_holistor",
@@ -351,7 +354,7 @@ class TestDestinationGate(unittest.TestCase):
             )
             self.assertTrue(out["ok"], out)
             self.assertIn("está armado", out["decir"])
-            # preview_id no se consume: se puede armar otro mes
+            # preview_id no se consume: year_month opcional para un mes explícito
             out2 = tools_export.tool_download_holistor_asientos(
                 preview_id=rec.preview_id, year_month="2026-03", empresa="tambo"
             )
@@ -373,6 +376,9 @@ class TestDestinationGate(unittest.TestCase):
             self.assertTrue(out.get("skipped_confirm"))
             self.assertNotIn("confirmation_token", out)
             self.assertIn("armar_asiento_holistor(preview_id=", out["next_step"])
+            self.assertIn("UNA sola llamada", out["next_step"])
+            self.assertIn("sin year_month", out["next_step"])
+            self.assertNotIn("una vez por mes", out["next_step"])
 
     def test_portable_token_keeps_destination(self):
         a = ConfirmStore(secret="shared-dest")
