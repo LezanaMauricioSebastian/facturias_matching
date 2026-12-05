@@ -491,9 +491,10 @@ def _preview_next_step(dest: str, close_hint: str) -> str:
     if dest == DESTINATION_HOLISTOR:
         return (
             "No preguntes cuentas ni OK. No llames confirm_invoice_preview. "
-            "En este turno download_holistor_asientos(preview_id=…) "
+            "En este turno armar_asiento_holistor(preview_id=…) "
             "una vez por mes (year_month=YYYY-MM). "
-            "Mostrá lines, totales y download_url. "
+            "Decí que estás armando el asiento. "
+            "Mostrá lines, totales y el link (\"Abrí el link para descargar el Excel\"). "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis."
         )
@@ -707,7 +708,7 @@ def tool_confirm_invoice_preview(preview_id: str) -> Dict[str, Any]:
     """
     El contador confirmó que el preview está bien (Odoo / CSV / planilla).
     Devuelve confirmation_token de un solo uso para el tool de cierre.
-    Holistor no usa este tool: download_holistor_asientos(preview_id=...).
+    Holistor no usa este tool: armar_asiento_holistor(preview_id=...).
     """
     try:
         rec = _store.get_preview(preview_id)
@@ -724,9 +725,10 @@ def tool_confirm_invoice_preview(preview_id: str) -> Dict[str, Any]:
                     "El pedido ya es el OK."
                 ),
                 "next_step": (
-                    "Llamá download_holistor_asientos(preview_id="
+                    "Llamá armar_asiento_holistor(preview_id="
                     f"{preview_id}) una vez por mes (year_month=YYYY-MM). "
-                    "Mostrá lines, totales y download_url. "
+                    "Decí que estás armando el asiento. "
+                    "Mostrá lines, totales y el link (\"Abrí el link para descargar el Excel\"). "
                     "En el chat, cada cuenta es código (cuenta_nombre). "
                     "El Excel no lleva esos paréntesis."
                 ),

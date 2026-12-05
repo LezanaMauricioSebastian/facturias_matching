@@ -240,8 +240,8 @@ def tool_select_holistor_plan(
             "Usá cuentas_sistema_detalle y cuentas_frecuentes directamente sin buscarlas una por una. "
             "Si necesitás otras cuentas, llamá search_holistor_cuenta(queries=[...], empresa="
             + target_empresa
-            + ") en una sola llamada. Para generar el asiento, llamá download_holistor_asientos "
-            "o export_holistor_asientos."
+            + ") en una sola llamada. Para generar el asiento, llamá armar_asiento_holistor "
+            "o export_holistor_asientos. Al contador decile que armás el asiento."
         ),
     }
 
@@ -274,7 +274,9 @@ def tool_export_holistor_asientos(
     ``empresa`` y/o ``plan`` eligen el plan de cuentas (integración Sheets de
     FacturIA, p. ej. ``plan_cuentas_tambo``). Si pasás ``plan`` toma precedencia;
     si se eligió un plan con ``select_holistor_plan`` para esa empresa, se usa
-    ese. Si falta o es ambiguo, devolvé ``needs_empresa`` / ``needs_plan``.
+    ese. Si falta o es ambiguo, no armes el Excel: devolvé la lista y ``decir``.
+    Al contador decile solo ``decir``, en español. No menciones needs_empresa
+    ni needs_plan.
 
     Sin ``padron_rows`` usa el padrón default del server (package/env) si existe.
     Con ``include_xlsx=true`` (default) devolvé ``xlsx_base64`` listo para que el
@@ -362,17 +364,20 @@ def tool_export_holistor_asientos(
                 sheet_rows=[ln.as_dict() for ln in result.lines],
             )
         )
+        from facturia_matching.mcp.holistor_download import decir_asiento_listo
+
+        payload["decir"] = decir_asiento_listo(year_month)
         payload["next_step"] = (
-            "Mostrá lines, totales y download_url como link. "
+            "Decile el texto de decir y el link del Excel (ahí sí: "
+            "'Abrí el link para descargar el Excel'). "
             "En el chat, cada cuenta es código (cuenta_nombre). "
             "El Excel no lleva esos paréntesis. "
-            "Al abrirlo se descarga el Excel, sin espera. "
             "Si balanced=true, ese archivo va a Holistor → Útiles → Importar → Asiento → Validar. "
             "No inventes otra planilla y no menciones un vencimiento."
         )
     else:
         payload["next_step"] = (
             "Mostrá lines y totales. Para el XLSX pedí include_xlsx=true "
-            "o usá download_holistor_asientos(preview_id=...)."
+            "o usá armar_asiento_holistor(preview_id=...)."
         )
     return payload

@@ -68,7 +68,7 @@ def destination_choices() -> Dict[str, Any]:
                 "id": "holistor",
                 "label": "Holistor",
                 "destination": DESTINATION_HOLISTOR,
-                "tool": "download_holistor_asientos",
+                "tool": "armar_asiento_holistor",
             },
         ],
     }
@@ -87,7 +87,7 @@ def parse_destination_choice(raw: Optional[str]) -> Tuple[str, str]:
     if dest == DESTINATION_ODOO:
         return dest, "import_odoo_draft"
     if dest == DESTINATION_HOLISTOR:
-        return dest, "download_holistor_asientos"
+        return dest, "armar_asiento_holistor"
     if v in ("sheet", "sheets"):
         return dest, "append_gastos_sheet"
     return dest, "export_csv"
@@ -102,8 +102,10 @@ def next_step_after_confirm(destination: str) -> str:
         )
     if dest == DESTINATION_HOLISTOR:
         return (
-            "Llamá download_holistor_asientos(preview_id=...) "
-            "para el XLSX de Útiles → Importar → Asiento (el click final en Holistor es manual). "
+            "Llamá armar_asiento_holistor(preview_id=...) "
+            "para armar el Excel de Útiles → Importar → Asiento. "
+            "Pasale el link del Excel (ahí sí: 'Abrí el link para descargar el Excel'); "
+            "antes hablá de armar el asiento. "
             "No uses confirm_invoice_preview en Holistor."
         )
     return (
@@ -595,9 +597,11 @@ def build_match_preview(
             "No ofrezcas cuentas por proveedor ni una cuenta general. "
             "No llames confirm_invoice_preview (Holistor no lo usa). "
             "El plan de cuentas es la empresa Holistor (integraciones Sheets de FacturIA), "
-            "no la de la sesión. Si no la dijo o hay más de un plan, "
-            "download_holistor_asientos devuelve needs_empresa o needs_plan: "
-            "preguntá cuál de esa lista y reintentá (o llamá select_holistor_plan). "
+            "no la de la sesión. Al contador hablale en español: no menciones "
+            "needs_empresa ni needs_plan. La palabra descargar / download solo va "
+            "al dar el link del Excel; antes hablá de armar el asiento. Si no dijo el plan, armar_asiento_holistor(preview_id=...) "
+            "no arma el Excel y trae decir: decile solo eso y la lista, y reintentá "
+            "cuando elija (o llamá select_holistor_plan). "
             "Si el contador dice que el plan usado es incorrecto o pide listar planes, "
             "llamá list_holistor_planes(empresa=...) y ofrecé cambiarlo con select_holistor_plan. "
             "Si pide agregar el plan de otra empresa o la empresa no existe, NO busques cuentas "
@@ -612,8 +616,9 @@ def build_match_preview(
             "Si el subtotal y el IVA están en 0 y hay total, es factura B: "
             "seguí igual, el total va entero al gasto. "
             "En este turno, con la empresa ya elegida: "
-            "download_holistor_asientos(preview_id=...) una vez por mes. "
-            "Mostrá lines, totales y download_url. "
+            "armar_asiento_holistor(preview_id=...) una vez por mes. "
+            "Decí que estás armando el asiento. "
+            "Mostrá lines, totales y el link (\"Abrí el link para descargar el Excel\"). "
             "En el chat, cada cuenta es código (cuenta_nombre), "
             "por ejemplo 1.1.5.01.000 (Mercaderías). "
             "El Excel no lleva esos paréntesis."

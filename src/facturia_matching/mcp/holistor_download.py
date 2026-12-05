@@ -1,4 +1,4 @@
-"""Link para bajar el XLSX del asiento Holistor.
+"""Link para descargar el XLSX del asiento Holistor.
 
 El token lleva las filas firmadas. Cualquier instancia arma el Excel al
 abrirlo, se puede clickear más de una vez y no hay una espera previa.
@@ -28,6 +28,39 @@ from facturia_matching.padron.holistor.holistor_asientos import (
 router = APIRouter(tags=["holistor-download"])
 
 _LINK_TTL_SEC = 7 * 24 * 60 * 60
+
+_MESES = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def decir_asiento_listo(year_month: Optional[str] = None) -> str:
+    """Frase para el contador: el Excel está armado y el link lo descarga."""
+    raw = (year_month or "").strip()
+    cuando = "ese período"
+    if len(raw) >= 7 and raw[4] == "-":
+        try:
+            mes = int(raw[5:7])
+        except ValueError:
+            mes = 0
+        if 1 <= mes <= 12:
+            cuando = f"{_MESES[mes - 1]} {raw[:4]}"
+    return (
+        f"El asiento de {cuando} está armado. "
+        "Abrí el link para descargar el Excel. "
+        "En Holistor se importa a mano: Útiles → Importar → Asiento."
+    )
 
 
 def _public_base() -> str:

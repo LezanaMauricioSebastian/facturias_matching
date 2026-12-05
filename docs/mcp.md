@@ -11,7 +11,7 @@ No reemplaza OCR de FacturIA ni el pipeline de impuestos. Llama la API REST de e
 | `odoo` | `import_odoo_draft` | `POST /api/odoo/import` draft |
 | `csv`, `excel`, `pepe` | `export_csv` | CSV Pepe. Mismo id interno `excel` |
 | `planilla`, `sheet`, `sheets` | `append_gastos_sheet` | `POST /api/padron-excel/gastos/append`. Mismo id interno `excel` |
-| `holistor` | `download_holistor_asientos` | `POST /api/padron-excel/holistor/asientos` (XLSX + link de descarga) |
+| `holistor` | `armar_asiento_holistor` | `POST /api/padron-excel/holistor/asientos` (arma el Excel y deja el link) |
 | `miguitas` | `import_miguitas` | `POST /api/miguitas/import` (alta por API en Miguitas Gastos). Flujo propio, ver abajo |
 
 Si `destination` viene vacío, `preview_invoice_match` no arma el preview: devuelve las cuatro opciones (Odoo, CSV, planilla, Holistor). Preguntá. No asumas Odoo ni Holistor, tampoco en ARCA. Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
@@ -55,7 +55,7 @@ sequenceDiagram
   end
   alt destination holistor
     Note over Chat,MCP: Pedido = OK. Sin confirm_invoice_preview.
-    Chat->>MCP: download_holistor_asientos preview_id
+    Chat->>MCP: armar_asiento_holistor preview_id
   else odoo / csv / planilla
     Chat->>User: Datos correctos?
     User->>Chat: Si
@@ -86,9 +86,9 @@ Lo decide FacturIA (`GET /api/process`), no el matching en `127.0.0.1:8080`.
 
 Sin `confirmation_token` válido, los tools de cierre de Odoo/CSV/planilla **no escriben** (gate server-side). La firma del token se verifica antes de leer el destino. Si el cierre cae en otra instancia, recarga las filas y las compara con la firma del preview: si no coinciden, no escribe.
 
-Holistor: el pedido ya es el OK — **no** usa `confirm_invoice_preview`. Tras `preview_invoice_match(destination=holistor)` el cierre es `download_holistor_asientos(preview_id=…)` (un asiento por mes, `year_month=YYYY-MM`). El tool acepta `preview_id` (recomendado) o `confirmation_token` legado. Devuelve las líneas y `download_url`. Abrir ese link descarga `holistor_asientos.xlsx` (se puede volver a abrir). El click **Importar** en Holistor SaaS sigue siendo manual.
+Holistor: el pedido ya es el OK — **no** usa `confirm_invoice_preview`. Tras `preview_invoice_match(destination=holistor)` el cierre es `armar_asiento_holistor(preview_id=…)` (un asiento por mes, `year_month=YYYY-MM`). El tool acepta `preview_id` (recomendado) o `confirmation_token` legado. Devuelve las líneas, `decir` y `download_url`. El chat dice que el asiento está armado y pasa el link. Regla de lenguaje: la palabra "download" / "descargar" solo aparece al dar el link del Excel (`download_url`), por ejemplo "Abrí el link para descargar el Excel"; en cualquier otro momento (nombres de tools, chips, frases de estado) se habla de "armar el asiento". Hay un solo nombre de tool, `armar_asiento_holistor`, sin alias. El click **Importar** en Holistor SaaS sigue siendo manual. Al contador no se le nombran tools ni `needs_empresa` / `needs_plan`: si falta el plan, se le pregunta cuál de la lista (`decir`).
 
-ARCA no manda al link de subida: `start_arca_process` devuelve el `process_number` enseguida (`wait_seconds=0`) y pide el destino. En ese momento el proceso **no** está listo: el OCR puede seguir. Si FacturIA ya lo marcó `success`, no hay que esperar: `preview_invoice_match`. Holistor solo si el contador lo elige; ahí sí, en el mismo turno, preview → `download_holistor_asientos(preview_id=…)` (sin confirm). Si ya hay un proceso `success` con facturas para el mismo CUIT y fechas, el tool lo reutiliza y no vuelve a abrir AFIP. Un fallo reciente (login de AFIP por timeout) vuelve `ok: false` con el error: no es un período vacío y no se crea otro proceso. El preview de un proceso fallido devuelve `use_process_number` cuando existe ese success. Con destino Odoo el preview usa las filas del matching (las de la pantalla: proveedor y diario ya resueltos). Si el matching no tiene el proceso, usa el listado de FacturIA. Excel y Holistor siguen con el listado y solo caen al matching si ahí no hay facturas. En Cloud Run `FACTURIA_MATCHING_URL` es `http://127.0.0.1:8080` (el mismo proceso): lectura, conversión, import, CSV, planilla, Holistor y búsquedas van en proceso, no por HTTP, porque un request al propio worker se queda en read timeout y no es FacturIA. Con destino Holistor, el pedido ya es el OK: no se le pregunta por cuentas, CUIT ni tipo. Sin padrón el neto va a Mercaderías. Factura B con subtotal e IVA en 0 no es un error.
+ARCA no manda al link de subida: `start_arca_process` devuelve el `process_number` enseguida (`wait_seconds=0`) y pide el destino. En ese momento el proceso **no** está listo: el OCR puede seguir. Si FacturIA ya lo marcó `success`, no hay que esperar: `preview_invoice_match`. Holistor solo si el contador lo elige; ahí sí, en el mismo turno, preview → `armar_asiento_holistor(preview_id=…)` (sin confirm). Si ya hay un proceso `success` con facturas para el mismo CUIT y fechas, el tool lo reutiliza y no vuelve a abrir AFIP. Un fallo reciente (login de AFIP por timeout) vuelve `ok: false` con el error: no es un período vacío y no se crea otro proceso. El preview de un proceso fallido devuelve `use_process_number` cuando existe ese success. Con destino Odoo el preview usa las filas del matching (las de la pantalla: proveedor y diario ya resueltos). Si el matching no tiene el proceso, usa el listado de FacturIA. Excel y Holistor siguen con el listado y solo caen al matching si ahí no hay facturas. En Cloud Run `FACTURIA_MATCHING_URL` es `http://127.0.0.1:8080` (el mismo proceso): lectura, conversión, import, CSV, planilla, Holistor y búsquedas van en proceso, no por HTTP, porque un request al propio worker se queda en read timeout y no es FacturIA. Con destino Holistor, el pedido ya es el OK: no se le pregunta por cuentas, CUIT ni tipo. Sin padrón el neto va a Mercaderías. Factura B con subtotal e IVA en 0 no es un error.
 
 `csv` y `planilla` son el mismo id interno `excel`, con distinto cierre: `csv` (y `excel` / `pepe`) → `export_csv`; `planilla` (y `sheet` / `sheets`) → `append_gastos_sheet`. El menú muestra las cuatro opciones. `normalize_destination` solo acepta `odoo`, `excel` y `holistor`; `csv` y `planilla` los resuelve `parse_destination_choice`.
 
@@ -122,7 +122,7 @@ La empresa sale de la sesión (`GET /api/users/getuserdata`), la de ese usuario.
 | `append_gastos_sheet` | Tras confirm excel: write-back al Sheet o al mismo `.xlsx` de Drive (Enviar al Sheet) |
 | `preview_miguitas` | Miguitas: matchea proveedor, tipo, alícuotas, categoría y centro de costo contra los maestros de Miguitas. No escribe |
 | `import_miguitas` | Miguitas: `POST /api/facturas` por comprobante importable. Exige `confirm=true`; omite duplicados; `ok: true` solo si creó al menos una y no hubo errores |
-| `download_holistor_asientos` | Holistor: `preview_id` + `empresa` y/o `plan` (precedencia: `plan` > selección activa de sesión > `empresa`) → líneas, `xlsx_base64` y `download_url`. Sin empresa o ambiguo: `needs_empresa` / `needs_plan` y no arma el XLSX. El chat muestra `código (cuenta_nombre)`; el XLSX no lleva los paréntesis |
+| `armar_asiento_holistor` | Holistor: `preview_id` + `empresa` y/o `plan` (precedencia: `plan` > selección activa de sesión > `empresa`) → líneas, `xlsx_base64`, `decir` y `download_url`. Sin empresa o ambiguo: `needs_empresa` / `needs_plan` y no arma el XLSX; el chat usa `decir`. El chat muestra `código (cuenta_nombre)`; el XLSX no lleva los paréntesis. Es el único nombre registrado del tool de asiento: no hay alias (`tool_download_holistor_asientos` es solo el nombre interno de la función Python) |
 | `export_holistor_asientos` | Asiento Holistor: `rows` + `padron_rows` + `empresa`/`plan` → lines, `xlsx_base64` y `download_url` |
 
 ## Endpoints FacturIA (ya documentados / integrados)
@@ -297,4 +297,4 @@ Tests: `tests/test_mcp_confirm.py`, `tests/test_mcp_destinations.py`, `tests/tes
 
 Foto o PDF: `prepare_invoice_upload` → link a FacturIA `/client/facturias`; el contador sube ahí y pega el `process_number`.
 
-ARCA / asiento Holistor: `start_arca_process` (sin salir del chat). Si el estado ya es `success`, no llames `wait_process_ready`: preview holistor → un `download_holistor_asientos` por mes, con `download_url`.
+ARCA / asiento Holistor: `start_arca_process` (sin salir del chat). Si el estado ya es `success`, no llames `wait_process_ready`: preview holistor → un `armar_asiento_holistor` por mes, con el link. Al contador: "estoy armando el asiento"; "descargar" solo al dar el link del Excel.

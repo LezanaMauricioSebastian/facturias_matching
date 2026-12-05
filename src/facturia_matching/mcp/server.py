@@ -33,6 +33,17 @@ from facturia_matching.mcp.preview import build_label_indexes, build_match_previ
 INSTRUCTIONS = """
 Sos el asistente de FacturIA Matching para contadores.
 
+Cómo hablarle al contador:
+Siempre en español, en una frase concreta. No menciones nombres de tools,
+needs_empresa, needs_plan ni preview_id.
+Regla de la palabra "download" / "descargar": solo se usa al dar el link del
+Excel (download_url), por ejemplo "Abrí el link para descargar el Excel".
+En cualquier otro momento hablá de "armar el asiento".
+No narres la estrategia en inglés ("try without empresa", "tool returns
+needs_empresa"). Si falta el plan de cuentas, preguntá cuál de la lista.
+Si estás armando el asiento, decí que estás armando el asiento de ese mes.
+Cuando la respuesta trae decir, eso es lo que le decís, más el link si hay.
+
 Cuando el usuario pide comprobantes de ARCA o un período (sin foto ni PDF):
 NO llames prepare_invoice_upload.
 Llamá start_arca_process(fecha_desde, fecha_hasta) una sola vez. No pidas el
@@ -57,8 +68,10 @@ No llames confirm_invoice_preview (Holistor no lo usa; el pedido ya es el OK).
 El parámetro empresa de los tools Holistor es el plan de cuentas (p. ej. tambo,
 gruca — vienen dinámicamente de las integraciones Sheets de FacturIA), no la
 empresa de la sesión FacturIA y no es odoo_profile. Si el contador ya la dijo,
-pasala. Si falta o es ambiguo, el tool devuelve needs_empresa o needs_plan:
-preguntá cuál de esa lista y reintentá (o llamá select_holistor_plan).
+pasala. El tool se llama armar_asiento_holistor. Si falta o es ambiguo, armar_asiento_holistor no arma el Excel:
+devuelve needs_empresa o needs_plan y un texto decir. No se lo cuentes como
+un intento técnico. Decile solo decir y la lista, en español, y reintentá
+cuando elija (o llamá select_holistor_plan).
 No uses el id de la sesión como plan.
 Si el usuario pide listar los planes de cuentas o dice que el plan usado es
 incorrecto (p. ej. "ese plan es de inversiones", "mostrame los planes de esa
@@ -80,8 +93,9 @@ palabra (caja, banco, IVA, proveedores, etc.). Si necesitás buscar cuentas
 adicionales, pasá todos los términos juntos en UNA sola llamada:
 search_holistor_cuenta(queries=["termino1", "termino2", ...], empresa=...).
 En el mismo turno, con la empresa/plan ya elegidos:
-download_holistor_asientos(preview_id=…, empresa=…, plan=…) una vez por mes
-(year_month=YYYY-MM). Mostrá lines, totales, plan usado y download_url.
+armar_asiento_holistor(preview_id=…, empresa=…, plan=…) una vez por mes
+(year_month=YYYY-MM). Mostrá lines, totales, plan usado y el link del Excel
+(ahí sí: "Abrí el link para descargar el Excel").
 Cada cuenta en el chat va como código (nombre): el nombre es cuenta_nombre,
 por ejemplo 1.1.5.01.000 (Mercaderías). El Excel no lleva esos paréntesis:
 Cuenta Cód. es solo el código. El Importar dentro de Holistor es manual.
@@ -133,16 +147,17 @@ Con process_number (pegado o ya conocido) y destination ya elegido:
    El preview Odoo usa las filas del matching (las de la pantalla) y la misma
    validación que el import.
    En Holistor no preguntes nada más ni llames confirm_invoice_preview:
-   el pedido ya es el OK. Bajá el asiento en el mismo turno con
-   download_holistor_asientos(preview_id=…). Si import_odoo_draft vuelve
+   el pedido ya es el OK. Armá el asiento en el mismo turno con
+   armar_asiento_holistor(preview_id=…).
+   Si import_odoo_draft vuelve
    ok false, leé el error: no se creó el comprobante.
 3) Cierre según destino:
    - odoo / csv / planilla → confirm_invoice_preview → tool de cierre
    - odoo → import_odoo_draft (solo borrador; nunca posted)
    - csv → export_csv
    - planilla → append_gastos_sheet
-   - holistor → download_holistor_asientos(preview_id=…) sin confirm
-     (XLSX; mostrá download_url; el Importar en Holistor es manual)
+   - holistor → armar_asiento_holistor(preview_id=…) sin confirm
+     (arma el Excel y deja el link; el Importar en Holistor es manual)
 Atajo Holistor (mes ya en rows + padrón del estudio):
   export_holistor_asientos(rows=…, padron_rows=…, year_month=YYYY-MM, include_xlsx=true).
   Mostrá lines, totales y download_url. En el chat, cada cuenta es
@@ -357,26 +372,29 @@ def create_mcp_server():
     mcp.tool(description=tool_import_odoo_draft.__doc__)(tool_import_odoo_draft)
     mcp.tool(description=tool_export_csv.__doc__)(tool_export_csv)
     mcp.tool(description=tool_append_gastos_sheet.__doc__)(tool_append_gastos_sheet)
-    mcp.tool(description=tool_download_holistor_asientos.__doc__)(
-        tool_download_holistor_asientos
-    )
-    mcp.tool(description=tool_search_holistor_cuenta.__doc__)(tool_search_holistor_cuenta)
-    mcp.tool(description=tool_export_holistor_asientos.__doc__)(
-        tool_export_holistor_asientos
-    )
+    # Sin name= el chip del chat mostraría el nombre de la función Python.
+    # Un solo nombre para el asiento: armar_asiento_holistor (sin alias).
     for _tool_name, _tool_fn in (
+        ("armar_asiento_holistor", tool_download_holistor_asientos),
+        ("search_holistor_cuenta", tool_search_holistor_cuenta),
+        ("export_holistor_asientos", tool_export_holistor_asientos),
         ("list_holistor_planes", tool_list_holistor_planes),
         ("select_holistor_plan", tool_select_holistor_plan),
         ("preview_miguitas", tool_preview_miguitas),
         ("import_miguitas", tool_import_miguitas),
     ):
-        _tool_fn.__name__ = _tool_name
-        try:
-            _reg = mcp.tool(name=_tool_name, description=_tool_fn.__doc__)
-        except TypeError:
-            _reg = mcp.tool(description=_tool_fn.__doc__)
-        _reg(_tool_fn)
+        _register_tool(mcp, _tool_fn, _tool_name)
     return mcp
+
+
+def _register_tool(mcp, fn, name: str, description: Optional[str] = None):
+    desc = description if description is not None else fn.__doc__
+    try:
+        reg = mcp.tool(name=name, description=desc)
+    except TypeError:
+        fn.__name__ = name
+        reg = mcp.tool(description=desc)
+    reg(fn)
 
 
 async def _send_401(send, *, www_authenticate: str):

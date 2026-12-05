@@ -88,7 +88,7 @@ Cualquier integración nueva que cumpla la convención aparece automáticamente 
 |--------------------------|-----|
 | [`integrations.json`](../src/facturia_matching/padron/holistor/data/integrations.json) + CSV locales | Se usa solo si `HOLISTOR_PLAN_SKIP_DRIVE=1` / `HOLISTOR_PLAN_SKIP_SHEETS=1` o si MySQL no devuelve integraciones. Sus `aliases` / `label` también enriquecen planes con el mismo slug. |
 
-Si al armar el asiento no se indica empresa/plan, la API y el MCP responden `needs_empresa`; si hay más de un plan para la misma empresa sin selección activa, responden `needs_plan` con la lista. Desde el MCP se puede listar planes (`list_holistor_planes`) y fijar el plan activo por empresa en la sesión (`select_holistor_plan`), o pasar `plan=<nombre>` explícitamente (precedencia: `plan` > selección activa > `empresa`).
+Si al armar el asiento no se indica empresa/plan, la API y el MCP responden `needs_empresa`; si hay más de un plan para la misma empresa sin selección activa, responden `needs_plan` con la lista. Las dos respuestas traen `decir`: esa frase es la que ve el contador (en español, sin el nombre del flag). Desde el MCP se puede listar planes (`list_holistor_planes`) y fijar el plan activo por empresa en la sesión (`select_holistor_plan`), o pasar `plan=<nombre>` explícitamente (precedencia: `plan` > selección activa > `empresa`).
 
 IVA, Mercaderías y Proveedores se leen de ese plan (descripción `IVA Crédito Fiscal`, alias `MERC` o `Mercaderías`, `Proveedor 1` imputable). `HOLISTOR_IVA_CUENTA`, `HOLISTOR_MERCADERIA_CUENTA` y `HOLISTOR_PROVEEDORES_CUENTA` siguen siendo un override. Si el plan no tiene la cuenta, el asiento avisa y no inventa el código de Tambo.
 
@@ -171,7 +171,7 @@ Fixture ejemplo: [`fixtures/holistor/padron_proveedores_cuentas.csv`](fixtures/h
 | Paths (package/env/docs) | `padron/holistor/paths.py` |
 | Export HTTP | `POST /api/padron-excel/holistor/asientos` (`padron_rows`, `include_xlsx_base64`) |
 | Preview FacturIA | `GET /api/padron-excel/entrega` si la hoja tiene Cuenta Cod + Debe + Haber: mismas líneas del resumen mensual, una por mes |
-| MCP | `preview_invoice_match(destination=holistor)` → `download_holistor_asientos(preview_id=…)` (sin confirm); atajo `export_holistor_asientos` → preview + `xlsx_base64` |
+| MCP | `preview_invoice_match(destination=holistor)` → `armar_asiento_holistor(preview_id=…)` (sin confirm; único nombre del tool, sin alias; el chat dice que arma el asiento y pasa el link). La palabra "download" / "descargar" solo se usa al dar el link del Excel (`download_url`: "Abrí el link para descargar el Excel"). Atajo `export_holistor_asientos` → preview + `xlsx_base64` |
 | Link descarga | `GET /api/holistor/asientos/{token}` reconstruye el XLSX con `lines_to_xlsx_bytes` (fecha Excel, cuenta sin puntos, montos ≥ 0). No volcar `as_dict()` crudo: Holistor Validar lo rechaza |
 
 Cuentas de sistema (proveedores / IVA / default) y plan: env `HOLISTOR_*` o parámetros por request. El plan demo en package no es obligatorio si el estudio manda códigos válidos; sin plan cargado no se emiten warnings falsos de “no imputable”.

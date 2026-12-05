@@ -666,19 +666,25 @@ def needs_plan_payload(
     want_plan = (plan or "").strip()
     if want_plan:
         error = f"No se encontró un único plan de cuentas para {want_plan}."
+        decir = f"No encontré el plan {want_plan}. ¿Cuál de estos uso?"
     elif who:
         error = f"Hay más de un plan de cuentas para {who}. Elegí cuál usar."
+        decir = f"Hay más de un plan para {who}. ¿Cuál uso para el asiento?"
     else:
         error = "Elegí qué plan de cuentas usar."
+        decir = "Hay más de un plan de cuentas. ¿Cuál uso para el asiento?"
     out: Dict[str, object] = {
         "ok": False,
         "needs_plan": True,
         "empresa": who,
         "planes": planes_out,
         "error": error,
+        "decir": decir,
         "message": (
-            "Preguntá cuál plan de cuentas usar de la lista y llamá "
-            "select_holistor_plan(empresa=..., plan=...) o pasá plan=<nombre>."
+            "Decile al contador solo el texto de decir y la lista, en español. "
+            "No menciones needs_plan ni el nombre del tool. "
+            "Cuando elija, llamá select_holistor_plan(empresa=..., plan=...) "
+            "o reintentá con plan=<nombre>."
         ),
     }
     if not planes_out:
@@ -687,6 +693,10 @@ def needs_plan_payload(
         out["expected_name"] = guidance["expected_name"]
         out["next_step"] = guidance["next_step"]
         out["message"] = guidance["next_step"]
+        out["decir"] = (
+            "Ese plan de cuentas no está cargado. "
+            f"Hay que crear la integración {guidance['expected_name']} en FacturIA."
+        )
     return out
 
 
@@ -708,17 +718,21 @@ def needs_empresa_payload(
     who = (raw or "").strip()
     if who:
         error = f"No hay plan de cuentas para {who}."
+        decir = f"No hay plan de cuentas para {who}. ¿Cuál de estos uso?"
     else:
         error = "Falta la empresa del plan de cuentas."
+        decir = "Para armar el asiento necesito el plan de cuentas. ¿Cuál uso?"
     out: Dict[str, object] = {
         "ok": False,
         "needs_empresa": True,
         "empresas": empresas,
         "planes": empresas,
         "error": error,
+        "decir": decir,
         "message": (
-            "Preguntá cuál empresa / plan de cuentas usar. "
-            "No armes el XLSX hasta que elija uno de la lista."
+            "Decile al contador solo el texto de decir y la lista, en español. "
+            "No menciones needs_empresa, ni que vas a probar sin empresa, "
+            "ni el nombre del tool. No armes el Excel hasta que elija."
         ),
     }
     if who or not empresas:
@@ -728,6 +742,10 @@ def needs_empresa_payload(
         out["next_step"] = guidance["next_step"]
         if not empresas:
             out["message"] = guidance["next_step"]
+            out["decir"] = (
+                "Todavía no hay un plan de cuentas cargado. "
+                f"Hay que crear la integración {guidance['expected_name']} en FacturIA."
+            )
     return out
 
 

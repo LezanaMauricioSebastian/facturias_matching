@@ -270,16 +270,22 @@ def tool_download_holistor_asientos(
     plan: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Destination=holistor: arma el asiento resumen y devuelve preview Debe/Haber
-    + XLSX (POST /api/padron-excel/holistor/asientos).
+    Arma el asiento de Holistor de un mes y deja el link del Excel.
+    Este es el tool para armar el asiento (armar_asiento_holistor).
+
     Preferí preview_id del preview_invoice_match — Holistor no usa
     confirm_invoice_preview. confirmation_token sigue valiendo si ya lo tenés.
-    El contador descarga e importa en Holistor Útiles → Importar → Asiento.
+    En Holistor el Importar sigue siendo manual: Útiles → Importar → Asiento.
+
+    Al contador hablale en español y decile que estás armando el asiento.
+    La palabra "descargar" solo va al dar el link del Excel (``download_url``):
+    "Abrí el link para descargar el Excel". Si la respuesta trae ``decir``,
+    decile eso y el link.
 
     ``empresa`` y/o ``plan`` eligen el plan de cuentas (integración Sheets de
     FacturIA). ``plan`` toma precedencia sobre el plan activo de la sesión.
-    Si falta o es ambiguo, ``needs_empresa`` / ``needs_plan`` trae la lista:
-    preguntá y no armes el XLSX.
+    Si falta o es ambiguo, no se arma el Excel: la respuesta trae la lista y
+    ``decir``. Preguntá eso, en español, y reintentá cuando elija.
     """
     pid = (preview_id or "").strip()
     token = (confirmation_token or "").strip()
@@ -304,7 +310,7 @@ def tool_download_holistor_asientos(
         else:
             raise ConfirmationError(
                 "Falta preview_id. Tras preview_invoice_match(destination=holistor) "
-                "llamá download_holistor_asientos(preview_id=...). "
+                "llamá armar_asiento_holistor(preview_id=...). "
                 "No uses confirm_invoice_preview en Holistor."
             )
     except ConfirmationError as exc:
@@ -366,6 +372,8 @@ def tool_download_holistor_asientos(
         fname,
         sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
     )
+    from facturia_matching.mcp.holistor_download import decir_asiento_listo
+
     return {
         "ok": True,
         "destination": DESTINATION_HOLISTOR,
@@ -378,11 +386,12 @@ def tool_download_holistor_asientos(
         "content_type": ctype,
         "filename": link.get("filename") or fname,
         "download_url": link.get("download_url") or "",
+        "decir": decir_asiento_listo(year_month),
         "message": (
-            "XLSX listo. Mostrá download_url como link: al abrirlo se descarga "
-            "el Excel. En el chat, cada cuenta es código (cuenta_nombre). "
-            "El archivo no lleva esos paréntesis. "
-            "No digas que hay que esperar. El Importar en Holistor sigue siendo manual."
+            "Decile al contador el texto de decir y el link del Excel "
+            "(download_url): ahí sí, 'Abrí el link para descargar el Excel'. "
+            "En el chat, cada cuenta es código (cuenta_nombre). "
+            "El archivo no lleva esos paréntesis."
         ),
         "next_step": (
             "Si el contador dice que el plan es incorrecto, llamá "

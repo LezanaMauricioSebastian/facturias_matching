@@ -144,10 +144,10 @@ class TestPreviewGapsByDestination(unittest.TestCase):
         self.assertEqual(comp["lineas"][0]["cuenta_id"], "1.1.5.01.000")
         self.assertIn("factura B", summary["ask_user"])
         self.assertIn("No le preguntes", summary["ask_user"])
-        self.assertIn("download_holistor_asientos(preview_id=", summary["ask_user"])
+        self.assertIn("armar_asiento_holistor(preview_id=", summary["ask_user"])
         self.assertIn("No llames confirm_invoice_preview", summary["ask_user"])
         self.assertNotIn(
-            "confirm_invoice_preview y download_holistor_asientos",
+            "confirm_invoice_preview y armar_asiento_holistor",
             summary["ask_user"],
         )
 
@@ -174,7 +174,7 @@ class TestConfirmNextStep(unittest.TestCase):
         self.assertIn("import_odoo_draft", next_step_after_confirm("odoo"))
         self.assertIn("append_gastos_sheet", next_step_after_confirm("excel"))
         hol = next_step_after_confirm("holistor")
-        self.assertIn("download_holistor_asientos(preview_id=", hol)
+        self.assertIn("armar_asiento_holistor(preview_id=", hol)
         self.assertIn("No uses confirm_invoice_preview", hol)
 
     def test_confirm_tool_returns_destination_next_step(self):
@@ -350,11 +350,13 @@ class TestDestinationGate(unittest.TestCase):
                 preview_id=rec.preview_id, empresa="tambo"
             )
             self.assertTrue(out["ok"], out)
-            # preview_id no se consume: se puede bajar otro mes
+            self.assertIn("está armado", out["decir"])
+            # preview_id no se consume: se puede armar otro mes
             out2 = tools_export.tool_download_holistor_asientos(
                 preview_id=rec.preview_id, year_month="2026-03", empresa="tambo"
             )
             self.assertTrue(out2["ok"], out2)
+            self.assertIn("marzo 2026", out2["decir"])
 
     def test_confirm_holistor_skips_and_points_to_download(self):
         store = ConfirmStore(secret="hol-skip-confirm")
@@ -370,7 +372,7 @@ class TestDestinationGate(unittest.TestCase):
             self.assertTrue(out["ok"], out)
             self.assertTrue(out.get("skipped_confirm"))
             self.assertNotIn("confirmation_token", out)
-            self.assertIn("download_holistor_asientos(preview_id=", out["next_step"])
+            self.assertIn("armar_asiento_holistor(preview_id=", out["next_step"])
 
     def test_portable_token_keeps_destination(self):
         a = ConfirmStore(secret="shared-dest")
@@ -566,6 +568,10 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
             mcp_server.create_mcp_server()
         self.assertIn("list_holistor_planes", registered)
         self.assertIn("select_holistor_plan", registered)
+        self.assertIn("armar_asiento_holistor", registered)
+        self.assertIn("search_holistor_cuenta", registered)
+        self.assertNotIn("tool_download_holistor_asientos", registered)
+        self.assertNotIn("download_holistor_asientos", registered)
 
     def test_iva_search_multi_query_active_plan_and_cache_invalidation(self):
         import tempfile
