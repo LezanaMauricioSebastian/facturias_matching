@@ -28,6 +28,9 @@ OVERRIDE_KEYS = (
     "fecha_emision",
     "fecha_vencimiento",
     "observaciones",
+    "items",
+    "importe_percepciones",
+    "importe_impuestos_internos",
 )
 
 
@@ -110,6 +113,12 @@ def build_payload(
 ) -> Dict[str, Any]:
     total = draft.get("importe_total")
     alicuotas = alic["alicuotas_iva"]
+    if alic.get("importe_neto_ajustado") is not None:
+        neto = alic["importe_neto_ajustado"]
+    elif alicuotas:
+        neto = round(sum(float(a.get("importe_neto") or 0) for a in alicuotas), 2)
+    else:
+        neto = draft.get("importe_neto")
     payload: Dict[str, Any] = {
         "proveedor_id": proveedor_id,
         "tipo_comprobante_id": tipo_comprobante_id,
@@ -118,7 +127,7 @@ def build_payload(
         "fecha_emision": draft.get("fecha_emision"),
         "fecha_recepcion": None,
         "fecha_vencimiento": draft.get("fecha_vencimiento") or None,
-        "importe_neto": draft.get("importe_neto"),
+        "importe_neto": neto,
         "importe_iva": draft.get("importe_iva") or 0.0,
         "importe_percepciones": draft.get("importe_percepciones") or 0.0,
         "importe_impuestos_internos": draft.get("importe_impuestos_internos") or 0.0,
@@ -145,8 +154,11 @@ def resolve_comprobante(
     client: Optional[MiguitasClient] = None,
     overrides: Optional[Dict[str, Any]] = None,
     use_history: bool = True,
+    company_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Match de maestros + payload + issues para un comprobante."""
+    from facturia_matching.miguitas import category_ai, memory as gasto_memory
+
     ov = {k: v for k, v in (overrides or {}).items() if k in OVERRIDE_KEYS}
     draft = dict(draft)
     for key in ("punto_venta", "numero", "fecha_emision", "fecha_vencimiento", "observaciones"):
@@ -156,11 +168,25 @@ def resolve_comprobante(
         draft["punto_venta"] = matching._pad_pv(str(draft["punto_venta"]).strip())
     if draft.get("numero"):
         draft["numero"] = matching._pad_num(str(draft["numero"]).strip())
+    items_overridden = "items" in ov and isinstance(ov["items"], list)
+    if items_overridden:
+        draft["items"] = [dict(it) for it in ov["items"] if isinstance(it, dict)]
+    for amt_key in ("importe_percepciones", "importe_impuestos_internos"):
+        if amt_key in ov and ov[amt_key] is not None:
+            try:
+                draft[amt_key] = round(float(ov[amt_key]), 2)
+            except (TypeError, ValueError):
+                pass
+    # Solo recalcular impuestos desde líneas cuando el operador mandó items
+    # (si no, se respetan los montos de encabezado FacturIA).
+    if items_overridden:
+        matching.rebuild_taxes_from_line_iva(draft)
     warnings: List[str] = []
 
     # proveedor
     prov: Optional[Dict[str, Any]] = None
     prov_score: Optional[float] = None
+    suggested: Optional[Dict[str, Any]] = None
     if _int_or_none(ov.get("proveedor_id")) is not None:
         row = _by_id(catalog["proveedores"], ov["proveedor_id"])
         if row:
@@ -170,8 +196,15 @@ def resolve_comprobante(
         hit = matching.match_proveedor(
             draft.get("proveedor_nombre", ""), draft.get("cuit", ""), catalog["proveedores"]
         )
-        if hit:
+        if hit and hit["confident"]:
             prov, prov_score = hit, hit["score"]
+            if hit["cuit_conflict"]:
+                warnings.append(
+                    f"El CUIT de la factura no coincide con el de «{hit['razon_social']}» en Miguitas: verificá el proveedor."
+                )
+        elif hit:
+            suggested = {"id": hit["id"], "razon_social": hit["razon_social"],
+                         "cuit": hit["cuit"], "score": hit["score"]}
     proveedor_id = int(prov["id"]) if prov else None
 
     # tipo
@@ -181,8 +214,7 @@ def resolve_comprobante(
         else matching.match_tipo_comprobante(draft.get("tipo_raw", ""), catalog["tipos_comprobante"])
     )
 
-    # categoría / centro de costo
-    hist: Dict[str, Optional[int]] = {"categoria_id": None, "centro_costo_id": None}
+    # categoría / centro: override → memoria FacturIA → historial Miguitas → fuzzy → AI
     if "categoria_id" in ov and ov["categoria_id"] is not None:
         categoria_id = _int_or_none(ov["categoria_id"])
     else:
@@ -193,23 +225,80 @@ def resolve_comprobante(
         centro_id = None
     need_cat = "categoria_id" not in ov or ov["categoria_id"] is None
     need_cc = "centro_costo_id" not in ov or ov["centro_costo_id"] is None
+    cat_source = "override" if not need_cat else ""
+    cc_source = "override" if not need_cc else ""
+    cuit_key = (prov or {}).get("cuit") or draft.get("cuit")
+
+    if use_history and (need_cat or need_cc):
+        mem = gasto_memory.lookup_gasto_memory(company_id=company_id, cuit=cuit_key)
+        if need_cat and mem.get("categoria_id"):
+            categoria_id = mem["categoria_id"]
+            cat_source = "memoria"
+            need_cat = False
+        if need_cc and mem.get("centro_costo_id"):
+            centro_id = mem["centro_costo_id"]
+            cc_source = "memoria"
+            need_cc = False
+
+    hist: Dict[str, Optional[int]] = {"categoria_id": None, "centro_costo_id": None}
     if proveedor_id and use_history and (need_cat or need_cc):
         hist = matching.suggest_from_history(client or get_client(), proveedor_id)
-    cat_source = "override" if not need_cat else ""
-    if need_cat:
+    if need_cat and hist.get("categoria_id"):
         categoria_id = hist["categoria_id"]
-        cat_source = "historial" if categoria_id else ""
-        if not categoria_id:
-            fz = matching.match_categoria_by_items(draft.get("items") or [], catalog["categorias"])
-            if fz:
-                categoria_id, cat_source = int(fz["id"]), "descripción"
-    if need_cc:
+        cat_source = "historial"
+        need_cat = False
+    if need_cc and hist.get("centro_costo_id"):
         centro_id = hist["centro_costo_id"]
+        cc_source = "historial"
+        need_cc = False
+
+    if need_cat:
+        fz = matching.match_categoria_by_items(draft.get("items") or [], catalog["categorias"])
+        if fz:
+            categoria_id, cat_source = int(fz["id"]), "fuzzy"
+            need_cat = False
+
+    if need_cat or need_cc:
+        cat_names = [normalize(c.get("nombre")) for c in catalog["categorias"] if normalize(c.get("nombre"))]
+        cc_names = [normalize(c.get("nombre")) for c in catalog["centros_costo"] if normalize(c.get("nombre"))]
+        descs: List[str] = []
+        for it in draft.get("items") or []:
+            if isinstance(it, dict):
+                d = normalize(it.get("descripcion") or it.get("nombre") or it.get("detalle"))
+            else:
+                d = normalize(it)
+            if d:
+                descs.append(d)
+        ai_hit = category_ai.suggest_gasto_clasificacion(
+            proveedor=draft.get("proveedor_nombre") or "",
+            item_descs=descs,
+            categorias=cat_names,
+            centros_costo=cc_names,
+            need_categoria=need_cat,
+            need_centro=need_cc,
+        )
+        if need_cat and ai_hit.get("categoria"):
+            want = normalize(ai_hit["categoria"]).upper()
+            for c in catalog["categorias"]:
+                if normalize(c.get("nombre")).upper() == want:
+                    categoria_id, cat_source = int(c["id"]), "ai"
+                    need_cat = False
+                    break
+        if need_cc and ai_hit.get("centro_costo"):
+            want_cc = normalize(ai_hit["centro_costo"]).upper()
+            for c in catalog["centros_costo"]:
+                if normalize(c.get("nombre")).upper() == want_cc:
+                    centro_id, cc_source = int(c["id"]), "ai"
+                    need_cc = False
+                    break
+
     if categoria_id and not _by_id(catalog["categorias"], categoria_id):
         categoria_id = None
+        cat_source = ""
         warnings.append("La categoría elegida no existe o está inactiva.")
     if centro_id and not _by_id(catalog["centros_costo"], centro_id):
         centro_id = None
+        cc_source = ""
         warnings.append("El centro de costo elegido no existe o está inactivo.")
     if not categoria_id:
         warnings.append("Sin categoría de gasto: elegila antes de importar para los reportes.")
@@ -226,15 +315,23 @@ def resolve_comprobante(
         alic=alic,
     )
     issues = list(alic["issues"]) + validate_payload(payload)
+    if suggested:
+        issues.insert(
+            0,
+            f"Sin match seguro de proveedor. Sugerido: {suggested['razon_social']} "
+            f"({suggested['score']:.0f}%). Elegilo en el selector solo si es el mismo.",
+        )
     return {
         "draft": {k: draft.get(k) for k in (
             "proveedor_nombre", "cuit", "tipo_raw", "numero_raw", "items")},
         "proveedor": prov,
         "proveedor_score": prov_score,
+        "proveedor_sugerido": suggested,
         "tipo": {"id": tipo["id"], "nombre": tipo.get("nombre")} if tipo else None,
         "categoria_id": categoria_id,
         "categoria_source": cat_source,
         "centro_costo_id": centro_id,
+        "centro_source": cc_source,
         "payload": payload,
         "issues": issues,
         "warnings": warnings + alic["warnings"],
@@ -285,10 +382,19 @@ def preview_process(
     """Preview de todos los comprobantes del proceso. No escribe en Miguitas."""
     cli = client or get_client()
     cat = catalog if catalog is not None else load_catalog(client=client)
+    try:
+        company_id = int(process_row.get("company_id")) if process_row.get("company_id") is not None else None
+    except (TypeError, ValueError):
+        company_id = None
     out: List[Dict[str, Any]] = []
     for idx, draft in enumerate(drafts_from_process_row(process_row)):
         comp = resolve_comprobante(
-            draft, cat, client=cli, overrides=(overrides or {}).get(idx), use_history=use_history
+            draft,
+            cat,
+            client=cli,
+            overrides=(overrides or {}).get(idx),
+            use_history=use_history,
+            company_id=company_id,
         )
         comp["index"] = idx
         comp["duplicate"] = None
@@ -335,6 +441,27 @@ def import_process(
         try:
             res = cli.create_factura(comp["payload"])
             created.append({"index": idx, "factura_id": res.get("id"), "response": res})
+            try:
+                from facturia_matching.miguitas import memory as gasto_memory
+
+                company_id = None
+                try:
+                    if process_row.get("company_id") is not None:
+                        company_id = int(process_row.get("company_id"))
+                except (TypeError, ValueError):
+                    company_id = None
+                payload = comp.get("payload") or {}
+                cats = payload.get("categorias") or []
+                ccs = payload.get("centros_costo") or []
+                gasto_memory.upsert_gasto_memory(
+                    company_id=company_id,
+                    cuit=(comp.get("proveedor") or {}).get("cuit")
+                    or (comp.get("draft") or {}).get("cuit"),
+                    categoria_id=cats[0].get("categoria_id") if cats else comp.get("categoria_id"),
+                    centro_costo_id=ccs[0].get("centro_costo_id") if ccs else comp.get("centro_costo_id"),
+                )
+            except Exception:  # noqa: BLE001 — aprendizaje best-effort
+                pass
         except MiguitasError as exc:
             errors.append({"index": idx, "error": str(exc), "status": exc.status, "stage": "api"})
     return {

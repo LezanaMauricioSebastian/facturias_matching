@@ -3,179 +3,245 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FacturIA — Miguitas Gastos</title>
+  <title>FacturIA → Miguitas</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
   <style>
-    :root { --accent: #5DB35E; --accent-hover: #4b9a4c; --border: #e8e8e8; --text: #0E1E35; --muted: #7a7a7a; --red: #b91c1c; --amber: #92400e; }
-    * { box-sizing: border-box; }
-    body { background: #fcfcfc; color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; }
-    .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem; }
-    h1 { font-size: 1.3rem; margin: 0 0 .25rem; }
-    .muted { color: var(--muted); font-size: .85rem; }
-    .bar { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; margin: 1rem 0; }
-    .bar label { font-size: .78rem; font-weight: 600; display: flex; flex-direction: column; gap: .2rem; }
-    input, select { padding: .4rem .55rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; min-width: 0; }
-    .btn { padding: .45rem .9rem; border: none; border-radius: 5px; cursor: pointer; font-size: .85rem; font-weight: 600; background: #e5e7eb; color: #374151; }
-    .btn.primary { background: var(--accent); color: #fff; }
-    .btn.primary:hover { background: var(--accent-hover); }
-    .btn:disabled { opacity: .45; cursor: default; }
-    .card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
-    .card h2 { font-size: 1rem; margin: 0 0 .6rem; display: flex; justify-content: space-between; gap: .5rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .65rem; }
-    .field { display: flex; flex-direction: column; gap: .2rem; font-size: .78rem; font-weight: 600; color: #475569; }
-    .pill { font-size: .72rem; padding: .15rem .55rem; border-radius: 10px; font-weight: 700; }
-    .ok { background: #d1fae5; color: #065f46; }
-    .bad { background: #fee2e2; color: var(--red); }
-    .dup { background: #fef3c7; color: var(--amber); }
-    ul.msgs { margin: .6rem 0 0; padding-left: 1.1rem; font-size: .82rem; }
-    ul.msgs li.issue { color: var(--red); }
-    ul.msgs li.warn { color: var(--amber); }
-    .amounts { font-size: .82rem; margin-top: .6rem; color: #334155; }
-    #status { margin: .5rem 0; font-size: .85rem; }
-    #status.err { color: var(--red); }
+    /* Campos Miguitas dentro del chrome AFIP / card (misma tipografía que Odoo). */
+    /* Matching en carrusel (bajo el chrome AFIP). */
+    .miguitasMatchGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 10px 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .miguitasMatchGrid label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+      letter-spacing: 0.02em;
+      min-width: 0;
+    }
+    .miguitasMatchGrid select,
+    .miguitasMatchGrid input,
+    .miguitasLineTable select,
+    .miguitasLineTable input {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--text);
+      background: #fff;
+      min-width: 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .miguitasMsgs {
+      margin: 0;
+      padding: 8px 14px 6px 28px;
+      font-size: 12px;
+    }
+    .miguitasMsgs li.issue { color: var(--bad); }
+    .miguitasMsgs li.warn { color: #92400e; }
+    .miguitasPill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--head);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .miguitasPill.ok { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
+    .miguitasPill.bad { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
+    .miguitasPill.dup { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+    .miguitasPill.skip { color: #475569; background: #f1f5f9; border-color: #cbd5e1; }
+    .comprobanteCard.is-excluded { opacity: 0.55; }
+    .comprobanteCard.is-excluded .miguitasLineTable,
+    .comprobanteCard.is-excluded .miguitasMatchGrid,
+    .comprobanteCard.is-excluded .comprobanteFooter { pointer-events: none; }
+    /* No importar/Incluir vive en el header (fuera de pointer-events: none). */
+    .miguitasExcludeBtn.is-excluded { border-color: #86efac; color: #166534; }
+    .miguitasLineTable td.miguitasAcciones { white-space: nowrap; }
+    /* Lista: una tabla por comprobante (encabezado solo en 1ª fila), como Odoo. */
+    .miguitasLineMount {
+      overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .miguitasLineTable {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .miguitasLineTable th,
+    .miguitasLineTable td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .miguitasLineTable th {
+      background: var(--head);
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .miguitasLineTable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .miguitasLineTable td.chromeHeaderBlank { background: #fafafa; }
+    .miguitasLineTable td.miguitasHeadCell { min-width: 140px; max-width: 220px; }
+    .miguitasLineTable td.miguitasHeadCell--wide { min-width: 200px; max-width: 280px; }
+    .miguitasLineTable td.miguitasDesc { min-width: 220px; max-width: 360px; }
+    .miguitasItemsMount {
+      overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .miguitasItemsMount table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .miguitasItemsMount th,
+    .miguitasItemsMount td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    .miguitasItemsMount th {
+      background: var(--head);
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .miguitasItemsMount td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .miguitasEmpty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    body.embed-mode .miguitasManual { display: none !important; }
+    .facturaDocTitle {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .facturaArchivoBody iframe,
+    .facturaArchivoBody img {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      background: #111;
+      min-height: 60vh;
+    }
+    /* Resizer siempre visible (en Odoo solo aparece al hover; acá se pierde). */
+    .facturaArchivoResizer {
+      left: -5px;
+      width: 12px;
+      background: linear-gradient(90deg, transparent 0 4px, #e2e8f0 4px 8px, transparent 8px);
+    }
+    .facturaArchivoResizer::after {
+      opacity: 1;
+      width: 3px;
+      height: 72px;
+      background: #94a3b8;
+      left: 4px;
+    }
+    .facturaArchivoResizer:hover::after,
+    body.archivo-resizing .facturaArchivoResizer::after {
+      background: var(--acc);
+    }
+    .miguitasLineTable input.miguitasCellInput {
+      width: 5.5rem;
+      text-align: right;
+      padding: 4px 6px;
+    }
+    .miguitasLineTable .miguitasDescInput {
+      width: 100%;
+      min-width: 12rem;
+      text-align: left;
+    }
   </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Miguitas Gastos</h1>
-  <div class="muted">Matching de proveedor, tipo, categoría y centro de costo contra los maestros de Miguitas. Revisá y confirmá antes de importar.</div>
-  <div class="bar">
-    <label>Proceso <input id="proceso" type="number" min="1"></label>
-    <label>Empresa <input id="empresa" type="text" placeholder="opcional"></label>
-    <button class="btn" id="load">Cargar</button>
-    <button class="btn" id="recalc" disabled>Recalcular con mis cambios</button>
-    <button class="btn primary" id="import" disabled>Importar a Miguitas</button>
+  <div class="wrap">
+    <div class="grid">
+      <div class="card actionCard">
+        <div class="title actionTitle" id="actionTitle">Revisá el matching y cargá los comprobantes en Miguitas.</div>
+        <div class="controlsRow">
+          <div class="searchBar" id="searchBar">
+            <div class="field miguitasManual">
+              <label for="proceso">Número de proceso</label>
+              <input id="proceso" type="text" placeholder="Ej: 4">
+            </div>
+            <div class="field miguitasManual">
+              <label for="empresa">Empresa</label>
+              <input id="empresa" type="text" placeholder="opcional">
+            </div>
+            <button id="btnBuscar" class="miguitasManual" type="button">Buscar</button>
+          </div>
+          <div class="btnGroupWrap">
+            <div class="btnGroup btnGroupSecondary">
+              <button id="btnRecalc" class="secondary" type="button" disabled>Recalcular matching</button>
+            </div>
+            <div class="btnGroup btnGroupPrimary">
+              <button id="btnImport" type="button" disabled>Importar a Miguitas</button>
+            </div>
+          </div>
+        </div>
+        <div class="contextRow">
+          <div class="contextRowTop">
+            <div class="hint actionHint" id="actionHint">Borrar quita una línea; No importar saca el comprobante del envío. Después importá a Miguitas.</div>
+            <span id="tenantBadge" class="odooTenantBadge" data-profile="excel">Miguitas</span>
+          </div>
+          <div id="status" class="status"></div>
+        </div>
+      </div>
+
+      <div class="card processCard">
+        <div class="processViewBar">
+          <div class="hint summaryHint" id="summary">Cargá un proceso para ver el matching.</div>
+          <div class="processViewActions">
+            <div class="viewModeToggle" role="group" aria-label="Vista de comprobantes">
+              <button type="button" class="viewModeBtn active" data-view-mode="lista" id="btnViewLista">Lista</button>
+              <button type="button" class="viewModeBtn" data-view-mode="carrusel" id="btnViewCarrusel">Carrusel</button>
+            </div>
+          </div>
+        </div>
+        <div id="carouselNav" class="carouselNav" hidden>
+          <button type="button" class="secondary carouselNavBtn" id="btnCarouselPrev" aria-label="Comprobante anterior">‹</button>
+          <span class="carouselNavLabel" id="carouselNavLabel">1 / 1</span>
+          <button type="button" class="secondary carouselNavBtn" id="btnCarouselNext" aria-label="Comprobante siguiente">›</button>
+        </div>
+        <div class="tableScroll" id="cards">
+          <div class="miguitasEmpty">Sin comprobantes todavía.</div>
+        </div>
+        <div class="footerBar footerInside">
+          <div></div>
+          <div class="totalBox">Total del proceso: <strong id="totalGeneral">$0,00</strong></div>
+        </div>
+      </div>
+    </div>
   </div>
-  <div id="status" class="muted"></div>
-  <div id="cards"></div>
-</div>
-<script>
-(function () {
-  var qs = new URLSearchParams(location.search);
-  var $ = function (id) { return document.getElementById(id); };
-  var state = { catalog: null, comps: [] };
-  $("proceso").value = qs.get("proceso") || "";
-  $("empresa").value = qs.get("empresa") || "";
 
-  function status(msg, isErr) { var s = $("status"); s.textContent = msg || ""; s.className = isErr ? "err" : "muted"; }
-  function el(tag, props, children) {
-    var n = document.createElement(tag);
-    Object.keys(props || {}).forEach(function (k) { if (k === "text") n.textContent = props[k]; else n[k] = props[k]; });
-    (children || []).forEach(function (c) { n.appendChild(c); });
-    return n;
-  }
-  function field(label, control) { return el("label", { className: "field" }, [el("span", { text: label }), control]); }
-  function select(opts, value, none) {
-    var s = el("select", {});
-    if (none) s.appendChild(el("option", { value: "", text: none }));
-    opts.forEach(function (o) { s.appendChild(el("option", { value: String(o.value), text: o.label })); });
-    s.value = value == null ? "" : String(value);
-    return s;
-  }
-  function money(v) { return v == null ? "—" : Number(v).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-  function body() {
-    return { process_number: Number($("proceso").value), empresa: $("empresa").value || null };
-  }
-  async function api(path, opts) {
-    var r = await fetch(path, opts);
-    var data = await r.json().catch(function () { return {}; });
-    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
-    return data;
-  }
 
-  function render() {
-    var box = $("cards"); box.textContent = "";
-    var c = state.catalog;
-    var provOpts = c.proveedores.map(function (p) { return { value: p.id, label: (p.razon_social || "").trim() + " · " + (p.cuit || "s/CUIT") }; });
-    var tipoOpts = c.tipos_comprobante.map(function (t) { return { value: t.id, label: t.nombre }; });
-    var catOpts = c.categorias.map(function (t) { return { value: t.id, label: t.nombre }; });
-    var ccOpts = c.centros_costo.map(function (t) { return { value: t.id, label: t.nombre }; });
-    state.comps.forEach(function (comp) {
-      var p = comp.payload;
-      var refs = {
-        proveedor_id: select(provOpts, p.proveedor_id, "— elegir proveedor —"),
-        tipo_comprobante_id: select(tipoOpts, p.tipo_comprobante_id, "— elegir tipo —"),
-        categoria_id: select(catOpts, comp.categoria_id, "— automática (historial) —"),
-        centro_costo_id: select(ccOpts, comp.centro_costo_id, "— automático (historial) —"),
-        punto_venta: el("input", { value: p.punto_venta || "" }),
-        numero: el("input", { value: p.numero || "" }),
-        fecha_emision: el("input", { type: "date", value: p.fecha_emision || "" })
-      };
-      comp.refs = refs;
-      var pill = comp.duplicate ? el("span", { className: "pill dup", text: "Duplicada" })
-        : comp.importable ? el("span", { className: "pill ok", text: "Lista" }) : el("span", { className: "pill bad", text: "Con errores" });
-      var d = comp.draft || {};
-      var title = "#" + (comp.index + 1) + " · " + (d.proveedor_nombre || "(sin proveedor)") + " · " + (d.numero_raw || "");
-      var msgs = el("ul", { className: "msgs" });
-      comp.issues.forEach(function (m) { msgs.appendChild(el("li", { className: "issue", text: m })); });
-      comp.warnings.forEach(function (m) { msgs.appendChild(el("li", { className: "warn", text: m })); });
-      var src = comp.proveedor_score != null ? " (match " + Math.round(comp.proveedor_score) + "%)" : "";
-      var card = el("div", { className: "card" }, [
-        el("h2", {}, [el("span", { text: title }), pill]),
-        el("div", { className: "grid" }, [
-          field("Proveedor" + src, refs.proveedor_id), field("Tipo de comprobante", refs.tipo_comprobante_id),
-          field("Punto de venta", refs.punto_venta), field("Número", refs.numero), field("Fecha de emisión", refs.fecha_emision),
-          field("Categoría de gasto" + (comp.categoria_source ? " (" + comp.categoria_source + ")" : ""), refs.categoria_id),
-          field("Centro de costo", refs.centro_costo_id)
-        ]),
-        el("div", { className: "amounts", text: "Neto " + money(p.importe_neto) + " · IVA " + money(p.importe_iva) + " · Percepciones " + money(p.importe_percepciones) + " · Imp. internos " + money(p.importe_impuestos_internos) + " · Total " + money(p.importe_total) }),
-        msgs
-      ]);
-      box.appendChild(card);
-    });
-    var any = state.comps.length > 0;
-    $("recalc").disabled = !any;
-    $("import").disabled = !state.comps.some(function (x) { return x.importable; });
-  }
-
-  function overrides() {
-    return state.comps.map(function (comp) {
-      var r = comp.refs, o = { index: comp.index };
-      ["proveedor_id", "tipo_comprobante_id", "categoria_id", "centro_costo_id"].forEach(function (k) {
-        o[k] = r[k].value === "" ? null : Number(r[k].value);
-      });
-      ["punto_venta", "numero", "fecha_emision"].forEach(function (k) { o[k] = r[k].value; });
-      return o;
-    });
-  }
-
-  async function load() {
-    status("Cargando…");
-    try {
-      var q = new URLSearchParams(); if ($("empresa").value) q.set("empresa", $("empresa").value);
-      var data = await api("/api/miguitas/proceso/" + Number($("proceso").value) + (q.toString() ? "?" + q : ""));
-      state.catalog = data.catalog; state.comps = data.comprobantes; render();
-      status(state.comps.length + " comprobante(s) en el proceso " + data.process_number);
-    } catch (e) { status(e.message, true); }
-  }
-  async function recalc() {
-    status("Recalculando…");
-    try {
-      var b = body(); b.comprobantes = overrides();
-      var data = await api("/api/miguitas/proceso/" + b.process_number + "/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-      state.catalog = data.catalog; state.comps = data.comprobantes; render(); status("Preview actualizado");
-    } catch (e) { status(e.message, true); }
-  }
-  async function doImport() {
-    var n = state.comps.filter(function (x) { return x.importable; }).length;
-    if (!window.confirm("Se crearán " + n + " factura(s) en Miguitas. ¿Confirmás?")) return;
-    status("Importando…");
-    try {
-      var b = body(); b.confirm = true; b.comprobantes = overrides();
-      b.only = state.comps.filter(function (x) { return x.importable; }).map(function (x) { return x.index; });
-      var res = await api("/api/miguitas/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-      var msg = res.created.length + " creada(s), " + res.skipped_duplicates.length + " duplicada(s), " + res.errors.length + " con error";
-      if (res.errors.length) msg += ": " + res.errors.map(function (e) { return "#" + (e.index + 1) + " " + e.error; }).join(" | ");
-      status(msg, res.errors.length > 0);
-      if (res.created.length) load();
-    } catch (e) { status(e.message, true); }
-  }
-
-  $("load").addEventListener("click", load);
-  $("recalc").addEventListener("click", recalc);
-  $("import").addEventListener("click", doImport);
-  if ($("proceso").value) load();
-})();
-</script>
+<script type="module" src="/js/miguitas/app.js"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_rubro_profile.py` | Columnas rubro según perfil |
 | `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
 | `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
-| `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login y re-login ante `401`, `403` → rol Operador, match proveedor/tipo/alícuotas (IVA 0 → No gravado, residuo, tasa inferida), historial y fuzzy de categoría, validaciones del front, dedupe, `confirm` obligatorio, un error no frena a los demás |
+| `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login/re-login/`403`, match proveedor seguro, alícuotas (neto inflado vs total, No gravado), categoría/centro (memoria → historial → fuzzy → AI), upsert `miguitas_gasto_memory` al importar, validaciones, dedupe, `confirm`, `MIGUITAS_EMPRESAS`, callback FacturIA |
 | `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
 
 ### Integración

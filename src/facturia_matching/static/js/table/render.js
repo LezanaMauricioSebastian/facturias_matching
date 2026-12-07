@@ -31,6 +31,7 @@ import {
   renderComboboxCellHtml,
 } from "../combobox/index.js";
 import { fetchProductUoms } from "../api/productUoms.js";
+import { confirmDeleteRow, rowDeleteButtonHtml } from "../preview/rowDelete.js";
 import { buildColWidths, colCellAttrs, DOC_NUM_KEY } from "./constants.js";
 import {
   CAROUSEL_CHROME_KEYS,
@@ -350,7 +351,7 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "readonly")}>${val}</td>`);
       }
     }
-    const deleteBtn = `<button type="button" class="rowDeleteBtn" data-del-r="${rIdx}">Borrar</button>`;
+    const deleteBtn = rowDeleteButtonHtml(rIdx);
     if (unifiedOneLine && isFirstRowOfComprobante(state.rows, rIdx)) {
       const compIdx = r?.__comprobante_idx ?? rIdx;
       const groupRows = [r];
@@ -536,8 +537,7 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
     btn.addEventListener("click", (e) => {
       const r = parseInt(e.currentTarget.getAttribute("data-del-r"), 10);
       if (!Number.isFinite(r) || r < 0 || r >= state.rows.length) return;
-      const ok = window.confirm(`¿Borrar la fila ${r + 1}?`);
-      if (!ok) return;
+      if (!confirmDeleteRow(r + 1)) return;
       handlers.onDeleteRow?.(r);
     });
   });

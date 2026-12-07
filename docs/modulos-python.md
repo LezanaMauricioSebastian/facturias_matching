@@ -142,7 +142,10 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 | Archivo | Rol |
 |---------|-----|
 | `client.py` | `MiguitasClient`: login Bearer, re-login ante `401`, `list_proveedores` / `list_maestro` / `list_facturas` / `get_factura` / `create_factura`. `get_client()` singleton, `reset_client()`. |
+| `access.py` | `MIGUITAS_EMPRESAS`: `allowed_empresas`, `empresa_allowed` (usa el `company_id` del proceso). |
 | `catalog.py` | `load_catalog()` con cache TTL (`MIGUITAS_CATALOG_TTL`), `invalidate_catalog_cache()`. |
+| `memory.py` | Tabla `miguitas_gasto_memory`: última categoría/centro por `company_id` + CUIT; se escribe al importar. |
+| `category_ai.py` | Sugerencia de categoría vía DeepSeek (`MIGUITAS_CATEGORY_AI_ENABLED`). |
 | `matching.py` | `parse_factura` (FacturIA → borrador), match de proveedor (reusa `padron.excel.match_proveedor_excel`), tipo de comprobante, alícuotas, historial por proveedor y fuzzy de categoría. |
 | `export.py` | `resolve_comprobante`, `validate_payload` (reglas del front de Miguitas), `find_duplicate`, `preview_process`, `import_process` (exige `confirm=True`). |
 | `__init__.py` | Solo reexporta. |

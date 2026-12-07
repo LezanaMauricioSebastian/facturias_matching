@@ -2,6 +2,16 @@
 
 ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `main.js`.
 
+### Shell preview compartido (padre) vs hijos ERP
+
+Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) son **hijos** del mismo shell liviano. Reutilizan estilos, Lista/Carrusel, Ver factura y el botón de borrar fila; **no** comparten el modelo de filas.
+
+| Capa | Qué es |
+|------|--------|
+| Padre (shell) | `styles.css`, `core/state.js` (`loadViewMode` / `persistViewMode` → `facturia.viewMode`), `comprobanteView/archivoViewer.js`, `preview/rowDelete.js` |
+| Hijo Odoo | `state.rows` + columnas Odoo; Acciones Borrar → `splice` fila |
+| Hijo Miguitas | `comps[].draft.items` + payload Miguitas; Acciones Borrar → `splice` ítem + override `items`; header **No importar/Incluir** → `only` |
+
 ---
 
 ## Bootstrap y estado global
@@ -10,7 +20,8 @@ ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `m
 |---------|-----|
 | `main.js` | `init()`: crea state, DOM refs, carga bootstrap, wire botones (buscar, CSV, Odoo, revertir), OC picker; delegación en `#tableWrap` para `+` / `×` de otros impuestos. Con `?proceso=` en URL: dispara **en paralelo** `fetchProcesoPayload` ∥ `loadMetaAndOptions`; tras bootstrap «Cargando proceso…»; timeout 90s de red (red de seguridad; el 2º proceso no debería acercarse si el catálogo Odoo está en cache). |
 | `app.js` | Legacy/alternativo si existe; el flujo principal es `main.js`. |
-| `core/state.js` | **`createState()`**: `rows`, `options`, `columns`, `purchaseMatching`, `comprobanteTaxModes`, `viewMode` / `carouselIndex`, flags autosave. `init` guarda `state.capabilities`. |
+| `core/state.js` | **`createState()`**: `rows`, `options`, `columns`, `purchaseMatching`, `comprobanteTaxModes`, `viewMode` / `carouselIndex`, flags autosave. Exporta **`loadViewMode`** / **`persistViewMode`** (también usados por Miguitas). `init` guarda `state.capabilities`. |
+| `preview/rowDelete.js` | Shell: `confirmDeleteRow`, `rowDeleteButtonHtml`, `createRowDeleteButton` (`rowDeleteBtn`). Usado por Odoo (`table/render.js`) y Miguitas. |
 | `core/rowKeys.js` | Constantes de claves de fila. Mismos strings que `core/row_contract.py`. |
 | `core/capabilities.js` | **`deriveCapabilities`**: `{ excel, pepe, embed, viewMode }` desde la URL y el state ya existentes. |
 | `core/dom.js` | Referencias a elementos HTML (`getDomRefs`), `setStatus`. |

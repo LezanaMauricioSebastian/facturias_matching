@@ -90,11 +90,46 @@ def parse_factura(fac: Dict[str, Any]) -> Dict[str, Any]:
     if total is None and neto is not None:
         total = round(neto + iva_v + perc_v + int_v, 2)
     items = fac.get("items") if isinstance(fac.get("items"), list) else []
-    descs = [
-        normalize(it.get("descripcion") or it.get("nombre") or it.get("detalle"))
-        for it in items
-        if isinstance(it, dict)
-    ]
+    item_rows: List[Dict[str, Any]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        desc = normalize(it.get("descripcion") or it.get("nombre") or it.get("detalle"))
+        if not desc:
+            continue
+        row: Dict[str, Any] = {"descripcion": desc}
+        for k in (
+            "codigo",
+            "cantidad",
+            "cant",
+            "unidad_medida",
+            "precio_unitario",
+            "precio",
+            "unitario",
+            "importe",
+            "total",
+            "subtotal",
+            "subtotal_sin_iva",
+            "bonificacion",
+        ):
+            if it.get(k) is not None:
+                row[k] = it.get(k)
+        # Sembrar iva_pct si FacturIA trae alícuota en la línea.
+        for src_key in ("iva_pct", "alicuota_iva", "porcentaje_iva", "iva"):
+            raw_pct = it.get(src_key)
+            if raw_pct is None or raw_pct == "":
+                continue
+            pct = parse_amount_loose(raw_pct)
+            if pct is not None:
+                row["iva_pct"] = float(pct)
+                break
+        item_rows.append(row)
+    # Si hay una sola alícuota a nivel factura, aplicarla a todas las líneas sin %.
+    if len(iva_por_tasa) == 1:
+        only_rate = next(iter(iva_por_tasa))
+        for row in item_rows:
+            if row.get("iva_pct") is None:
+                row["iva_pct"] = float(only_rate)
     return {
         "proveedor_nombre": normalize(prov.get("razon_social") or prov.get("nombre")),
         "cuit": normalize(prov.get("cuit")),
@@ -112,18 +147,82 @@ def parse_factura(fac: Dict[str, Any]) -> Dict[str, Any]:
         "importe_percepciones": perc_v,
         "importe_impuestos_internos": int_v,
         "importe_total": total,
-        "items": [d for d in descs if d],
+        "items": item_rows,
         "observaciones": normalize(
             fac.get("observacion") or fac.get("observaciones") or fac.get("nota")
         ),
     }
 
 
+def _line_neto(it: Dict[str, Any]) -> float:
+    for key in ("subtotal_sin_iva", "subtotal", "importe", "total"):
+        val = parse_amount_loose(it.get(key))
+        if val is not None:
+            return round(float(val), 2)
+    cant = parse_amount_loose(it.get("cantidad") if it.get("cantidad") is not None else it.get("cant"))
+    pu = parse_amount_loose(
+        it.get("precio_unitario")
+        if it.get("precio_unitario") is not None
+        else (it.get("precio") if it.get("precio") is not None else it.get("unitario"))
+    )
+    if cant is not None and pu is not None:
+        return round(float(cant) * float(pu), 2)
+    return 0.0
+
+
+def rebuild_taxes_from_line_iva(draft: Dict[str, Any]) -> bool:
+    """Si las líneas tienen ``iva_pct``, recalcula neto/IVA/total y ``iva_por_tasa``.
+
+    Devuelve True si aplicó el recálculo. Miguitas recibe impuestos a nivel factura
+    (``alicuotas_iva``); la UI por línea se agrega acá.
+    """
+    items = [it for it in (draft.get("items") or []) if isinstance(it, dict)]
+    if not items:
+        return False
+    if not any(it.get("iva_pct") is not None and str(it.get("iva_pct")).strip() != "" for it in items):
+        return False
+    buckets: Dict[float, float] = {}
+    for it in items:
+        pct_raw = parse_amount_loose(it.get("iva_pct"))
+        if pct_raw is None:
+            continue
+        pct = float(pct_raw)
+        neto_line = _line_neto(it)
+        it["subtotal_sin_iva"] = neto_line
+        buckets[pct] = round(buckets.get(pct, 0.0) + neto_line, 2)
+    if not buckets:
+        return False
+    iva_por_tasa = {pct: round(base * pct / 100.0, 2) for pct, base in buckets.items()}
+    neto = round(sum(buckets.values()), 2)
+    iva = round(sum(iva_por_tasa.values()), 2)
+    perc = float(draft.get("importe_percepciones") or 0.0)
+    intern = float(draft.get("importe_impuestos_internos") or 0.0)
+    draft["importe_neto"] = neto
+    draft["importe_iva"] = iva
+    draft["iva_por_tasa"] = iva_por_tasa
+    draft["importe_total"] = round(neto + iva + perc + intern, 2)
+    return True
+
+
 # -- proveedor -------------------------------------------------------------
+# Debajo de este score el match por nombre es solo una sugerencia: el operador la confirma.
+CONFIDENT_NAME_SCORE = 90.0
+
+
+def _digits(value: Any) -> str:
+    return "".join(ch for ch in normalize(value) if ch.isdigit())
+
+
 def match_proveedor(
     nombre: str, cuit: str, proveedores: List[Dict[str, Any]]
 ) -> Optional[Dict[str, Any]]:
-    """Reusa el matching del padrón Excel (nombre fuerte → CUIT → fuzzy) y devuelve el id."""
+    """Reusa el matching del padrón Excel (nombre fuerte → CUIT → fuzzy) y devuelve el id.
+
+    ``confident`` es True si el CUIT coincide o el nombre es muy fuerte (>= 90). Un match
+    por similitud de nombre más débil (p. ej. «AVILA AGUSTIN» ~ «Zampa Santiago Agustin»)
+    es solo sugerencia: no se asigna solo porque la factura se cargaría a otro proveedor.
+    ``cuit_conflict`` marca que ambos CUIT existen y son distintos.
+    """
     rows = [
         {
             "razon_social": normalize(p.get("razon_social")),
@@ -135,16 +234,35 @@ def match_proveedor(
     ]
     if not (nombre or cuit):
         return None
+    # CUIT exacto contra un único proveedor: es el dato más confiable (el nombre del OCR es ruidoso).
+    want = _digits(cuit)
+    if len(want) == 11:
+        same = [r for r in rows if _digits(r["cuit"]) == want]
+        if len(same) == 1:
+            r = same[0]
+            return {
+                "id": r["__id"],
+                "razon_social": r["razon_social"],
+                "cuit": r["cuit"],
+                "score": 100.0,
+                "cuit_conflict": False,
+                "confident": True,
+            }
     hit = match_proveedor_excel(nombre, cuit, rows)
     if not hit:
         return None
     for r in rows:
         if r["razon_social"] == hit["razon_social"] and r["cuit"] == hit["cuit"]:
+            score = float(hit.get("score") or 0)
+            want, got = _digits(cuit), _digits(r["cuit"])
+            cuit_equal = bool(want) and want == got
             return {
                 "id": r["__id"],
                 "razon_social": r["razon_social"],
                 "cuit": r["cuit"],
-                "score": float(hit.get("score") or 0),
+                "score": score,
+                "cuit_conflict": bool(want and got and want != got),
+                "confident": cuit_equal or score >= CONFIDENT_NAME_SCORE,
             }
     return None
 
@@ -196,6 +314,7 @@ def resolve_alicuotas(
         "alicuotas_iva": [],
         "neto_nd": 0.0,
         "iva_nd": 0.0,
+        "importe_neto_ajustado": None,
         "warnings": [],
         "issues": [],
     }
@@ -221,14 +340,36 @@ def resolve_alicuotas(
             row, val = buckets[top]
             buckets[top] = (row, round(val + residual, 2))
         elif residual > _ROUND_TOLERANCE:
-            zero = _zero_rate_row(alicuotas)
-            if zero is None:
-                out["issues"].append("El neto no cierra con las alícuotas de IVA.")
-                return out
-            buckets.append((zero, residual))
-            out["warnings"].append(
-                f"Neto no gravado/exento de {residual:.2f} agregado como «{zero.get('descripcion')}»."
+            # Si el total de la factura ya cierra con las bases de IVA (sin el
+            # residual), el neto de FacturIA venía inflado: no inventar «No gravado».
+            total = draft.get("importe_total")
+            perc = float(draft.get("importe_percepciones") or 0)
+            intern = float(draft.get("importe_impuestos_internos") or 0)
+            buckets_sum = round(sum(b[1] for b in buckets), 2)
+            implied = (
+                round(float(total) - float(iva) - perc - intern, 2)
+                if total is not None
+                else None
             )
+            if implied is not None and abs(implied - buckets_sum) <= _ROUND_TOLERANCE:
+                if buckets and abs(implied - buckets_sum) > 1e-9:
+                    top = max(range(len(buckets)), key=lambda i: buckets[i][1])
+                    row, val = buckets[top]
+                    buckets[top] = (row, round(val + (implied - buckets_sum), 2))
+                out["importe_neto_ajustado"] = implied
+                out["warnings"].append(
+                    f"Neto FacturIA ({neto:.2f}) no cierra con el total; "
+                    f"se usa la base {implied:.2f} que sí cierra."
+                )
+            else:
+                zero = _zero_rate_row(alicuotas)
+                if zero is None:
+                    out["issues"].append("El neto no cierra con las alícuotas de IVA.")
+                    return out
+                buckets.append((zero, residual))
+                out["warnings"].append(
+                    f"Neto no gravado/exento de {residual:.2f} agregado como «{zero.get('descripcion')}»."
+                )
         else:
             out["issues"].append("El neto es menor que la base imponible implícita en el IVA.")
             return out
@@ -280,11 +421,17 @@ def suggest_from_history(client: Any, proveedor_id: int, limit: int = 5) -> Dict
 
 
 def match_categoria_by_items(
-    items: List[str], categorias: List[Dict[str, Any]]
+    items: List[Any], categorias: List[Dict[str, Any]]
 ) -> Optional[Dict[str, Any]]:
     names = [normalize(c.get("nombre")) for c in categorias if normalize(c.get("nombre"))]
     best: Optional[Tuple[str, float]] = None
-    for desc in items:
+    for raw in items or []:
+        if isinstance(raw, dict):
+            desc = normalize(raw.get("descripcion") or raw.get("nombre") or raw.get("detalle"))
+        else:
+            desc = normalize(raw)
+        if not desc:
+            continue
         for name, score in match_many(desc, names, min_score=CATEGORY_MIN_SCORE, limit=1):
             if best is None or score > best[1]:
                 best = (name, score)

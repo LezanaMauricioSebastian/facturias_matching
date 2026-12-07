@@ -21,6 +21,8 @@ set -euo pipefail
 # Sudata: defaults en deploy.sh + opcional .env.sudata (ver .env.sudata.example).
 # Secrets Odoo Sudata: ODOO_PASSWORD_SUDATA / ODOO_API_KEY_SUDATA en Secret Manager.
 # Holistor (estudios sin Odoo): HOLISTOR_WORKSPACE / HOLISTOR_USER / HOLISTOR_PASSWORD.
+# Miguitas Gastos: MIGUITAS_EMAIL / MIGUITAS_PASSWORD (cuenta Operador). Opcional en env:
+# MIGUITAS_BASE_URL, MIGUITAS_EMPRESAS (allowlist de company_id FacturIA).
 #
 # Variables opcionales de entorno:
 #   PROJECT_ID          (default: fudo-481618)
@@ -183,7 +185,7 @@ build_prod_secrets_arg() {
     fi
   done
   for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA ODOO_PASSWORD_ALIARE DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON \
-    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD; do
+    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
     resolved="$(resolve_secret_gcp_name "${env_key}" "${env_key}")"
     if [[ -n "${resolved}" ]]; then
       pairs+=("${env_key}=${resolved}:latest")
@@ -206,7 +208,7 @@ build_dev_secrets_arg() {
     fi
   done
   for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON \
-    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD; do
+    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
     resolved="$(resolve_secret_gcp_name "${env_key}" "${env_key}")"
     if [[ -n "${resolved}" ]]; then
       pairs+=("${env_key}=${resolved}:latest")
@@ -325,6 +327,19 @@ check_secrets() {
     echo "AVISO: faltan secrets Holistor (HOLISTOR_WORKSPACE/USER/PASSWORD); el export de asientos igual funciona sin login." >&2
   fi
 
+  local miguitas_ok=0
+  for name in MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
+    if secret_exists "${name}"; then
+      miguitas_ok=$((miguitas_ok + 1))
+      echo "  OK  ${name} → ${name}"
+    else
+      echo "  --  ${name} (opcional; integración Miguitas Gastos)"
+    fi
+  done
+  if [[ "${miguitas_ok}" -lt 2 ]]; then
+    echo "AVISO: faltan secrets Miguitas (MIGUITAS_EMAIL/PASSWORD); /api/miguitas/* devolverá 503 hasta crearlos." >&2
+  fi
+
   if [[ "${#missing[@]}" -gt 0 ]]; then
     echo ""
     echo "Secrets opcionales ausentes: ${missing[*]}"
@@ -395,7 +410,8 @@ is_secret_env_key() {
 ODOO_PASSWORD_TEST|ODOO_API_KEY_TEST|\
 ODOO_PASSWORD_SUDATA|ODOO_API_KEY_SUDATA|PASSWORD_SUDATA|API_KEY_SUDATA|\
 ODOO_PASSWORD_ALIARE|ODOO_API_KEY_ALIARE|DEEPSEEK_API_KEY|GOOGLE_SERVICE_ACCOUNT_JSON|\
-HOLISTOR_WORKSPACE|HOLISTOR_USER|HOLISTOR_PASSWORD)
+HOLISTOR_WORKSPACE|HOLISTOR_USER|HOLISTOR_PASSWORD|\
+MIGUITAS_EMAIL|MIGUITAS_PASSWORD)
       return 0
       ;;
   esac

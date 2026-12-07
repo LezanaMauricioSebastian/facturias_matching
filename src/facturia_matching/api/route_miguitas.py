@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from facturia_matching.miguitas import export as mig_export
+from facturia_matching.miguitas.access import allowed_empresas, empresa_allowed
 from facturia_matching.miguitas.catalog import invalidate_catalog_cache, load_catalog
 from facturia_matching.miguitas.client import (
     MiguitasError,
@@ -31,6 +32,9 @@ class ComprobanteOverride(BaseModel):
     fecha_emision: Optional[str] = None
     fecha_vencimiento: Optional[str] = None
     observaciones: Optional[str] = None
+    items: Optional[List[Dict[str, Any]]] = None
+    importe_percepciones: Optional[float] = None
+    importe_impuestos_internos: Optional[float] = None
 
 
 class ImportRequest(BaseModel):
@@ -41,6 +45,10 @@ class ImportRequest(BaseModel):
         default=None, description="Índices de comprobantes a importar (default: todos)"
     )
     comprobantes: List[ComprobanteOverride] = Field(default_factory=list)
+    import_id: Optional[int] = Field(
+        default=None, description="Callback FacturIA (deep-link ?import_id=&token=)"
+    )
+    token: Optional[str] = None
 
 
 def _overrides_by_index(items: List[ComprobanteOverride]) -> Dict[int, Dict[str, Any]]:
@@ -80,6 +88,11 @@ def _process_row(process_number: int, empresa: Optional[str]) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"No se encontró el proceso {process_number}.")
     if not row.get("json_data"):
         raise HTTPException(status_code=404, detail="El proceso no tiene json_data.")
+    if not empresa_allowed(row, empresa):
+        raise HTTPException(
+            status_code=403,
+            detail="Miguitas no está habilitado para la empresa de este proceso (MIGUITAS_EMPRESAS).",
+        )
     return row
 
 
@@ -92,11 +105,23 @@ def miguitas_health():
     except MiguitasError as exc:
         raise _http_error(exc) from exc
     rol = (client.usuario or {}).get("rol")
-    return {"ok": True, "rol": rol, "can_write": rol == "Operador", "base": client.base}
+    return {
+        "ok": True,
+        "rol": rol,
+        "can_write": rol == "Operador",
+        "base": client.base,
+        "empresas_restricted": allowed_empresas() is not None,
+    }
 
 
 @router.get("/catalog")
-def miguitas_catalog(force: bool = Query(False)):
+def miguitas_catalog(force: bool = Query(False), empresa: Optional[str] = Query(None)):
+    allowed = allowed_empresas()
+    if allowed is not None and not (str(empresa or "").isdigit() and int(empresa) in allowed):
+        raise HTTPException(
+            status_code=403,
+            detail="Miguitas no está habilitado para esa empresa (MIGUITAS_EMPRESAS).",
+        )
     try:
         if force:
             invalidate_catalog_cache()
@@ -138,7 +163,7 @@ def miguitas_import(body: ImportRequest):
         raise HTTPException(status_code=400, detail="confirm=true es obligatorio para importar.")
     row = _process_row(body.process_number, body.empresa)
     try:
-        return mig_export.import_process(
+        result = mig_export.import_process(
             row,
             confirm=True,
             overrides=_overrides_by_index(body.comprobantes),
@@ -146,3 +171,20 @@ def miguitas_import(body: ImportRequest):
         )
     except MiguitasError as exc:
         raise _http_error(exc) from exc
+    return _notify_facturia(body, result)
+
+
+def _notify_facturia(body: ImportRequest, result: Dict[str, Any]) -> Dict[str, Any]:
+    """Avisa a FacturIA (erp-imports webhook) como el import Odoo. Nunca tumba el import."""
+    if body.import_id is None or not (body.token or "").strip():
+        return result
+    try:
+        from facturia_matching.facturia.erp_import_webhook import notify_erp_import_webhook
+
+        webhook = notify_erp_import_webhook(
+            import_id=body.import_id, token=str(body.token).strip(), import_result=result
+        )
+        return {**result, "facturia_webhook": webhook}
+    except Exception:  # noqa: BLE001
+        logger.warning("miguitas: callback FacturIA falló", exc_info=True)
+        return result
