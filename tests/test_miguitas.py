@@ -460,6 +460,32 @@ class ImportTests(unittest.TestCase):
         self.assertEqual([c["index"] for c in res["created"]], [1])
         self.assertTrue(res["ok"])
 
+    def test_preview_duplicate_stays_importable_and_numero_override_clears_it(self):
+        client = FakeClient(
+            facturas={
+                225: [
+                    {"id": 9, "estado": "pendiente", "punto_venta": "0005", "numero": "00001234",
+                     "tipo_comprobante": "Factura A", "fecha_emision": "2026-10-01"},
+                ],
+            },
+        )
+        prev = export.preview_process(_row(_fac()), client=client, catalog=CATALOG)
+        c0 = prev["comprobantes"][0]
+        self.assertTrue(c0["importable"], c0["issues"])
+        self.assertEqual(c0["duplicate"]["id"], 9)
+        self.assertTrue(any("Ya está en Miguitas" in w for w in c0["warnings"]))
+
+        prev2 = export.preview_process(
+            _row(_fac()),
+            overrides={0: {"numero": "9999"}},
+            client=client,
+            catalog=CATALOG,
+        )
+        c1 = prev2["comprobantes"][0]
+        self.assertEqual(c1["payload"]["numero"], "00009999")
+        self.assertIsNone(c1["duplicate"])
+        self.assertTrue(c1["importable"], c1["issues"])
+
     def test_annulled_duplicate_does_not_block(self):
         client = FakeClient(
             facturas={225: [{"id": 9, "estado": "anulada", "punto_venta": "0005", "numero": "00001234",

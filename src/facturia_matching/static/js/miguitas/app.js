@@ -316,10 +316,43 @@ function buildCompRefs(comp, catalog) {
       comp.centro_costo_id,
       "— automática (" + (comp.centro_source || "memoria/historial") + ") —"
     ),
-    punto_venta: el("input", { value: p.punto_venta || "" }),
-    numero: el("input", { value: p.numero || "" }),
+    punto_venta: docNumberInput(comp, "punto_venta", p.punto_venta || ""),
+    numero: docNumberInput(comp, "numero", p.numero || ""),
     fecha_emision: el("input", { type: "date", value: p.fecha_emision || "" })
   };
+}
+
+/**
+ * Persiste PV/número en payload al tipear (no depende de blur + refs).
+ * Limpia pill Duplicada y warnings de “ya existe”; el import/recalc re-dedupea.
+ */
+function docNumberInput(comp, field, value) {
+  var inp = el("input", { value: value });
+  function writePayload() {
+    var p = comp.payload || (comp.payload = {});
+    p[field] = String(inp.value || "");
+  }
+  function isDupMsg(m) {
+    var s = String(m);
+    return s.indexOf("Ya está en Miguitas") !== -1 || s.indexOf("Ya existe en Miguitas") !== -1;
+  }
+  function clearDuplicateUi() {
+    if (!comp.duplicate && !(comp.warnings || []).some(isDupMsg) && !(comp.issues || []).some(isDupMsg)) {
+      return;
+    }
+    comp.duplicate = null;
+    comp.warnings = (comp.warnings || []).filter(function (m) { return !isDupMsg(m); });
+    comp.issues = (comp.issues || []).filter(function (m) { return !isDupMsg(m); });
+    if (!(comp.issues && comp.issues.length)) comp.importable = true;
+    updateProcessTotal();
+    render(); // una vez al blur/change — no en cada tecla (perdería el foco)
+  }
+  inp.addEventListener("input", writePayload);
+  inp.addEventListener("change", function () {
+    writePayload();
+    clearDuplicateUi();
+  });
+  return inp;
 }
 
 function tipoLabelFor(comp, catalog) {
@@ -332,14 +365,27 @@ function tipoLabelFor(comp, catalog) {
 }
 
 function statusPill(comp) {
+  if (comp.importedFacturaId) {
+    return el("span", {
+      className: "miguitasPill ok",
+      text: "En Miguitas #" + comp.importedFacturaId,
+      title: "Ya se creó / ya estaba en Miguitas; no se vuelve a enviar"
+    });
+  }
   if (comp.excluded) {
     return el("span", { className: "miguitasPill skip", text: "Excluida" });
   }
-  return comp.duplicate
-    ? el("span", { className: "miguitasPill dup", text: "Duplicada" })
-    : comp.importable
-      ? el("span", { className: "miguitasPill ok", text: "Lista" })
-      : el("span", { className: "miguitasPill bad", text: "Con errores" });
+  if (comp.duplicate) {
+    var dupId = comp.duplicate.id != null ? " #" + comp.duplicate.id : "";
+    return el("span", {
+      className: "miguitasPill dup",
+      text: "En Miguitas" + dupId,
+      title: "Mismo proveedor + PV + número + tipo. Suele ser la que ya importaste, no otra distinta."
+    });
+  }
+  return comp.importable
+    ? el("span", { className: "miguitasPill ok", text: "Lista" })
+    : el("span", { className: "miguitasPill bad", text: "Con errores" });
 }
 
 function matchMessages(comp) {
@@ -371,15 +417,27 @@ function matchGrid(comp, refs) {
 function updateProcessTotal() {
   var total = 0;
   var okN = 0;
+  var inMiguitasN = 0;
   state.comps.forEach(function (comp) {
-    if (comp.excluded) return;
+    if (comp.excluded || comp.importedFacturaId) {
+      if (comp.importedFacturaId || comp.duplicate) inMiguitasN += 1;
+      return;
+    }
+    if (comp.duplicate) {
+      inMiguitasN += 1;
+      return; // ya en Miguitas: no contar como “listo” ni sumar al total a enviar
+    }
     if (comp.importable) okN += 1;
     var tot = (comp.payload || {}).importe_total;
     if (tot != null) total += Number(tot) || 0;
   });
   $("totalGeneral").textContent = "$" + money(total);
-  $("summary").textContent = state.comps.length + " comprobante(s) · " + okN + " listo(s) para importar" +
-    (state.comps.some(function (c) { return c.excluded; }) ? " · excluidos no se envían" : "");
+  var bits = [state.comps.length + " comprobante(s)", okN + " listo(s) para importar"];
+  if (inMiguitasN) bits.push(inMiguitasN + " ya en Miguitas");
+  if (state.comps.some(function (c) { return c.excluded && !c.importedFacturaId; })) {
+    bits.push("excluidos no se envían");
+  }
+  $("summary").textContent = bits.join(" · ");
   $("btnImport").disabled = okN === 0;
 }
 function totalsFooter(comp) {
@@ -422,7 +480,8 @@ function excludeBtn(comp) {
 function deleteItem(comp, itemIdx) {
   if (!comp || !comp.draft || !Array.isArray(comp.draft.items)) return;
   if (itemIdx < 0 || itemIdx >= comp.draft.items.length) return;
-  if (!confirmDeleteRow(itemIdx + 1)) return;
+  // En iframe FacturIA (sin allow-modals) confirm() falla en silencio.
+  if (!embed && !confirmDeleteRow(itemIdx + 1)) return;
   syncRefsToState();
   comp.draft.items.splice(itemIdx, 1);
   comp.itemsDirty = true;
@@ -605,15 +664,21 @@ function overrides() {
 function applyComps(list, keepFlags) {
   var prevExcluded = {};
   var prevDirty = {};
+  var prevImported = {};
   if (keepFlags) {
     state.comps.forEach(function (c) {
       if (c.excluded) prevExcluded[c.index] = true;
       if (c.itemsDirty) prevDirty[c.index] = true;
+      if (c.importedFacturaId != null) prevImported[c.index] = c.importedFacturaId;
     });
   }
   state.comps = (list || []).map(function (c) {
     if (prevExcluded[c.index]) c.excluded = true;
     if (prevDirty[c.index]) c.itemsDirty = true;
+    if (prevImported[c.index] != null) {
+      c.importedFacturaId = prevImported[c.index];
+      c.excluded = true;
+    }
     return c;
   });
 }
@@ -637,8 +702,9 @@ async function load() {
   }
 }
 
-async function recalc() {
-  status("Recalculando matching…");
+async function recalc(opts) {
+  opts = opts || {};
+  if (!opts.silent) status("Recalculando matching…");
   try {
     var b = bodyBase();
     b.comprobantes = overrides();
@@ -649,21 +715,28 @@ async function recalc() {
     });
     state.catalog = data.catalog;
     applyComps(data.comprobantes || [], true);
+    if (typeof opts.after === "function") opts.after();
     render();
-    status("Preview actualizado");
+    if (!opts.silent) status("Preview actualizado");
+    return data;
   } catch (e) {
     status(e.message, true);
+    throw e;
   }
 }
 
 async function doImport() {
-  var toSend = state.comps.filter(function (x) { return x.importable && !x.excluded; });
+  var toSend = state.comps.filter(function (x) {
+    return x.importable && !x.excluded && !x.importedFacturaId && !x.duplicate;
+  });
   var n = toSend.length;
   if (!n) {
-    status("No hay comprobantes para importar (todos excluidos o con errores).", true);
+    status("No hay comprobantes para importar (todos excluidos, ya en Miguitas o con errores).", true);
     return;
   }
-  if (!window.confirm("Se crearán " + n + " factura(s) en Miguitas. ¿Confirmás?")) return;
+  // En iframe FacturIA (sin allow-modals) confirm() falla en silencio y el click “no hace nada”.
+  if (!embed && !window.confirm("Se crearán " + n + " factura(s) en Miguitas. ¿Confirmás?")) return;
+  $("btnImport").disabled = true;
   status("Importando…");
   try {
     var b = bodyBase();
@@ -679,23 +752,55 @@ async function doImport() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(b)
     });
-    var msg = (res.created || []).length + " creada(s), " +
-      (res.skipped_duplicates || []).length + " duplicada(s), " +
+    var dupes = res.skipped_duplicates || [];
+    var created = res.created || [];
+    var inMiguitasByIndex = {};
+    created.forEach(function (c) {
+      if (c.factura_id != null) inMiguitasByIndex[c.index] = c.factura_id;
+    });
+    dupes.forEach(function (d) {
+      if (d.factura_id != null && inMiguitasByIndex[d.index] == null) {
+        inMiguitasByIndex[d.index] = d.factura_id;
+      }
+    });
+    var msg = created.length + " creada(s), " +
+      dupes.length + " ya en Miguitas, " +
       (res.errors || []).length + " con error";
+    if (dupes.length) {
+      msg += " · #" + dupes.map(function (d) { return d.factura_id; }).filter(Boolean).join(", #");
+    }
     if ((res.errors || []).length) {
       msg += ": " + res.errors.map(function (e) { return "#" + (e.index + 1) + " " + e.error; }).join(" | ");
     }
-    status(msg, (res.errors || []).length > 0);
-    if ((res.created || []).length) load();
+    // No hacer load(): tiraba los PV/número editados y re-marcaba como “otra” la que acabamos de crear.
+    if (created.length || dupes.length) {
+      try {
+        await recalc({
+          silent: true,
+          after: function () {
+            state.comps.forEach(function (c) {
+              if (inMiguitasByIndex[c.index] != null) {
+                c.importedFacturaId = inMiguitasByIndex[c.index];
+                c.excluded = true;
+              }
+            });
+          }
+        });
+      } catch (e) { /* status ya set por recalc */ }
+    }
+    status(msg, (res.errors || []).length > 0 || created.length === 0);
+    updateProcessTotal();
   } catch (e) {
     status(e.message, true);
+    updateProcessTotal();
   }
 }
 
 $("btnBuscar").addEventListener("click", load);
 $("btnRecalc").addEventListener("click", recalc);
 $("btnImport").addEventListener("click", doImport);
-$("btnCloseArchivo").addEventListener("click", closeArchivo);
+// Cierre del panel lo maneja archivoViewer; el botón puede no existir en miguitas.html.
+if ($("btnCloseArchivo")) $("btnCloseArchivo").addEventListener("click", closeArchivo);
 $("btnViewLista").addEventListener("click", function () { setViewMode("lista"); });
 $("btnViewCarrusel").addEventListener("click", function () { setViewMode("carrusel"); });
 $("btnCarouselPrev").addEventListener("click", function () { shiftCarousel(-1); });

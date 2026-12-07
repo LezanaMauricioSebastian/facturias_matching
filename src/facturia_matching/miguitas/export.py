@@ -401,9 +401,14 @@ def preview_process(
         if check_duplicates and comp["importable"]:
             dup = find_duplicate(cli, comp["payload"], (comp["tipo"] or {}).get("nombre") or "")
             if dup:
+                # Solo aviso: no bloquear importable. El alta rechequea y skipea;
+                # así el operador puede corregir PV/número e importar sin quedar trabado.
                 comp["duplicate"] = {"id": dup.get("id"), "estado": dup.get("estado")}
-                comp["importable"] = False
-                comp["issues"].append(f"Ya existe en Miguitas (factura {dup.get('id')}).")
+                comp.setdefault("warnings", []).append(
+                    f"Ya está en Miguitas (factura {dup.get('id')}) con este PV/número/tipo. "
+                    "Si es la misma carga, no hace falta reimportar (No importar). "
+                    "Solo cambiá PV/Número si querés crear otra distinta."
+                )
         out.append(comp)
     return {"comprobantes": out, "catalog": cat}
 

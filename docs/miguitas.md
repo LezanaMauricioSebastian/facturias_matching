@@ -74,7 +74,7 @@ matching-ui POST /api/miguitas/import {…, import_id, token}
    → POST FacturIA /api/erp-imports/webhook {import_id, token, status, comprobantes_importados}
 ```
 
-- `embed=1` oculta el título y el selector de proceso/empresa y carga el preview solo.
+- `embed=1` oculta el título y el selector de proceso/empresa y carga el preview solo. En embed **no** se usa `window.confirm` (Importar / Borrar línea): el iframe de FacturIA suele ir sin `allow-modals` y el confirm falla en silencio.
 - El callback es el mismo que el de Odoo (`facturia/erp_import_webhook.py`, ver [api.md § Callback FacturIA](api.md#callback-facturia-erp-imports)). `status` es `completed` si se creó al menos un comprobante (aunque haya errores parciales) y `failed` si no se creó ninguno. Si todos eran duplicados, también sale `failed` (no hubo altas nuevas). El fallo del webhook **no** tumba el import; la respuesta trae `facturia_webhook`.
 - Restricción por empresa: `MIGUITAS_EMPRESAS=7,12` limita el destino a esas empresas de FacturIA. Se evalúa con el `company_id` **del proceso en MySQL** (el parámetro `empresa` del request solo es respaldo), y `GET /api/miguitas/catalog` exige `?empresa=` permitida. Sin la variable no hay restricción: usarla siempre en un despliegue compartido con otros clientes, porque el servicio guarda una sola credencial de Miguitas.
 
@@ -82,7 +82,7 @@ matching-ui POST /api/miguitas/import {…, import_id, token}
 
 Incluye: maestros por API, matching, preview editable (proveedor, tipo, número, fecha, categoría, centro de costo), validación, dedupe, alta por API, `embed` + callback FacturIA, restricción por empresa y tools MCP.
 
-**UI:** `/static/miguitas.html` + [`/js/miguitas/app.js`](../src/facturia_matching/static/js/miguitas/app.js) (módulo ES). **Hijo Miguitas** del shell preview compartido con Odoo: `styles.css`, `facturia.viewMode` ([`core/state.js`](../src/facturia_matching/static/js/core/state.js)), [`archivoViewer.js`](../src/facturia_matching/static/js/comprobanteView/archivoViewer.js) y [`preview/rowDelete.js`](../src/facturia_matching/static/js/preview/rowDelete.js). Modelos de datos **separados** (Odoo: `state.rows`; Miguitas: `comps[].draft.items` + payload). Botón primario «Importar a Miguitas»; en embed se oculta la búsqueda.
+**UI:** `/static/miguitas.html` + [`/js/miguitas/app.js`](../src/facturia_matching/static/js/miguitas/app.js) (módulo ES). **Hijo Miguitas** del shell preview compartido con Odoo: `styles.css`, `facturia.viewMode` ([`core/state.js`](../src/facturia_matching/static/js/core/state.js)), [`archivoViewer.js`](../src/facturia_matching/static/js/comprobanteView/archivoViewer.js) y [`preview/rowDelete.js`](../src/facturia_matching/static/js/preview/rowDelete.js). Modelos de datos **separados** (Odoo: `state.rows`; Miguitas: `comps[].draft.items` + payload). Botón primario «Importar a Miguitas»; en embed se oculta la búsqueda. El cierre del panel Ver factura lo maneja `archivoViewer` (no hace falta `#btnCloseArchivo` en el HTML; el listener es opcional). Comprobantes con pill **En Miguitas** no cuentan como “listos” ni se reenvían.
 
 **Lista / Carrusel** (mismo toggle y `localStorage` `facturia.viewMode` que Odoo):
 
@@ -112,7 +112,7 @@ POST /api/miguitas/import          → valida, deduplica y POST /facturas (confi
 ```
 
 1. Preview: proveedor, tipo, alícuotas, categorías y centros de costo propuestos + `issues` por comprobante (campos faltantes o inválidos). Un comprobante con `issues` no se importa.
-2. Dedupe: antes de crear se lista `GET /facturas?proveedor_id=` (todas las del proveedor, sin filtrar por fecha para atrapar fechas mal cargadas) y se compara tipo + `punto_venta` + `numero` (como enteros). Las `anulada` no cuentan. Si existe → `duplicate`, no se crea.
+2. Dedupe: antes de crear se lista `GET /facturas?proveedor_id=` (todas las del proveedor, sin filtrar por fecha para atrapar fechas mal cargadas) y se compara tipo + `punto_venta` + `numero` (como enteros). Las `anulada` no cuentan. Si existe → pill **En Miguitas #id** + warning (no es “otra” factura distinta: suele ser la misma ya cargada). **No** bloquea `importable` en preview. Tras un import OK, la UI **no** hace `load()` crudo (eso descartaba PV/número editados); hace preview con overrides y marca esas filas como ya en Miguitas / excluidas.
 3. Import: `POST /facturas` por comprobante importable. Devuelve `created` (ids), `skipped_duplicates`, `errors`. Un error de un comprobante no frena los demás. `ok` es `true` solo si se creó al menos uno y no hubo errores.
 
 El alta real (`POST /facturas`) **no** se ejercitó contra producción durante el desarrollo para no crear datos del cliente: los tests la cubren con HTTP mockeado y el payload replica el del front. La primera carga real conviene hacerla con un comprobante de prueba y revisarlo en el front de Miguitas.
