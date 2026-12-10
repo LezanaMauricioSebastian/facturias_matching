@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FacturIA → Miguitas</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    /* Campos Miguitas dentro del chrome AFIP / card (misma tipografía que Odoo). */
+    /* Matching en carrusel (bajo el chrome AFIP). */
+    .miguitasMatchGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 10px 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .miguitasMatchGrid label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+      letter-spacing: 0.02em;
+      min-width: 0;
+    }
+    .miguitasMatchGrid select,
+    .miguitasMatchGrid input,
+    .miguitasLineTable select,
+    .miguitasLineTable input {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--text);
+      background: #fff;
+      min-width: 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .miguitasMatchGrid .combobox {
+      min-width: 0;
+      width: 100%;
+    }
+    .miguitasMatchGrid .combobox-input {
+      width: 100%;
+      min-width: 0;
+    }
+    .miguitasMsgs {
+      margin: 0;
+      padding: 8px 14px 6px 28px;
+      font-size: 12px;
+    }
+    .miguitasMsgs li.issue { color: var(--bad); }
+    .miguitasMsgs li.warn { color: #92400e; }
+    .miguitasPill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--head);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .miguitasPill.ok { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
+    .miguitasPill.bad { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
+    .miguitasPill.dup { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+    .miguitasPill.skip { color: #475569; background: #f1f5f9; border-color: #cbd5e1; }
+    .comprobanteCard.is-excluded { opacity: 0.55; }
+    .comprobanteCard.is-excluded .miguitasLineTable,
+    .comprobanteCard.is-excluded .miguitasMatchGrid,
+    .comprobanteCard.is-excluded .comprobanteFooter { pointer-events: none; }
+    /* No importar/Incluir vive en el header (fuera de pointer-events: none). */
+    .miguitasExcludeBtn.is-excluded { border-color: #86efac; color: #166534; }
+    .miguitasLineTable td.miguitasAcciones { white-space: nowrap; }
+    /* Lista: una tabla por comprobante (encabezado solo en 1ª fila), como Odoo. */
+    .miguitasLineMount {
+      overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .miguitasLineTable {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .miguitasLineTable th,
+    .miguitasLineTable td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .miguitasLineTable th {
+      background: var(--head);
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .miguitasLineTable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .miguitasLineTable td.chromeHeaderBlank { background: #fafafa; }
+    .miguitasLineTable td.miguitasHeadCell { min-width: 140px; max-width: 220px; }
+    .miguitasLineTable td.miguitasHeadCell--wide { min-width: 200px; max-width: 280px; }
+    .miguitasLineTable td.miguitasDesc { min-width: 220px; max-width: 360px; }
+    .miguitasItemsMount {
+      overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .miguitasItemsMount table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .miguitasItemsMount th,
+    .miguitasItemsMount td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    .miguitasItemsMount th {
+      background: var(--head);
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .miguitasItemsMount td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .miguitasEmpty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    body.embed-mode .miguitasManual { display: none !important; }
+    .facturaDocTitle {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .facturaArchivoBody iframe,
+    .facturaArchivoBody img {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      background: #111;
+      min-height: 60vh;
+    }
+    /* Resizer siempre visible (en Odoo solo aparece al hover; acá se pierde). */
+    .facturaArchivoResizer {
+      left: -5px;
+      width: 12px;
+      background: linear-gradient(90deg, transparent 0 4px, #e2e8f0 4px 8px, transparent 8px);
+    }
+    .facturaArchivoResizer::after {
+      opacity: 1;
+      width: 3px;
+      height: 72px;
+      background: #94a3b8;
+      left: 4px;
+    }
+    .facturaArchivoResizer:hover::after,
+    body.archivo-resizing .facturaArchivoResizer::after {
+      background: var(--acc);
+    }
+    .miguitasLineTable input.miguitasCellInput {
+      width: 5.5rem;
+      text-align: right;
+      padding: 4px 6px;
+    }
+    .miguitasLineTable .miguitasDescInput {
+      width: 100%;
+      min-width: 12rem;
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="grid">
+      <div class="card actionCard">
+        <div class="title actionTitle" id="actionTitle">Revisá el matching y cargá los comprobantes en Miguitas.</div>
+        <div class="controlsRow">
+          <div class="searchBar" id="searchBar">
+            <div class="field miguitasManual">
+              <label for="proceso">Número de proceso</label>
+              <input id="proceso" type="text" placeholder="Ej: 4">
+            </div>
+            <div class="field miguitasManual">
+              <label for="empresa">Empresa</label>
+              <input id="empresa" type="text" placeholder="opcional">
+            </div>
+            <button id="btnBuscar" class="miguitasManual" type="button">Buscar</button>
+          </div>
+          <div class="btnGroupWrap">
+            <div class="btnGroup btnGroupSecondary">
+              <button id="btnRecalc" class="secondary" type="button" disabled>Recalcular matching</button>
+            </div>
+            <div class="btnGroup btnGroupPrimary">
+              <button id="btnImport" type="button" disabled>Importar a Miguitas</button>
+            </div>
+          </div>
+        </div>
+        <div class="contextRow">
+          <div class="contextRowTop">
+            <div class="hint actionHint" id="actionHint">Borrar quita una línea; No importar saca el comprobante. Si está Duplicada, cambiá PV/Número y volvé a Importar.</div>
+            <span id="tenantBadge" class="odooTenantBadge" data-profile="excel">Miguitas</span>
+          </div>
+          <div id="status" class="status"></div>
+        </div>
+      </div>
+
+      <div class="card processCard">
+        <div class="processViewBar">
+          <div class="hint summaryHint" id="summary">Cargá un proceso para ver el matching.</div>
+          <div class="processViewActions">
+            <div class="viewModeToggle" role="group" aria-label="Vista de comprobantes">
+              <button type="button" class="viewModeBtn active" data-view-mode="lista" id="btnViewLista">Lista</button>
+              <button type="button" class="viewModeBtn" data-view-mode="carrusel" id="btnViewCarrusel">Carrusel</button>
+            </div>
+            <button type="button" class="expandViewBtn secondary" id="btnExpandView" aria-pressed="false" title="Ampliar" aria-label="Ampliar vista">
+              <span class="expandViewIcon" aria-hidden="true">▢</span>
+            </button>
+          </div>
+        </div>
+        <div id="carouselNav" class="carouselNav" hidden>
+          <button type="button" class="secondary carouselNavBtn" id="btnCarouselPrev" aria-label="Comprobante anterior">‹</button>
+          <span class="carouselNavLabel" id="carouselNavLabel">1 / 1</span>
+          <button type="button" class="secondary carouselNavBtn" id="btnCarouselNext" aria-label="Comprobante siguiente">›</button>
+        </div>
+        <div class="tableScroll" id="cards">
+          <div class="miguitasEmpty">Sin comprobantes todavía.</div>
+        </div>
+        <div class="footerBar footerInside">
+          <div></div>
+          <div class="totalBox">Total del proceso: <strong id="totalGeneral">$0,00</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+<script type="module" src="/js/miguitas/app.js"></script>
+</body>
+</html>

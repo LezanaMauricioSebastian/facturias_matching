@@ -26,10 +26,12 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_tax_pipeline.py` | Pipeline fiscal end-to-end en Python |
 | `test_iva_tax_resolve.py` | Resolución IVA → tax id; remapeo padrón Dinner → Aliare |
 | `test_js_python_parity.py` | Mismos escenarios que JS en fixtures |
+| `test_amounts_js_parity.py` | Paridad `parse_amount_loose` / `toNumberLoose`, `missing_fac_otros_assignments` y total de fila (`line_base` vs `computeRowTotal`). JS: `tests/js/amountsParity.test.mjs` |
 | `test_process_conversions.py` | Guardar/cargar conversiones; `infer_otro_impuesto_indices`; strip slots otros impuestos legacy |
+| `test_soft_delete.py` | `get_process` ignora `deleted_at`; mismo `process_number` en varias empresas → `AmbiguousProcessError` / HTTP 409 |
 | `test_saved_row_remap.py` | Remap de IDs al recargar conversión |
 | `test_odoo_catalog.py` | Maps de catálogo, resolve por nombre |
-| `test_odoo_cold_path.py` | Single-flight `get_catalog`, stale-while-revalidate tras TTL, Context copiado por worker del fetch paralelo (evita `already entered`), cache taxes por profile, uid auth cache, tope OCs en enrich |
+| `test_odoo_cold_path.py` | Single-flight `get_catalog`, stale-while-revalidate tras TTL, cache fresco + `force` sin probe/refresh (regresión 262 tras 269), Context copiado por worker del fetch paralelo (evita `already entered`), cache taxes por profile, uid auth cache, tope OCs en enrich |
 | `test_odoo_api.py` | Helpers XML-RPC (mock) |
 | `test_odoo_import_grouping.py` | Agrupación, validación, `build_move_vals`, NC → `in_refund`, due date. Ver [import-odoo/testing.md](import-odoo/testing.md). |
 | `test_odoo_import_taxes.py` | tax_ids, IIBB, montos esperados, reapply tax amounts |
@@ -41,10 +43,16 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_product_label_memory.py` | Aprendizaje producto + UM |
 | `test_padron_taxes_iibb.py` | Impuestos padrón, IIBB, percepciones |
 | `test_concept_ai.py` | Concepto/Categoría Excel vía DeepSeek + parse historial Gastos |
+| `test_holistor_asientos.py` | Asiento resumen Holistor (balance Debe/Haber, padrón, XLSX Validar: fecha Excel / cuenta sin puntos / montos ≥ 0; roundtrip link descarga) |
+| `test_template_sheet_memory.py` | Forma de pago por producto desde conversiones de plantilla (130→143 Panificados/Mercado Pago) |
 | `test_options_otros_impuestos.py` | Opciones otros impuestos desde Odoo (filtro + extras dinámicos purchase incl. IVA; alias Perc Gananc/IVA) |
 | `test_db_resolve.py` / `test_infra_db_resolve.py` | Resolución nombre DB Postgres/MySQL |
 | `test_routes_odoo_cloud.py` | Rutas con perfil sudata / odoo_cloud |
 | `test_rubro_profile.py` | Columnas rubro según perfil |
+| `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
+| `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
+| `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login/re-login/`403`, match proveedor seguro, alícuotas (neto inflado vs total, No gravado), categoría/centro (memoria → historial → fuzzy → AI), upsert `miguitas_gasto_memory` al importar, validaciones, dedupe, `confirm`, `MIGUITAS_EMPRESAS`, callback FacturIA |
+| `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
 
 ### Integración
 
@@ -71,12 +79,15 @@ npm run test:js
 | Archivo | Qué cubre |
 |---------|-----------|
 | `tests/js/comprobante_tax.test.mjs` | Paridad lógica tax en browser |
-| `tests/js/solo_encabezado.test.mjs` | Flag Solo encabezado, tilde global (`applySoloEncabezadoToAll`), columnas, colapso |
+| `tests/js/solo_encabezado.test.mjs` | Flag Solo encabezado, tilde global (`applySoloEncabezadoToAll`), columnas, `hideChromeKeys`, colapso |
+| `tests/js/archivoViewer.test.mjs` | Mensajes amigables del panel Ver factura + markup del botón (icono / pushRight) |
 | `tests/js/rows_migration.test.mjs` | Migración de filas (cuenta, proveedor) |
 | `tests/js/numbers.test.mjs` | Parseo de montos |
 | `tests/js/validateRows.test.mjs` | Validación pre-export (partner, journal, IVA por modo, cuenta, fechas) |
-| `tests/js/csvCopy.test.mjs` | Copiar CSV: strip de encabezado (`csvBodyOnly`) + preview excel_user + layout Gastos Pepe |
+| `tests/js/csvCopy.test.mjs` | Copiar (TSV tabs para Sheets/Excel): strip de encabezado (`csvBodyOnly`) + preview excel_user/Odoo + layout Gastos Pepe |
 | `tests/js/filterOptions.test.mjs` | Combobox: tokens + CUIT (`gordo dan alan` → `GORDON DAN ALAN`) |
+| `tests/js/ivaOtrosExclusion.test.mjs` | Otros Impuestos oculta solo la alícuota ya elegida en Impuesto IVA (`IVA 21%` / `VAT 10.5%`); `IVA Adicional` y percepciones quedan |
+| `tests/js/partnersMerge.test.mjs` | Catálogo Proveedor: upsert remoto + poda de fantasmas cuando el search live está completo |
 | `tests/js/loadFixtures.mjs` | Carga `tax_scenarios.json` (helper, no test) |
 | `tests/js/exportTotals.mjs` | Script CLI para paridad Python/JS (`node tests/js/exportTotals.mjs`) |
 
@@ -98,6 +109,7 @@ Requieren `pip install -e .` y `.env` configurado.
 | `build_padron_from_odoo.py` | Generar padrón desde facturas Odoo (sin vista PG) |
 | `seed_aliare_proveedores.py` | Seed datos Aliare (entorno específico) |
 | `seed_aliare_rubros.py` | Seed rubros Aliare |
+| `probe_miguitas.py` | Sondeo **solo lectura** de la API de Miguitas (login, `GET /facturas`, detalle, rutas de maestros). Env `MIGUITAS_EMAIL`/`MIGUITAS_PASSWORD`. Salida enmascarada en `data/miguitas_probe/` (gitignored). Ver [miguitas.md](miguitas.md) |
 
 Uso típico de diagnóstico cuando el matching falla en un proveedor o rubro.
 

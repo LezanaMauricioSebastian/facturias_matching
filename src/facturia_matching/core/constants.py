@@ -2,34 +2,58 @@
 
 from typing import Any, Dict, List, Optional
 
+from facturia_matching.core.row_contract import (
+    KEY_CUIT,
+    KEY_DOCUMENT_NUMBER,
+    KEY_DOCUMENT_TYPE,
+    KEY_INVOICE_DATE,
+    KEY_INVOICE_DATE_DUE,
+    KEY_IVA_MONTO,
+    KEY_IVA_PCT,
+    KEY_JOURNAL_ID,
+    KEY_LINE_ACCOUNT,
+    KEY_LINE_NAME,
+    KEY_LINE_PRICE,
+    KEY_LINE_PRODUCT,
+    KEY_LINE_QTY,
+    KEY_OC_MATCH_NOTE,
+    KEY_OTROS_IMPUESTOS,
+    KEY_OTROS_IMPUESTOS_MONTO,
+    KEY_PARTNER_ID,
+    KEY_QTY_PEDIDO,
+    KEY_QTY_RECIBIDO,
+    KEY_RUBRO,
+    KEY_UM_EMPRESA,
+)
+
 CSV_HEADER_BY_ROW_KEY: Dict[str, str] = {
-    "partner_id": "partner_id/.id",
-    "l10n_latam_document_type_id": "l10n_latam_document_type_id/.id",
-    "x_studio_category": "x_studio_category/.id",
-    "journal_id": "journal_id/.id",
-    "invoice_line_ids/account_id": "invoice_line_ids/account_id/.id",
-    "invoice_line_ids/product_id": "invoice_line_ids/product_id/.id",
+    KEY_PARTNER_ID: "partner_id/.id",
+    KEY_DOCUMENT_TYPE: "l10n_latam_document_type_id/.id",
+    KEY_RUBRO: "x_studio_category/.id",
+    KEY_JOURNAL_ID: "journal_id/.id",
+    KEY_LINE_ACCOUNT: "invoice_line_ids/account_id/.id",
+    KEY_LINE_PRODUCT: "invoice_line_ids/product_id/.id",
 }
 
 CSV_EXPORT_TAX_IDS_HEADER = "invoice_line_ids/tax_ids/.id"
 
 OUTPUT_HEADERS = [
-    "l10n_latam_document_number",
-    "CUIT",
-    "partner_id",
-    "l10n_latam_document_type_id",
-    "invoice_date",
-    "invoice_date_due",
-    "x_studio_category",
-    "invoice_line_ids/name",
-    "invoice_line_ids/product_id",
-    "journal_id",
-    "invoice_line_ids/account_id",
-    "invoice_line_ids/quantity",
-    "invoice_line_ids/price_unit",
-    "iva_monto",
-    "iva_pct",
-    "otros_impuestos_monto",
+    KEY_DOCUMENT_NUMBER,
+    KEY_CUIT,
+    KEY_PARTNER_ID,
+    KEY_DOCUMENT_TYPE,
+    KEY_INVOICE_DATE,
+    KEY_INVOICE_DATE_DUE,
+    KEY_RUBRO,
+    KEY_LINE_NAME,
+    KEY_LINE_PRODUCT,
+    KEY_JOURNAL_ID,
+    KEY_LINE_ACCOUNT,
+    KEY_LINE_QTY,
+    KEY_LINE_PRICE,
+    KEY_IVA_MONTO,
+    KEY_IVA_PCT,
+    KEY_OTROS_IMPUESTOS_MONTO,
 ]
 
 IVA_SPECIAL_OPTIONS = ["IVA No Corresponde", "IVA No Gravado", "IVA Exento"]
@@ -96,45 +120,46 @@ OTROS_IMPUESTOS_OPTIONS = [
     "Percepción IIBB Tierra del Fuego Aplicada",
     "Percepción IVA Sufrida",
     "IVA Adicional 20%",
+    "Impuesto Interno",
 ]
 DOCUMENT_TYPES_OPTIONS = ["FACTURAS A", "FACTURAS B", "FACTURAS C", "OC-X"]
 
 UI_COLUMNS = [
-    "otros_impuestos",
+    KEY_OTROS_IMPUESTOS,
 ]
 
 PURCHASE_UI_COLUMNS = [
-    "__qty_pedido",
-    "__qty_recibido",
-    "__um_empresa",  # UM elegible (categoría del producto); default = uom_po
-    "__oc_match_note",
+    KEY_QTY_PEDIDO,
+    KEY_QTY_RECIBIDO,
+    KEY_UM_EMPRESA,  # UM elegible (categoría del producto); default = uom_po
+    KEY_OC_MATCH_NOTE,
 ]
 # En la tabla, UM va entre Cantidad y Precio; el resto de purchase queda al final.
-PURCHASE_UM_KEY = "__um_empresa"
-PURCHASE_TRAILING_COLUMNS = ["__qty_pedido", "__qty_recibido", "__oc_match_note"]
+PURCHASE_UM_KEY = KEY_UM_EMPRESA
+PURCHASE_TRAILING_COLUMNS = [KEY_QTY_PEDIDO, KEY_QTY_RECIBIDO, KEY_OC_MATCH_NOTE]
 
 COLUMN_LABELS = {
-    "l10n_latam_document_number": "Número de Documento",
-    "partner_id": "Proveedor",
-    "CUIT": "Cuit",
-    "l10n_latam_document_type_id": "Tipo de Documento",
-    "invoice_date": "Fecha factura",
-    "invoice_date_due": "Fecha de vencimiento",
-    "x_studio_category": "Rubros",
-    "invoice_line_ids/name": "Etiqueta",
-    "invoice_line_ids/product_id": "Producto",
-    "journal_id": "Diario",
-    "invoice_line_ids/account_id": "Cuenta",
-    "invoice_line_ids/quantity": "Cantidad",
-    "invoice_line_ids/price_unit": "Precio",
-    "iva_pct": "IVA",
-    "iva_monto": "Monto IVA",
-    "otros_impuestos": "Otros Impuestos",
-    "otros_impuestos_monto": "Monto Otros Impuestos",
-    "__um_empresa": "UM",
-    "__oc_match_note": "Notas OC/UM",
-    "__qty_pedido": "Cant. pedida",
-    "__qty_recibido": "Cant. recibida",
+    KEY_DOCUMENT_NUMBER: "Número de Documento",
+    KEY_PARTNER_ID: "Proveedor",
+    KEY_CUIT: "Cuit",
+    KEY_DOCUMENT_TYPE: "Tipo de Documento",
+    KEY_INVOICE_DATE: "Fecha factura",
+    KEY_INVOICE_DATE_DUE: "Fecha de vencimiento",
+    KEY_RUBRO: "Rubros",
+    KEY_LINE_NAME: "Etiqueta",
+    KEY_LINE_PRODUCT: "Producto",
+    KEY_JOURNAL_ID: "Diario",
+    KEY_LINE_ACCOUNT: "Cuenta",
+    KEY_LINE_QTY: "Cantidad",
+    KEY_LINE_PRICE: "Precio",
+    KEY_IVA_PCT: "IVA",
+    KEY_IVA_MONTO: "Monto IVA",
+    KEY_OTROS_IMPUESTOS: "Otros Impuestos",
+    KEY_OTROS_IMPUESTOS_MONTO: "Monto Otros Impuestos",
+    KEY_UM_EMPRESA: "UM",
+    KEY_OC_MATCH_NOTE: "Notas OC/UM",
+    KEY_QTY_PEDIDO: "Cant. pedida",
+    KEY_QTY_RECIBIDO: "Cant. recibida",
 }
 
 
@@ -156,11 +181,11 @@ def output_headers_for_profile(odoo_profile: Optional[Any] = None) -> List[str]:
     keys = ui_header_keys()
     if supports_rubro_field(odoo_profile):
         return keys
-    return [k for k in keys if k != "x_studio_category"]
+    return [k for k in keys if k != KEY_RUBRO]
 
 
 def purchase_numeric_keys() -> set:
-    return {"__qty_pedido", "__qty_recibido"}
+    return {KEY_QTY_PEDIDO, KEY_QTY_RECIBIDO}
 
 
 def _purchase_column_def(key: str, readonly_cols: set) -> Dict[str, Any]:
@@ -188,8 +213,8 @@ def _purchase_column_def(key: str, readonly_cols: set) -> Dict[str, Any]:
 
 def append_purchase_columns(columns: List[Dict[str, Any]], readonly_cols: set) -> None:
     um_def = _purchase_column_def(PURCHASE_UM_KEY, readonly_cols)
-    qty_idx = next((i for i, c in enumerate(columns) if c.get("key") == "invoice_line_ids/quantity"), -1)
-    price_idx = next((i for i, c in enumerate(columns) if c.get("key") == "invoice_line_ids/price_unit"), -1)
+    qty_idx = next((i for i, c in enumerate(columns) if c.get("key") == KEY_LINE_QTY), -1)
+    price_idx = next((i for i, c in enumerate(columns) if c.get("key") == KEY_LINE_PRICE), -1)
     if qty_idx >= 0:
         columns.insert(qty_idx + 1, um_def)
     elif price_idx >= 0:

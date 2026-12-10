@@ -8,6 +8,7 @@ import {
   buscarProceso,
   descargarCsv,
   copiarCsv,
+  enviarAGastos,
   importarOdoo,
   revertirOriginal,
   rematchearExcelPadron,
@@ -18,6 +19,7 @@ import { wireOcPicker } from "./ocPicker/index.js";
 import { createHandlers } from "./core/handlers.js";
 import { wireFacturiaTab } from "./facturiaRaw/tab.js";
 import { applyExcelUserChrome } from "./api/procesoShared.js";
+import { deriveCapabilities } from "./core/capabilities.js";
 import { syncTableHScroll, wireTableHScroll } from "./comprobanteView/hScroll.js";
 
 async function init() {
@@ -35,6 +37,7 @@ async function init() {
   syncErpImportCallbackState(state, urlParams);
   state.excelUser = isExcelUserMode(urlParams);
   state.excelAlias = matchedExcelAlias(urlParams) || "";
+  state.capabilities = deriveCapabilities(state, urlParams);
   if (state.excelUser) applyExcelUserChrome(state, refs);
   const deepLinkProceso = Boolean(urlParams.proceso);
 
@@ -52,6 +55,7 @@ async function init() {
   refs.btnBuscar.disabled = true;
   refs.btnDescargar.disabled = true;
   if (refs.btnCopiarCsv) refs.btnCopiarCsv.disabled = true;
+  if (refs.btnEnviarGastos) refs.btnEnviarGastos.disabled = true;
   try {
     await loadMetaAndOptions(state, urlParams);
     if (refs.btnOdooImport) {
@@ -63,7 +67,12 @@ async function init() {
       applyExcelUserChrome(state, refs);
     }
     wireFacturiaTab(state, refs);
-    if (!deepLinkProceso) setStatusBound("");
+    if (deepLinkProceso) {
+      // Bootstrap listo; si el prefetch de proceso cuelga, el status ya no miente.
+      setStatusBound("Cargando proceso…");
+    } else {
+      setStatusBound("");
+    }
     refs.btnBuscar.disabled = false;
   } catch (e) {
     setStatusBound(e?.message || String(e), "bad");
@@ -148,6 +157,11 @@ async function init() {
 
   refs.btnBuscar.addEventListener("click", () => buscarProceso(state, refs, setStatusBound, handlers));
   refs.btnDescargar.addEventListener("click", () => descargarCsv(state, setStatusBound, validateRows, refs));
+  if (refs.btnEnviarGastos) {
+    refs.btnEnviarGastos.addEventListener("click", () =>
+      enviarAGastos(state, setStatusBound, validateRows, refs)
+    );
+  }
   if (refs.btnCopiarCsv) {
     const setCopyMenuOpen = (open) => {
       const dd = refs.csvCopyDropdown;
@@ -223,9 +237,14 @@ async function init() {
       try {
         prefetched = await procesoPrefetch;
       } catch (e) {
-        // Fall back to a fresh fetch inside buscarProceso.
+        const msg = e?.message || String(e);
+        setStatusBound(msg, "bad");
+        // Timeout: no reintentar otro GET de 90s; el usuario puede pulsar Buscar.
+        if (/tarda demasiado/i.test(msg)) {
+          return;
+        }
+        // Otro error de red: un reintento vía buscarProceso.
         prefetched = null;
-        setStatusBound(e?.message || String(e), "bad");
       }
     }
     await buscarProceso(state, refs, setStatusBound, handlers, urlParams, {

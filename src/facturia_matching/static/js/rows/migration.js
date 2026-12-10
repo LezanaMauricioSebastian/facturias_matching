@@ -34,22 +34,41 @@ export function applyProveedorToCuit(state, rIdx) {
   if (cuit) row.CUIT = cuit;
 }
 
-export function propagateAccountDown(rows) {
+/** Cabecera de comprobante: misma lógica que edit/import (no pisar valor explícito). */
+export const HEADER_PROPAGATE_KEYS = [
+  "partner_id",
+  "x_studio_category",
+  "journal_id",
+  "invoice_line_ids/account_id",
+];
+
+export function propagateHeaderDown(rows, keys = HEADER_PROPAGATE_KEYS) {
   if (!Array.isArray(rows) || !rows.length) return;
-  const accountKey = "invoice_line_ids/account_id";
+  const keyList = Array.isArray(keys) && keys.length ? keys : HEADER_PROPAGATE_KEYS;
   let i = 0;
   while (i < rows.length) {
     const [start, end] = groupBounds(rows, i);
-    const headerAccount = String(rows[start]?.[accountKey] ?? "").trim();
-    if (headerAccount) {
-      for (let j = start + 1; j < end; j++) {
-        const cur = rows[j];
-        if (!cur || typeof cur !== "object") continue;
-        if (!String(cur[accountKey] ?? "").trim()) {
-          cur[accountKey] = rows[start][accountKey];
+    const header = rows[start];
+    if (!header || typeof header !== "object") {
+      i = end;
+      continue;
+    }
+    for (let j = start + 1; j < end; j++) {
+      const cur = rows[j];
+      if (!cur || typeof cur !== "object") continue;
+      for (const key of keyList) {
+        const from = String(header[key] ?? "").trim();
+        if (!from) continue;
+        if (!String(cur[key] ?? "").trim()) {
+          cur[key] = header[key];
         }
       }
     }
     i = end;
   }
+}
+
+/** @deprecated Prefer propagateHeaderDown; kept for callers/tests. */
+export function propagateAccountDown(rows) {
+  propagateHeaderDown(rows, ["invoice_line_ids/account_id"]);
 }

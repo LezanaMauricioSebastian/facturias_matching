@@ -21,10 +21,10 @@ https://odoo-dev-….run.app/?empresa=1&proceso=48&odoo_profile_test=aliare
 ## Flujo habitual
 
 1. Abrí la URL con empresa, proceso y perfil correctos.
-2. Revisá el matching (proveedor, rubro, diario, cuenta, OC si aplica). El **diario inicial** viene del padrón (puede no coincidir con Riccollini; ej. Salta Refrescos). Si lo corregís y esperás autosave, **F5 ya no lo revierte**. Además, la **próxima factura del mismo proveedor** (otro proceso) reusa el último diario/cuenta/rubro que guardaste en una conversión de esa empresa — no hace falta corregirlo otra vez.
+2. Revisá el matching (proveedor, rubro, diario, cuenta, OC si aplica). El diario inicial viene del padrón y, si ese proveedor ya se cargó antes, del [aprendizaje](#aprendizaje-diario-cuenta-y-rubro). Si lo corregís y esperás autosave, **F5 ya no lo revierte**.
 3. Editá lo necesario en la tabla o en el **pie del comprobante** (IVA, otros impuestos).
 4. Esperá el autosave (o guardá explícitamente si la UI lo indica).
-5. **Importar a Odoo** — crea o actualiza borradores y sincroniza impuestos + OC.
+5. **Importar a Odoo** — crea o actualiza comprobantes y sincroniza impuestos + OC. En la barra de la vista, **Cargar en Estado** elige **Borrador** (defecto, no publica) o **Registrado** (publica en Odoo solo si el sync de ese comprobante sale bien).
 
 ## Pie del comprobante (IVA y otros impuestos)
 
@@ -69,7 +69,7 @@ La UI acepta formato argentino: `53.515,40`, `350.000,00`, etc. Al importar, el 
   - Si FacturIA trajo montos y en las líneas no cubrís todos (p.ej. falta Impuesto Interno), el pie muestra un **aviso**: «No asignaste en las líneas todos los impuestos de la factura…».
 - Al editar un monto del pie, se **reparte** entre las filas que tienen ese impuesto asignado (proporcional a cantidad × precio). Si nadie lo tiene, el monto queda guardado en la primera fila para el pie, pero la columna **Total** de la línea **solo suma** los “otros” cuyo impuesto está **asignado en esa fila**.
 - Los montos (repartidos en las filas) al importar pisan las líneas tax de Odoo (junto con los `tax_ids` de IIBB del padrón).
-- El dropdown se arma **desde Odoo del perfil activo**: **todos** los impuestos del tenant (orden alfabético).
+- El dropdown se arma **desde Odoo del perfil activo**: **todos** los impuestos del tenant (orden alfabético). La alícuota ya elegida en **Impuesto IVA** de ese comprobante no aparece en Otros Impuestos, en ninguna línea (`IVA 21%` si el IVA es 21; `IVA 10,5%` si es 10,5). El resto de alícuotas, `IVA Adicional` y las percepciones siguen en la lista.
 
 ## Solo encabezado / 1 línea
 
@@ -80,11 +80,67 @@ La UI acepta formato argentino: `53.515,40`, `350.000,00`, etc. Al importar, el 
 
 La columna **Subtotal** (cantidad × precio, sin impuestos) está **siempre** visible, justo antes de **Total**.
 
+## Aprendizaje (diario, cuenta y rubro)
+
+El diario **sí entra en el aprendizaje**, junto con la cuenta y el rubro. La clave es el **proveedor** (`partner_id`), no el producto.
+
+Al abrir un proceso **nuevo** (sin conversión propia de ese proceso):
+
+1. El padrón sugiere diario, cuenta y rubro a partir del proveedor.
+2. Si ese mismo proveedor ya tuvo una conversión guardada en la **misma empresa** (y el mismo template), se usa el último diario, la última cuenta y el último rubro de esa conversión.
+3. La conversión más reciente gana. Se miran unas 100 conversiones recientes. No hay tabla aparte: se lee `process_conversions`.
+4. El id aprendido solo se aplica si sigue existiendo en el catálogo de Odoo del perfil activo. Si no, queda la sugerencia del padrón.
+
+Si corregís el diario y el autosave guarda la conversión, la próxima factura de ese proveedor en otro proceso reusa ese diario **en todas las líneas del comprobante** (no solo la primera). Recargar **el mismo** proceso no vuelve al padrón: manda la conversión guardada.
+
+Qué **no** hace este aprendizaje:
+
+- No aprende el diario a partir del producto, ni de un mix producto + proveedor.
+- No aprende el nombre del producto. Eso es otra memoria: proveedor + etiqueta de la línea → producto y UM. Ver [purchase-oc.md](import-odoo/purchase-oc.md#aprendizaje-de-producto-procesos-pasados).
+
+Detalle técnico: [README § Memoria de diario](README.md#memoria-de-diario--cuenta--rubro). Tests: `test_partner_header_memory.py`.
+
+## Crear proveedor o producto (Central Tickets)
+
+Solo con perfil **Aliare** (`odoo_profile_test=aliare`). Dinner y Sudata no muestran esta opción.
+
+Si en **Proveedor** o **Producto** escribís al menos 2 caracteres y ese nombre no está en Odoo, el desplegable ofrece **Crear «nombre»**. Hay que elegir esa fila: no se crea solo por tipear o por modificar la sugerencia.
+
+| Campo | Qué se crea en Odoo |
+|-------|---------------------|
+| Proveedor | `res.partner` con el nombre tipeado, `supplier_rank = 1`, y `vat` = CUIT de la fila si existe |
+| Producto | `product.product` comprable (`purchase_ok`), unidad **Unidades** del tenant |
+
+El id nuevo queda elegido en la fila y entra al catálogo del combobox.
+
+En Proveedor, **Crear** aparece **después** de la búsqueda en vivo (`GET /api/partners/search`), para no duplicar un contacto que ya existe. Si el nombre coincide exactamente con uno del catálogo, no se ofrece crear. Tras crear, se invalida el catálogo Odoo en cache. Al tipear ≥2 caracteres, la lista la manda la búsqueda live (no el catálogo local): un contacto borrado en Odoo **deja de listarse**.
+
+Endpoints: `POST /api/partners` y `POST /api/products`. En otro perfil responden error. Ver [api.md](api.md#post-apipartners).
+
+## Cargar en Estado
+
+En la barra de la vista, a la izquierda de **Solo encabezado**, hay **Cargar en Estado**. Vale para Dinner, Aliare y Sudata. En el modo Excel (sin Odoo) no se muestra.
+
+| Opción en la UI | Valor enviado | Qué hace |
+|-----------------|---------------|----------|
+| **Borrador** (defecto) | `target_state: "draft"` | Crea o actualiza el comprobante y no lo publica. Si el payload no trae `target_state`, es esto. |
+| **Registrado** | `target_state: "posted"` | Igual que borrador y, si el sync de ese comprobante sale bien, llama `account.move.action_post` |
+
+La etiqueta de la UI es **Registrado** (así está en la captura de Central Tickets). En Odoo ese estado es `posted`.
+
+Orden, siempre:
+
+1. Crear o actualizar el comprobante en borrador.
+2. Sincronizar líneas, impuestos y OC.
+3. Solo si el paso 2 no falló y elegiste **Registrado**, publicar.
+
+Si el sync falla, el comprobante queda en borrador y el error va en la respuesta. Un comprobante que **ya** está publicado no se re-sincroniza ni se vuelve a postear: el sync solo corre en `draft`.
+
 ## Import a Odoo — qué esperar
 
 Al confirmar **Importar a Odoo**:
 
-1. Se crean comprobantes en **borrador**: factura (`in_invoice`) o **nota de crédito** (`in_refund`) según el **Tipo de Documento**, o se actualizan si ya existen (mismo proveedor + número).
+1. Se crean comprobantes en el estado elegido en [Cargar en Estado](#cargar-en-estado): factura (`in_invoice`) o **nota de crédito** (`in_refund`) según el **Tipo de Documento**, o se actualizan si ya existen (mismo proveedor + número). Con **Borrador** no se publican.
 2. Se sincronizan líneas de producto, `tax_ids`, vínculos OC y **montos de impuesto** en las líneas `display_type=tax`.
 3. Los montos del **pie** (IVA y otros) **sobreescriben** lo que Odoo calculó por línea — siempre **al final** del sync, después de vincular OC **y** de re-aplicar el precio de la tabla.
 4. Si hay **Orden de Compra** vinculada, el **Precio** de la tabla (FacturIA o edición manual) se re-aplica en Odoo después del vínculo OC — no se usa el precio de la línea de compra. Luego se aplican los montos de impuesto del pie.
@@ -165,6 +221,15 @@ Cualquier apunte contable en una cuenta por pagar debe tener una fecha límite�
 
 Completar **fecha de vencimiento** en FacturIA. El import propaga `invoice_date_due` y completa `date_maturity` en apuntes AP/AR. Si sigue fallando, revisar el tipo de cuenta del impuesto IIBB en Odoo.
 
+### Total del proceso mayor que el total en Odoo (falta IIBB / percepción)
+
+**Síntoma (MERITI / 1 línea):** FacturIA trae p.ej. base + IVA 21 % + IIBB → **Total del proceso** correcto, pero Odoo solo queda con base + IVA (falta la percepción).
+
+| Causa | Qué hacer |
+|-------|-----------|
+| Factura de **1 línea** (sin pie): el aviso de impuestos no asignados antes no se veía | Elegí el impuesto en **Otros impuestos** (p.ej. P. IIBB CABA). El aviso amarillo debajo de la tabla lo pide; el **import se bloquea** hasta asignarlo |
+| Monto FacturIA en el total, sin label Odoo en la columna | Mismo: asignar en **Otros impuestos** y reimportar el borrador `draft` |
+
 ### Percepción IIBB (CABA, ARBA, …) no coincide al primer import
 
 | Causa | Qué hacer |
@@ -190,7 +255,7 @@ Se listan **todas** las órdenes de compra **confirmadas** del proveedor (`purch
 
 ### No encuentro un proveedor que acabo de crear en Odoo
 
-**Temporal (deploy actual):** al **abrir o regenerar** un proceso la app vuelve a pedir el catálogo a Odoo, así el matching automático por CUIT/nombre debería encontrar el partner recién creado (sin tener que elegirlo a mano). Eso puede hacer que esa carga tarde más (~varios segundos). Se puede apagar con `ODOO_CATALOG_FORCE_ON_MATCH=0`.
+Al **abrir** un proceso, si el catálogo Odoo ya está en memoria (acabás de abrir otro), se reutiliza al instante sin volver a pegarle a Odoo. Solo el primer proceso en frío espera el catálogo completo. Proveedores recién creados: buscá en vivo en el campo Proveedor (≥2 caracteres).
 
 Además, al escribir en Proveedor (≥2 caracteres) la UI **busca en vivo en Odoo**. Usá palabras sueltas o CUIT: `gordo dan alan` / `dan alan` / `20413168091`. El listado del bootstrap sigue cacheado; `?refresh=1` fuerza el listado completo en la UI. En Dinner/Sudata el contacto tiene que estar marcado como proveedor; en **Central Ticket (Aliare)** se listan todos los contactos.
 

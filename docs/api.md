@@ -35,7 +35,7 @@ Metadata estática de la app (columnas, flags de perfil). Ver `build_metadata_pa
 
 Carga inicial de la UI: metadata + opciones (sin padrón completo). Reusa el catálogo Odoo en memoria (`ODOO_CATALOG_CACHE_TTL`, default 600s) con **stale-while-revalidate**: si el cache expiró, responde con el catálogo viejo y refresca en background. Cold start (sin cache) sigue pegándole a Odoo (partners paginados + products/journals/…). Partners recién creados: búsqueda live `GET /api/partners/search` al tipear en Proveedor, o `?refresh=1` en bootstrap para forzar re-fetch.
 
-**Temporal — matching automático:** al cargar/parsear un proceso (`GET /api/proceso`, remap de conversión guardada) se fuerza refresh del catálogo si `ODOO_CATALOG_FORCE_ON_MATCH=1` (default), para que partners/productos recién subidos a Odoo matcheen solos. Apagar con `0` cuando prioricen velocidad.
+**Catálogo en matching:** `GET /api/proceso` usa `get_catalog`. Con cache **fresco** (TTL) responde **sin RPC a Odoo** (ni `db_exist`/probe ni refresh) — así el 2º proceso no se cuelga si Odoo está ocupado tras el primero. Cache vencido → stale + refresh background. Sin cache → fetch síncrono. `ODOO_CATALOG_FORCE_ON_MATCH` ya no bypasea el TTL (partners nuevos: búsqueda live).
 
 **Query**: `empresa`, `perfil`, `odoo_profile_test`, `odoo_cloud`, `refresh`
 
@@ -50,13 +50,33 @@ Carga inicial de la UI: metadata + opciones (sin padrón completo). Reusa el cat
 
 ### `GET /api/partners/search`
 
-Búsqueda **live** de proveedores en Odoo (`name` / CUIT). Complementa el catálogo precargado (Central Ticket tiene decenas de miles de contactos).
+Búsqueda **live** de proveedores en Odoo (`name` / CUIT). Complementa el catálogo precargado (Central Ticket tiene decenas de miles de contactos). En la UI de Proveedor el resultado remoto es **autoritativo** para el dropdown (≥2 chars); el catálogo en memoria se actualiza con esos hits y se podan coincidencias locales ausentes cuando `count < limit` (resultado completo).
 
 **Query**: `q` (mín. 2 chars), `limit` (1–100), más los params de perfil/`empresa` habituales.
 
 **Respuesta**:
 ```json
 { "query": "dan alan", "count": 1, "proveedores": [ { "id": 7, "name": "GORDON DAN ALAN", "vat": "20-41316809-1" } ] }
+```
+
+### `GET /api/products/search`
+
+Búsqueda **live** de productos (`name` / `default_code`).
+
+**Query**: igual que partners (`q`, `limit`, perfil/`empresa`).
+
+**Respuesta**:
+```json
+{ "query": "mozzarella", "count": 1, "productos": [ { "id": 900, "name": "LAC-MOZARELLA", "code": "LAC-MOZ" } ] }
+```
+
+### `GET /api/accounts/search`
+
+Búsqueda **live** de cuentas (`name` / `code` / `id`).
+
+**Respuesta**:
+```json
+{ "query": "147", "count": 1, "cuentas": [ { "id": 147, "name": "Compra de mercadería", "code": "…" } ] }
 ```
 
 ### `GET /api/options`
@@ -83,6 +103,7 @@ Importa filas a Odoo TEST.
   "rows": [ { "...": "fila" } ],
   "skip_duplicates": true,
   "update_taxes_if_exists": true,
+  "target_state": "draft",
   "empresa": "optional",
   "odoo_profile": "aliare",
   "import_id": 12,
@@ -90,9 +111,56 @@ Importa filas a Odoo TEST.
 }
 ```
 
+`target_state`: `draft` (defecto, etiqueta UI **Borrador**, no publica) o `posted` (etiqueta UI **Registrado**). Con `posted`, `import_rows_to_odoo` llama `account.move.action_post` **después** de `sync_move_taxes_from_group` y solo si ese comprobante no tuvo error de sync. Otro valor, o la ausencia del campo, equivale a `draft`. Si `action_post` falla, el comprobante queda en borrador y el mensaje entra en `errors` (*«Factura sincronizada pero no se pudo registrar»*).
+
 `import_id` + `token` son opcionales: vienen del deep-link FacturIA (`?import_id=&token=`) tras `GET /api/process/{id}/erp-import/init`. Si están presentes, al terminar el import Odoo la app hace `POST` al webhook FacturIA (`/api/erp-imports/webhook`) para marcar el `process_erp_imports` como completed/failed. Ver [api.md § Callback FacturIA](#callback-facturia-erp-imports).
 
 **Respuesta**: resumen por factura (creada, duplicada, errores, tax sync). Ver [import-odoo/](import-odoo/README.md). Puede incluir `facturia_webhook` con el resultado del callback.
+
+### `POST /api/partners`
+
+Crea un `res.partner` en Odoo. Solo perfil **Aliare** (Central Tickets). Lo usa el combobox de Proveedor al elegir **Crear «nombre»**.
+
+**Body**:
+
+```json
+{
+  "name": "RAMASSOTTO FRANCO DAVID",
+  "vat": "20-12345678-9",
+  "empresa": "1",
+  "odoo_profile_test": "aliare"
+}
+```
+
+| Campo | Efecto |
+|-------|--------|
+| `name` | Obligatorio, al menos 2 caracteres (se colapsan espacios) |
+| `vat` o `cuit` | Opcional. En la UI es el CUIT de la fila |
+| `supplier_rank` | No se manda: el servidor lo fija en `1` |
+
+**Respuesta**: `{ "id", "name", "vat?" }`.
+
+Perfil distinto de `aliare`, nombre corto u Odoo que rechaza el alta → `400` con `detail`.
+
+### `POST /api/products`
+
+Crea un `product.product` comprable. Solo perfil **Aliare**. Lo usa el combobox de Producto al elegir **Crear «nombre»**.
+
+**Body**:
+
+```json
+{
+  "name": "Entrada show",
+  "empresa": "1",
+  "odoo_profile_test": "aliare"
+}
+```
+
+El servidor arma `purchase_ok`, `type: consu` y `uom_id` / `uom_po_id` de la UM **Unidades** (si no está, **Units** / **Unidad** / **Unit**). Solo manda campos que existan en el tenant.
+
+**Respuesta**: `{ "id", "name" }`. Mismos errores `400` que el alta de proveedor.
+
+La fila **Crear** no aparece si el nombre coincide exactamente (sin distinguir mayúsculas) con una opción ya cargada. En Proveedor, además, espera a que termine `GET /api/partners/search`.
 
 ---
 
@@ -121,6 +189,8 @@ Override: `FACTURIA_BASE_URL` o `FACTURIA_ERP_WEBHOOK_URL`.
 ```
 
 Código: `facturia/erp_import_webhook.py`. El fallo del webhook **no** tumba el import Odoo.
+
+El servidor MCP reusa este mismo contrato (`init_erp_import` + `import_id`/`token` en draft). Ver [mcp.md](mcp.md).
 
 ---
 
@@ -164,7 +234,7 @@ Con `excel_user=1` (o `?pepe=1`): matching contra padrón Excel/Sheets (`force` 
 }
 ```
 
-**Errores**: 503 MySQL no disponible; 400 conversión inválida o `json_data` vacío/corrupto en el proceso; 500 sin `json_data`.
+**Errores**: 503 MySQL no disponible; 400 conversión inválida o `json_data` vacío/corrupto en el proceso; 409 si no vino `empresa` y ese `process_number` existe en más de una compañía (el número es por empresa; la respuesta lista los `company_id`); 500 sin `json_data`.
 
 ### `GET /api/proceso/{process_number}/archivo`
 
@@ -175,8 +245,16 @@ Sirve el PDF/foto original del comprobante. La ruta sale de `json_data` (`factur
 1. **GCS** `gs://facturias-sudata/` (override `FACTURIA_GCS_BUCKET`):
    - staging (`PROCESS_SCHEMA` con `staging`): `conversion-staging/{company}/{process}/{file}` (fallback `conversion/…`)
    - prod: `conversion/{company}/{process}/{file}` (fallback `conversion-staging/…`)
-   - si el basename no existe, también prueba espacio ↔ `_` (ej. `PATRICIO_ALEANDRI.pdf` ↔ `PATRICIO ALEANDRI.pdf`)
+   - si el basename no existe, también prueba espacio ↔ `_` (ej. `PATRICIO_ALEANDRI.pdf` ↔ `PATRICIO ALEANDRI.pdf`) y la forma mixta que conserva `_` entre dígitos (ej. `la_alemana_7_10.pdf` ↔ `la alemana 7_10.pdf`)
+   - si sigue sin hallarse, lista la carpeta del proceso y matchea el basename ignorando espacios/`_`/mayúsculas y el sufijo de copia ` (N)` (ej. `uuid.pdf` ↔ `uuid (1).pdf`)
+   - **última regla específica:** si bajo `conversion/{cid}/{pn}/` hay segmentos de más (parecen subcarpeta), los une con espacio y reintenta (`Bai/10_10.pdf` → `Bai 10_10.pdf`, caso user1 262)
+   - si FacturIA apunta a un no-visual (p. ej. CSV ARCA) o el nombre no matchea, toma un PDF/foto de esa carpeta (único archivo, o el que mejor matchea el stem); si la carpeta está vacía, 404 con mensaje legible (sin volcar `gs://…`)
+   - al normalizar el path, si `json_data` trae `conversion/{otra_empresa}/{pn}/…` y el proceso cargado es otra empresa, se reescribe al `company_id` / `process_number` correctos (evita mezclar user1 con otra compañía)
+   - el `Content-Type` de respuesta prioriza magic bytes (JPEG/PNG/PDF/…) para que el panel muestre foto en `<img>` aunque GCS diga `octet-stream`
+   - resolución GCS estable: `exists`+download por candidato, luego listado carpeta (match ` (N)` / CSV→PDF). Sin timeouts custom en el cliente GCS (colgaban el panel en “Cargando…”)
 2. **HTTP** opcional vía `FACTURIA_FILE_URL_TEMPLATE` si GCS no encuentra el objeto.
+
+**Errores al panel** (siempre mensajes fijos en español; el detalle GCS/MySQL queda en logs): 404 sin PDF/foto; 409 si el `process_number` existe en más de una empresa y no vino `empresa`; 502/503 si GCS o el fallback HTTP fallan.
 
 **Query**: `comprobante_idx` (0-based), `empresa`
 
@@ -338,12 +416,17 @@ Página: `/static/padron_excel.html`. Detalle: [padron-excel.md](padron-excel.md
 | POST | `/api/padron-excel/match` | `field`: `proveedor` \| `producto` \| `concepto` \| `forma_pago`; opcional `cuit`, `unidades_medida` |
 | GET/POST | `/api/padron-excel/facturas` | CRUD de facturas con matching |
 | GET | `/api/padron-excel/facturas/export/csv` | Export layout Gastos Pepe (`pepe_schema.PEPE_GASTOS_COLUMNS`) |
+| POST | `/api/padron-excel/sheets/append` | Write-back filas a una pestaña elegida (`sheet_title`/`sheet_gid`); opcional `id_template` |
+| POST | `/api/padron-excel/gastos/append` | Alias: si no mandan pestaña, usa `gastos_sheet_gid` del padrón (Pepe) |
+| GET | `/api/padron-excel/holistor/planes` | Lista planes de cuentas descubiertos desde `company_google_sheets_integrations` (o fallback local) con resumen (`cuentas_total`, `cuentas_imputables`, `ejemplos`, `cuentas_sistema`) |
+| GET | `/api/padron-excel/holistor/plan-cuentas` | Busca cuentas del plan de `empresa` y/o `plan` (`company_id` opcional). Sin empresa o ambiguo: `needs_empresa` / `needs_plan` |
+| POST | `/api/padron-excel/holistor/asientos` | Filas + opcional `padron_rows`, `empresa`, `plan`, `company_id` → asiento Holistor (`format`: `xlsx`\|`csv`\|`json`; `include_xlsx_base64` en json) |
 
 ### `POST /api/padron-excel/sheets`
 
 Body: `{ "url": "https://docs.google.com/spreadsheets/d/<id>/edit" }` o `{ "spreadsheet_id": "<id>" }`.
 
-Respuesta: `{ "spreadsheet_id", "title", "sheets": [{ "title", "sheet_id", "gid", "index" }] }`.
+Respuesta: `{ "spreadsheet_id", "title", "source", "sheets": [{ "title", "sheet_id", "gid", "index" }] }`. `source` es `google` o `xlsx`. En un Excel subido a Drive (sin convertir), `gid` es el índice de la pestaña (`0`, `1`, …) y la lectura pasa por la Drive API.
 
 ### `POST /api/padron-excel/sheets/row`
 
@@ -351,17 +434,74 @@ Body: `{ "url"|"spreadsheet_id", "sheet_gid"?, "sheet_title"?, "skip_empty": tru
 
 Respuesta: `{ "spreadsheet_id", "sheet_title", "sheet_gid", "values": [...], "count" }` — celdas de la **fila 1** (headers).
 
+### `POST /api/padron-excel/sheets/append`
+
+Write-back genérico: el **front elige la pestaña** del Google Sheet. El `spreadsheet_id` sigue saliendo del padrón (`company_id`).
+
+Body:
+
+```json
+{
+  "company_id": 0,
+  "sheet_title": "Gastos 2026",
+  "sheet_gid": "541219037",
+  "id_template": 123,
+  "template_sheet": "Gastos",
+  "rows": [
+    ["diciembre", "San Juan", "QERCUS SA", "Alquiler", "28/12/2020", "$10.397,00", "", "", "Efectivo", "Gastos Fijos", "", "Pagado"]
+  ]
+}
+```
+
+- **Required:** `rows` (sin header); **`sheet_title` y/o `sheet_gid`**.
+- **`id_template` (opcional):** pad/trim al # de columnas de esa plantilla (`export_templates`); `template_sheet` elige la hoja de la plantilla por nombre (si no, la primera). Respuesta `columns` = `header_label`s.
+- Sin `id_template`: `n_cols` = largo máximo de las filas.
+- Escribe **justo debajo** del bloque contiguo de datos de esa pestaña. En una Hoja nativa usa `values.update` (`USER_ENTERED`). Si el archivo de Drive es un `.xlsx`, agrega las filas en esa pestaña y reemplaza el mismo archivo: el cliente lo abre en el link de siempre.
+
+Requiere SA + el archivo como **Editor** (Hoja o Excel). Alias: `POST /api/padron-excel/gastos/append` — si no mandan pestaña, usa `gastos_sheet_gid` del padrón (compat Pepe).
+
+Respuesta: `{ "ok", "appended", "spreadsheet_id", "sheet_title", "sheet_gid", "updated_range", "start_row", "company_id", "id_template", "columns" }`.
+
 ### Entrega por template
 
 `GET /api/padron-excel/entrega?id_cliente=&proceso=&id_template=`
 
 Lee `export_templates` / `export_template_sheets` / `export_template_columns` del schema `PROCESS_SCHEMA` (`deleted_at` nulo; el template es de ese `company_id` o global). Matchea el proceso como `?excel_user=1` y devuelve solo las columnas del template.
 
-`is_dropdown: true` si la columna apunta a una lista del Sheet o si el origen es un catálogo (`cabecera.proveedor.*`, `cabecera.concepto`, forma de pago, `items[].producto`, rubro, diario). `options` son los valores de `lookup_return_column`, o de `lookup_match_column` si el retorno viene vacío. La tilde `lookup_suggest` llena la celda con el matching Excel: proveedor por CUIT/nombre, y concepto + categoría con historial de Gastos e IA. Sin tilde, la lista queda para elegir y la celda no se autocompleta. Fecha, Monto, Fecha de pago y Observación se completan con la factura del proceso (fecha, total, vencimiento, observaciones).
+`is_dropdown: true` si la columna apunta a una lista del Sheet o si el origen es un catálogo (`cabecera.proveedor.*`, `cabecera.concepto`, forma de pago, `items[].producto`, rubro, diario). `options` son los valores de `lookup_return_column`, o de `lookup_match_column` si el retorno viene vacío. La lista se lee del `spreadsheet_id` guardado en esa integración, aunque la fila tenga `deleted_at` (reconectar el Sheet crea otro id y deja el anterior borrado, con la misma URL). `is_active = 0` no lista. En cualquier columna con **Coincidir con**, la tilde `lookup_suggest` elige el modo. **Concepto / categoría:** tildado = IA primero (si no es exacta, se ajusta); destildado = fuzzy/historial. **Otras vinculadas (Sucursal, Forma de pago, Proveedor, …):** tildado = IA / matching / memoria; destildado = **no autocompleta** (celda vacía; el dropdown sigue). Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos, S.A./S.R.L.), se usa ese: «EFECTIVO» es «Efectivo». Razón social no hereda el historial de otra empresa: «La Alemana» y «LA ALEMANA S.R.L» salen «La Alemana» si ese nombre está en la lista. «MERCADOLIBRE S.R.L» es «Mercado Libre». Una factura sin razón social queda vacía. Fecha, Monto, Fecha de pago y Observación se completan con la factura del proceso solo si ese origen trae valor, o si la columna no tiene origen y la tilde `lookup_suggest` está prendida. Sin tilde y sin origen, quedan vacías. Un total leído vacío no se inventa ni se copia a las líneas siguientes. La fecha sale en `DD/MM/YYYY`. Mes y Mes de pago son el mes en español de esa fecha. Forma de pago con tilde es un valor del padrón (memoria producto→forma / IA / fuzzy); sin tilde no se rellena sola.
 
-Una hoja con alguna columna `items[]` devuelve una fila por ítem (`should_repeat=0` deja la cabecera vacía desde la segunda línea). Sin columnas de ítem, una fila por comprobante.
+Si la hoja tiene columnas `items[]`, cada comprobante devuelve una fila por ítem y la cabecera se repite en esas líneas. **Coincidir con no abre filas.** La preview de Gastos es una fila por factura aunque Proveedor, Concepto o Forma de pago tengan lista: si devolvemos una fila por ítem, FacturIA alinea por posición, el mes muestra la fecha cruda y un total vacío muestra el monto de otra factura. Sin `items[]`, una fila por comprobante. `should_repeat=0` deja la cabecera cruda vacía desde la segunda línea de ítem. Si esa columna tiene `lookup_suggest`, el valor sugerido (matching Excel o lookup del Sheet) se llena en cada línea de ítem; si no hay match, queda vacía y no vuelve el origen crudo (el CUIT o la razón social).
 
-`sheet_error` avisa si no se pudo leer el Sheet. Para ver los templates de staging el server tiene que correr con `PROCESS_SCHEMA=sudataco_staging`.
+`sheet_error` avisa si no se pudo leer el Sheet **y** no hay `sheets` útiles. Si el padrón company-level falla pero la proyección/lookups igual arman hojas, se loguea el soft error y `sheet_error` queda `null` (FacturIA no debe spamear toast). Para ver los templates de staging el server tiene que correr con `PROCESS_SCHEMA=sudataco_staging`.
+
+#### Preview FacturIA (Gastos): una fila por factura
+
+La pantalla **Previsualización de conversión** de FacturIA (plantilla `JM - Lodepepe - Gastos` y cualquier hoja sin columnas `items[]` y sin el layout de asiento) genera **una fila por comprobante**. El pie dice «N filas totales» y N es la cantidad de facturas, no de ítems. **Coincidir con no cambia eso.** Proveedor, Concepto, Categoría y Forma de pago pueden tener lista y la entrega sigue siendo una fila por factura.
+
+Si la hoja tiene las columnas **Cuenta Cod**, **Debe** y **Haber** (plantilla Importar asiento de Holistor), la entrega no deja esas celdas vacías: arma el **asiento resumen por mes** (fin de mes, `HIVC` o el Tipo Cod estático, Debe de la cuenta de gasto + IVA, Haber proveedores). Una nota de crédito resta. Sin padrón `proveedor→cuenta` el neto va a la cuenta default de mercadería. El pie muestra la cantidad de líneas del asiento, no la de facturas. Ver [holistor-asientos.md](holistor-asientos.md).
+
+Si esta API devuelve una fila por ítem, FacturIA alinea por posición contra sus N facturas. A partir de la segunda línea los valores se corren. Síntomas vistos en el proceso 262:
+
+- **Mes** muestra una fecha (`07/10/2026`, `10/10/2026`) en vez del mes en español.
+- **Fecha** no es la de esa factura, o queda vacía mientras la flecha muestra un `YYYY-MM-DD` de otro comprobante.
+- **Monto** de un total leído vacío aparece con el importe de la factura siguiente (`914730.51`, `10500`), sin formato `$`.
+
+Reglas de la celda (lo que tiene que devolver `/entrega`):
+
+| Columna | Qué va en la celda |
+|---|---|
+| Mes / Mes de pago | Mes en español de esa fecha (`octubre`, `abril`). Nunca el string de la fecha. Vacío si no hay fecha. |
+| Fecha | `DD/MM/YYYY` de `cabecera.fecha`. Un `YYYY-MM-DD` se normaliza al mismo día (`2026-04-04` → `04/04/2026`). No se reemplaza por `fecha_emision` ni por otra fecha. |
+| Monto | Total de esa factura, formato `$46.084,91`. Total vacío → celda vacía. No se copia el subtotal del ítem ni el total de otra factura. |
+| Fecha de pago | Solo si la columna tiene origen con valor, o si no tiene origen y `lookup_suggest` está prendido. En Lodepepe está apagado y sin origen: queda vacía. |
+| Forma de pago | Con tilde: nombre del padrón. Si el texto no está en la lista, gana la **memoria por producto/concepto** de conversiones previas; si no hay, IA/fuzzy/historial. Sin tilde: no autocompleta. `AF05` / `CONTADO` sin match → vacía. |
+| Sucursal / otras catálogo (no concepto) | Con tilde: IA/matching. Sin tilde: vacío (dropdown manual). Exacto del OCR si ya es un valor de la lista. |
+| Concepto / categoría | Con tilde: IA. Sin tilde: historial + fuzzy (≥ 72). La celda nunca queda con un valor de otra lista. |
+| Categoría gasto | Un valor de su lista (`CMV`, `Gastos Insumos`, …). No el concepto. El origen no es el de Concepto: si las dos columnas leen `cabecera.descripcion_linea_1`, la preview pinta el concepto en Categoría. Sin origen, el texto del ítem igual se usa para elegir. |
+
+FacturIA pinta dos cosas distintas. El valor de la celda es el de esta API. La flechita de abajo es el texto crudo de la extracción. Si la celda viene vacía, la UI rellena el control con ese crudo: por eso un Mes vacío se ve como fecha y un Monto vacío se ve como `914730.51`. La forma de que la preview quede vacía es alinear las filas (una por factura) y no dejar el escalar vacío cuando el origen sí tiene valor.
+
+Tests: `test_gastos_sin_items_no_desalinea_el_comprobante_siguiente`, `test_coincidir_con_no_abre_una_fila_por_item` en `tests/test_template_entrega.py`.
 
 ### Matching proceso FacturIA
 
@@ -373,9 +513,25 @@ UI principal (misma grilla): `/static/?excel_user=1&proceso={n}&empresa={id}` �
 
 ---
 
+## Miguitas Gastos
+
+Página: `/static/miguitas.html?proceso=N[&empresa=]`. Detalle, mapeos y síntomas: [miguitas.md](miguitas.md). Requiere `MIGUITAS_EMAIL` / `MIGUITAS_PASSWORD` (cuenta Operador).
+
+| Método | Path | Uso |
+|--------|------|-----|
+| GET | `/api/miguitas/health` | Login contra Miguitas; devuelve `rol` y `can_write` (solo rol Operador) |
+| GET | `/api/miguitas/catalog` | Maestros (`proveedores`, `categorias`, `centros_costo`, `tipos_comprobante`, `alicuotas_iva`); `force=true` ignora cache. Con `MIGUITAS_EMPRESAS` exige `?empresa=` permitida |
+| GET | `/api/miguitas/proceso/{n}` | Preview: por comprobante `payload`, `proveedor`, `tipo`, `categoria_id`, `centro_costo_id`, `issues`, `warnings`, `duplicate`, `importable`. No escribe. `use_history=false` omite el historial del proveedor |
+| POST | `/api/miguitas/proceso/{n}/preview` | Mismo preview aplicando `comprobantes[]` (correcciones del operador por `index`) |
+| POST | `/api/miguitas/import` | Body `{process_number, empresa?, confirm: true, only?: [index], comprobantes?: [{index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, punto_venta?, numero?, fecha_emision?}]}` → `{ok, created[], skipped_duplicates[], errors[]}`. Sin `confirm=true` responde 400 |
+
+Modo iframe FacturIA: `/static/miguitas.html?embed=1&proceso=N&empresa=E&import_id=&token=`.
+
+Errores: empresa no habilitada (`MIGUITAS_EMPRESAS`) → 403; Miguitas no configurado → 503; error de la API de Miguitas (`401`/`403`/`422`/red) → 502 con el detalle.
+
 ## Extender la API
 
-1. Agregar handler en `api/route_meta.py`, `route_odoo.py` o `route_proceso.py` (facade `routes.py`).
+1. Agregar handler en `api/route_meta.py`, `route_odoo.py`, `route_miguitas.py` o `route_proceso.py` (facade `routes.py`).
 2. Si usa Odoo: envolver con `_with_odoo_profile`.
 3. Errores de dominio: `ProcessConversionError` → 400; `MySQLUnavailableError` → 503.
 4. Documentar payload aquí y en el módulo de dominio que implementa la lógica.

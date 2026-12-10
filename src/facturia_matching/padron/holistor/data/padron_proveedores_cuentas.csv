@@ -1,0 +1,6 @@
+cuit,razon_social,cuenta_cod,cuenta_nombre,concepto_default
+30712345678,AGUIAR S.A.,1.1.5.01.000,Mercaderías,mercaderia
+30787654321,BOLS PLUS S.R.L.,4.2.2.03.000,Gastos de Embalaje y Fletes,envases
+30555555555,POSNER S.A.,4.2.3.05.000,Gastos Varios de Administración,gastos_admin
+30666666666,HARDCORE ALIMENTOS S.A.,1.1.5.01.000,Mercaderías,mercaderia
+30999999999,SAMEP S.A.,4.2.2.13.000,Luz Agua y Servicios,servicios

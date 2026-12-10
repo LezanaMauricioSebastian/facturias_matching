@@ -13,3 +13,8 @@ Requires-Dist: requests>=2.31.0
 Requires-Dist: openpyxl>=3.1.0
 Requires-Dist: python-multipart>=0.0.9
 Requires-Dist: google-auth>=2.0.0
+Requires-Dist: google-cloud-storage>=2.14.0
+Provides-Extra: mcp
+Requires-Dist: mcp>=1.2.0; extra == "mcp"
+Provides-Extra: all
+Requires-Dist: mcp>=1.2.0; extra == "all"

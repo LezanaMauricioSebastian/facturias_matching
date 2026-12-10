@@ -1,0 +1,16 @@
+{
+  "tambo": {
+    "slug": "tambo",
+    "label": "TAMBO PANIFICADOS Y FIAMBRES SAS",
+    "aliases": ["tambo", "tambo panificados"],
+    "drive_file_id": "1iB1bsTLGgQMO9UBIwGH65ALforh4dkFP",
+    "filename": "plan_cuentas_tambo.csv"
+  },
+  "gruca": {
+    "slug": "gruca",
+    "label": "GRUPO CITMAT S.A.S.",
+    "aliases": ["gruca", "grupo citmat", "citmat"],
+    "drive_file_id": "1aqrOCOmeKaiIgcL8HHbk-NRBwQNnfSEh",
+    "filename": "plan_cuentas_gruca.csv"
+  }
+}

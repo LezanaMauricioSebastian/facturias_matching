@@ -36,6 +36,25 @@ class TestMatchProveedorExcel(unittest.TestCase):
         hit = match_proveedor_excel("xyz-no-existe-123", "", self.padron)
         self.assertIsNone(hit)
 
+    def test_srl_matches_short_name_not_other_cuit(self):
+        padron = [
+            {"razon_social": "GRAN CRIANZA S.A", "nombre_fantasia": "", "cuit": "30708790598"},
+            {"razon_social": "La Alemana", "nombre_fantasia": "", "cuit": "30111111111"},
+            {"razon_social": "LA ALEMANA S.R.L", "nombre_fantasia": "", "cuit": "30111111111"},
+        ]
+        hit = match_proveedor_excel("LA ALEMANA S.R.L.", "30708790598", padron)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["match"], "La Alemana")
+        plain = match_proveedor_excel("La Alemana", "30708790598", padron)
+        self.assertEqual(plain["match"], "La Alemana")
+
+    def test_cuit_de_otra_empresa_no_pisa_el_nombre(self):
+        padron = [
+            {"razon_social": "GRAN CRIANZA S.A", "nombre_fantasia": "", "cuit": "30708790598"},
+        ]
+        self.assertIsNone(match_proveedor_excel("La Alemana", "30708790598", padron))
+        self.assertIsNone(match_proveedor_excel("LA ALEMANA S.R.L.", "30708790598", padron))
+
 
 class TestMatchProducto(unittest.TestCase):
     def setUp(self):
@@ -119,7 +138,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         from facturia_matching.padron.google_sheets import friendly_sheet_access_error
 
         with patch(
-            "facturia_matching.padron.google_sheets.service_account_email",
+            "facturia_matching.padron.excel.sheet_client.service_account_email",
             return_value="facturia-padron@fudo-481618.iam.gserviceaccount.com",
         ):
             msg = friendly_sheet_access_error(
@@ -129,6 +148,24 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertIn("no está compartido", msg)
         self.assertIn("facturia-padron@fudo-481618.iam.gserviceaccount.com", msg)
         self.assertIn("Lector", msg)
+
+    def test_friendly_sheet_access_error_403_for_write(self):
+        from unittest.mock import patch
+
+        from facturia_matching.padron.google_sheets import friendly_sheet_access_error
+
+        with patch(
+            "facturia_matching.padron.excel.sheet_client.service_account_email",
+            return_value="facturia-padron@fudo-481618.iam.gserviceaccount.com",
+        ):
+            msg = friendly_sheet_access_error(
+                RuntimeError("Sheets API HTTP 403: Forbidden"),
+                spreadsheet_id="abc123",
+                for_write=True,
+            )
+        self.assertIn("Editor", msg)
+        self.assertIn("facturia-padron@fudo-481618.iam.gserviceaccount.com", msg)
+        self.assertNotIn("Lector", msg)
 
     def test_friendly_sheet_access_error_429(self):
         from facturia_matching.padron.google_sheets import friendly_sheet_access_error
@@ -207,6 +244,413 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(out["sheet_title"], "Proveedores")
         self.assertEqual(out["values"], ["Mes", "Sucursal", "Proveedores", "CUIT"])
         self.assertEqual(out["count"], 4)
+
+    def test_normalize_gastos_rows_pad_trim(self):
+        from facturia_matching.padron.google_sheets import normalize_gastos_rows
+
+        rows = normalize_gastos_rows(
+            [["a", "b"], ["", "", "", "", "", "", "", "", "", "", "", ""], list("x" * 14)],
+            n_cols=12,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(rows[0]), 12)
+        self.assertEqual(rows[0][0], "a")
+        self.assertEqual(rows[0][1], "b")
+        self.assertEqual(rows[0][2], "")
+        self.assertEqual(len(rows[1]), 12)
+        self.assertEqual(rows[1][0], "x")
+
+    def test_find_next_gastos_row_skips_stray_below_gap(self):
+        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+
+        header = [
+            "Mes",
+            "Sucursal",
+            "Proveedor",
+            "Concepto",
+            "Fecha",
+            "Monto",
+            "Fecha de pago",
+            "Mes de pago",
+            "Forma de pago",
+            "Categoría gasto",
+            "Observación",
+            "Estado de Deuda",
+        ]
+        # title rows + header at index 2; data at 3–4; gap; stray far below
+        raw = [
+            ["Libro de gastos"],
+            [],
+            header,
+            ["agosto", "San Juan", "Verdulero", "Insumos", "24/08/2026", "$62.000,00"]
+            + [""] * 6,
+            ["agosto", "San Juan", "Uber", "Otros", "28/08/2026", "$2.000,00"] + [""] * 6,
+        ]
+        raw.extend([[]] * 30)
+        raw.append(["x"])
+        # last real data is 0-based index 4 → next 1-based row = 6
+        self.assertEqual(find_next_gastos_row_1based(raw), 6)
+
+    def test_append_gastos_rows_updates_under_last(self):
+        from unittest.mock import patch
+
+        from facturia_matching.padron import google_sheets as gs
+
+        meta = {
+            "spreadsheet_id": "sid",
+            "title": "Gastos 2026",
+            "sheets": [
+                {"title": "Gastos 2026", "sheet_id": 541219037, "gid": "541219037", "index": 0},
+            ],
+        }
+        header = [
+            "Mes",
+            "Sucursal",
+            "Proveedor",
+            "Concepto",
+            "Fecha",
+            "Monto",
+            "Fecha de pago",
+            "Mes de pago",
+            "Forma de pago",
+            "Categoría gasto",
+            "Observación",
+            "Estado de Deuda",
+        ]
+        raw = [
+            header,
+            ["agosto", "San Juan", "Verdulero", "Insumos", "24/08/2026", "$1,00"] + [""] * 6,
+        ]
+        api_resp = {
+            "updatedRange": "'Gastos 2026'!A3:L3",
+            "updatedRows": 1,
+        }
+        captured = {}
+
+        def fake_request(path, method="GET", body=None, timeout=30):
+            captured["path"] = path
+            captured["method"] = method
+            captured["body"] = body
+            return api_resp
+
+        row = ["agosto", "San Juan", "Uber", "Otros", "28/08/2026", "$2.000,00"] + [""] * 6
+        with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+            gs, "list_spreadsheet_sheets", return_value=meta
+        ), patch.object(
+            gs, "fetch_sheet_raw_rows", create=True
+        ), patch(
+            "facturia_matching.padron.sheet_loader.fetch_sheet_raw_rows",
+            return_value=raw,
+        ), patch.object(gs, "_sheets_api_request", side_effect=fake_request):
+            out = gs.append_gastos_rows("sid", [row], sheet_gid="541219037")
+        self.assertEqual(out["appended"], 1)
+        self.assertEqual(out["sheet_title"], "Gastos 2026")
+        self.assertEqual(out["start_row"], 3)
+        self.assertEqual(captured["method"], "PUT")
+        self.assertTrue(
+            "A3%3AL3" in captured["path"] or "A3:L3" in captured["path"],
+            captured["path"],
+        )
+        self.assertNotIn(":append", captured["path"])
+        self.assertIn("valueInputOption=USER_ENTERED", captured["path"])
+        self.assertEqual(captured["body"]["values"][0][2], "Uber")
+
+    def test_list_sheets_reads_drive_xlsx_when_sheets_api_rejects_office_file(self):
+        import io
+        from unittest.mock import patch
+
+        from openpyxl import Workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+
+        gs.clear_spreadsheet_kind_cache()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Plan de cuentas"
+        ws.append(["Cuenta contable", "Descripción", "Nivel"])
+        ws.append(["1.0.0.00.000", "ACTIVO", 1])
+        wb.create_sheet("Imputables").append(["Cuenta contable", "1.1.1.01.000"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        blob = buf.getvalue()
+        sid = "1bCncEo4Emjmi5PUP2hvSkDQmR7F4t0Mw"
+        office = RuntimeError(
+            "Sheets API HTTP 400: This operation is not supported for this document. "
+            "The document must not be an Office file. Please use the Drive API to access this file. "
+            "FAILED_PRECONDITION"
+        )
+        meta = {
+            "id": sid,
+            "name": "plan_cuentas_tambo.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        try:
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                gs, "_sheets_api_get", side_effect=office
+            ), patch.object(sc, "_drive_file_meta", return_value=meta), patch.object(
+                sc, "_drive_download_bytes", return_value=blob
+            ):
+                out = gs.list_spreadsheet_sheets(sid)
+                first = gs.fetch_first_row(sid, sheet_title="Plan de cuentas")
+                second = gs.fetch_spreadsheet_csv_text(sid, gid="1")
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+        self.assertEqual(out["source"], "xlsx")
+        self.assertEqual(out["title"], "plan_cuentas_tambo.xlsx")
+        self.assertEqual([s["title"] for s in out["sheets"]], ["Plan de cuentas", "Imputables"])
+        self.assertEqual([s["gid"] for s in out["sheets"]], ["0", "1"])
+        self.assertEqual(first["values"], ["Cuenta contable", "Descripción", "Nivel"])
+        self.assertEqual(first["sheet_gid"], "0")
+        self.assertIn("1.1.1.01.000", second)
+
+    def test_fetch_sheet_parses_drive_xlsx_tab(self):
+        import io
+        from unittest.mock import patch
+
+        from openpyxl import Workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+        from facturia_matching.padron import sheet_loader as sl
+
+        gs.clear_spreadsheet_kind_cache()
+        sl.reset_cache()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Plan de cuentas"
+        ws.append(["Cuenta contable", "Descripción"])
+        ws.append(["1.1.1.01.000", "Caja"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        sid = "1bCncEo4Emjmi5PUP2hvSkDQmR7F4t0Mw"
+        meta = {
+            "name": "plan.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        try:
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                sc, "_drive_file_meta", return_value=meta
+            ), patch.object(sc, "_drive_download_bytes", return_value=buf.getvalue()):
+                gs._spreadsheet_kind[sid] = "xlsx"
+                rows = sl.fetch_sheet(spreadsheet_id=sid, gid="0", force=True)
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+            sl.reset_cache()
+        self.assertEqual(rows, [{"Cuenta contable": "1.1.1.01.000", "Descripción": "Caja"}])
+
+    def test_update_rows_writes_drive_xlsx_in_place(self):
+        import io
+        from datetime import datetime
+        from unittest.mock import patch
+
+        from openpyxl import Workbook, load_workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+
+        gs.clear_spreadsheet_kind_cache()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Plan de cuentas"
+        ws.append(["Cuenta contable", "Descripción"])
+        ws.append(["1.1.1.01.000", "Caja"])
+        ws["C2"] = "=A2"
+        other = wb.create_sheet("Imputables")
+        other["A1"] = "no tocar"
+        other.merge_cells("A1:B1")
+        other["A2"] = datetime(2026, 8, 24)
+        buf = io.BytesIO()
+        wb.save(buf)
+        blob = buf.getvalue()
+        sid = "1bCncEo4Emjmi5PUP2hvSkDQmR7F4t0Mw"
+        meta = {
+            "id": sid,
+            "name": "plan_cuentas_tambo.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        uploaded = {}
+
+        def fake_upload(file_id, data, mime, timeout=60):
+            uploaded["id"] = file_id
+            uploaded["data"] = data
+            uploaded["mime"] = mime
+            return {"id": file_id}
+
+        try:
+            gs._spreadsheet_kind[sid] = "xlsx"
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                sc, "_drive_file_meta", return_value=meta
+            ), patch.object(sc, "_drive_download_bytes", return_value=blob), patch.object(
+                sc, "_drive_upload_media", side_effect=fake_upload
+            ):
+                out = gs.update_rows(
+                    sid, "Plan de cuentas", 3, [["1.1.1.02.000", "Banco"]]
+                )
+                cached = gs._office_bytes_cache[sid][2]
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+
+        self.assertEqual(out["source"], "xlsx")
+        self.assertEqual(out["spreadsheet_id"], sid)
+        self.assertEqual(out["sheet_title"], "Plan de cuentas")
+        self.assertEqual(out["sheet_gid"], "0")
+        self.assertEqual(out["start_row"], 3)
+        self.assertEqual(out["appended"], 1)
+        self.assertEqual(uploaded["id"], sid)
+        self.assertEqual(
+            uploaded["mime"],
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.assertEqual(cached, uploaded["data"])
+        saved = load_workbook(io.BytesIO(uploaded["data"]))
+        try:
+            plan = saved["Plan de cuentas"]
+            self.assertEqual(plan["A2"].value, "1.1.1.01.000")
+            self.assertEqual(plan["C2"].value, "=A2")
+            self.assertEqual(plan["A3"].value, "1.1.1.02.000")
+            self.assertEqual(plan["B3"].value, "Banco")
+            self.assertIsNone(plan["C3"].value)
+            imputables = saved["Imputables"]
+            self.assertEqual(imputables["A1"].value, "no tocar")
+            self.assertIn("A1:B1", {str(r) for r in imputables.merged_cells.ranges})
+            self.assertEqual(imputables["A2"].value, datetime(2026, 8, 24))
+        finally:
+            saved.close()
+
+    def test_update_rows_falls_back_to_xlsx_when_sheets_api_rejects_office_file(self):
+        import io
+        from unittest.mock import patch
+
+        from openpyxl import Workbook, load_workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+
+        gs.clear_spreadsheet_kind_cache()
+        wb = Workbook()
+        wb.active.title = "Gastos"
+        wb.active.append(["Mes", "Proveedor"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        sid = "1bCncEo4Emjmi5PUP2hvSkDQmR7F4t0Mw"
+        meta = {
+            "name": "gastos.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        office = RuntimeError(
+            "Sheets API HTTP 400: The document must not be an Office file."
+        )
+        uploaded = {}
+
+        def fake_upload(file_id, data, mime, timeout=60):
+            uploaded["data"] = data
+            uploaded["id"] = file_id
+            return {"id": file_id}
+
+        try:
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                gs, "_sheets_api_request", side_effect=office
+            ), patch.object(sc, "_drive_file_meta", return_value=meta), patch.object(
+                sc, "_drive_download_bytes", return_value=buf.getvalue()
+            ), patch.object(sc, "_drive_upload_media", side_effect=fake_upload):
+                out = gs.update_rows(sid, "Gastos", 2, [["agosto", "Uber"]])
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+        self.assertEqual(out["source"], "xlsx")
+        self.assertEqual(uploaded["id"], sid)
+        saved = load_workbook(io.BytesIO(uploaded["data"]))
+        try:
+            self.assertEqual(saved["Gastos"]["A2"].value, "agosto")
+            self.assertEqual(saved["Gastos"]["B2"].value, "Uber")
+        finally:
+            saved.close()
+
+    def test_append_gastos_rows_writes_under_last_row_of_drive_xlsx(self):
+        import io
+        from unittest.mock import patch
+
+        from openpyxl import Workbook, load_workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+        from facturia_matching.padron import sheet_loader as sl
+
+        gs.clear_spreadsheet_kind_cache()
+        sl.reset_cache()
+        header = [
+            "Mes",
+            "Sucursal",
+            "Proveedor",
+            "Concepto",
+            "Fecha",
+            "Monto",
+            "Fecha de pago",
+            "Mes de pago",
+            "Forma de pago",
+            "Categoría gasto",
+            "Observación",
+            "Estado de Deuda",
+        ]
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Gastos"
+        ws.append(header)
+        ws.append(
+            ["agosto", "San Juan", "Verdulero", "Insumos", "24/08/2026", "$1,00"]
+            + [""] * 6
+        )
+        ws["C2"] = "Verdulero"
+        config = wb.create_sheet("Config")
+        config["A1"] = "Proveedores"
+        config["A2"] = "Verdulero"
+        buf = io.BytesIO()
+        wb.save(buf)
+        blob = buf.getvalue()
+        sid = "1bCncEo4Emjmi5PUP2hvSkDQmR7F4t0Mw"
+        meta = {
+            "name": "gastos.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        uploaded = {}
+        downloads = {"n": 0}
+
+        def fake_download(file_id, timeout=30):
+            downloads["n"] += 1
+            return blob
+
+        def fake_upload(file_id, data, mime, timeout=60):
+            uploaded["id"] = file_id
+            uploaded["data"] = data
+            return {"id": file_id}
+
+        row = ["agosto", "San Juan", "Uber", "Otros", "28/08/2026", "$2.000,00"] + [""] * 6
+        try:
+            gs._spreadsheet_kind[sid] = "xlsx"
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                sc, "_drive_file_meta", return_value=meta
+            ), patch.object(sc, "_drive_download_bytes", side_effect=fake_download), patch.object(
+                sc, "_drive_upload_media", side_effect=fake_upload
+            ):
+                out = gs.append_gastos_rows(sid, [row], sheet_gid="0")
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+            sl.reset_cache()
+        self.assertEqual(out["start_row"], 3)
+        self.assertEqual(out["sheet_title"], "Gastos")
+        self.assertEqual(out["appended"], 1)
+        self.assertEqual(uploaded["id"], sid)
+        self.assertEqual(downloads["n"], 1)
+        saved = load_workbook(io.BytesIO(uploaded["data"]))
+        try:
+            self.assertEqual(saved["Gastos"]["C2"].value, "Verdulero")
+            self.assertEqual(saved["Gastos"]["C3"].value, "Uber")
+            self.assertEqual(saved["Gastos"]["F3"].value, "$2.000,00")
+            self.assertEqual(saved["Config"]["A1"].value, "Proveedores")
+            self.assertEqual(saved["Config"]["A2"].value, "Verdulero")
+        finally:
+            saved.close()
+
     def test_map_factura(self):
         from facturia_matching.padron.process_to_invoice import (
             factura_to_invoice_input,

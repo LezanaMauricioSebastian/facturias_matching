@@ -20,6 +20,9 @@ set -euo pipefail
 # a .env.dinner y completá. Ese archivo no se sube a git.
 # Sudata: defaults en deploy.sh + opcional .env.sudata (ver .env.sudata.example).
 # Secrets Odoo Sudata: ODOO_PASSWORD_SUDATA / ODOO_API_KEY_SUDATA en Secret Manager.
+# Holistor (estudios sin Odoo): HOLISTOR_WORKSPACE / HOLISTOR_USER / HOLISTOR_PASSWORD.
+# Miguitas Gastos: MIGUITAS_EMAIL / MIGUITAS_PASSWORD (cuenta Operador). Opcional en env:
+# MIGUITAS_BASE_URL, MIGUITAS_EMPRESAS (allowlist de company_id FacturIA).
 #
 # Variables opcionales de entorno:
 #   PROJECT_ID          (default: fudo-481618)
@@ -181,7 +184,8 @@ build_prod_secrets_arg() {
       pairs+=("${env_key}=${resolved}:latest")
     fi
   done
-  for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA ODOO_PASSWORD_ALIARE DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+  for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA ODOO_PASSWORD_ALIARE DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON \
+    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
     resolved="$(resolve_secret_gcp_name "${env_key}" "${env_key}")"
     if [[ -n "${resolved}" ]]; then
       pairs+=("${env_key}=${resolved}:latest")
@@ -203,7 +207,8 @@ build_dev_secrets_arg() {
       pairs+=("${env_key}=${resolved}:latest")
     fi
   done
-  for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+  for env_key in ODOO_PASSWORD_SUDATA ODOO_API_KEY_SUDATA DEEPSEEK_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON \
+    HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
     resolved="$(resolve_secret_gcp_name "${env_key}" "${env_key}")"
     if [[ -n "${resolved}" ]]; then
       pairs+=("${env_key}=${resolved}:latest")
@@ -309,6 +314,32 @@ check_secrets() {
     echo "AVISO: no hay secrets Odoo Aliare (_ALIARE); odoo_profile=aliare no conectará en Cloud Run." >&2
   fi
 
+  local holistor_ok=0
+  for name in HOLISTOR_WORKSPACE HOLISTOR_USER HOLISTOR_PASSWORD; do
+    if secret_exists "${name}"; then
+      holistor_ok=$((holistor_ok + 1))
+      echo "  OK  ${name} → ${name}"
+    else
+      echo "  --  ${name} (opcional; estudios Holistor / agente)"
+    fi
+  done
+  if [[ "${holistor_ok}" -lt 3 ]]; then
+    echo "AVISO: faltan secrets Holistor (HOLISTOR_WORKSPACE/USER/PASSWORD); el export de asientos igual funciona sin login." >&2
+  fi
+
+  local miguitas_ok=0
+  for name in MIGUITAS_EMAIL MIGUITAS_PASSWORD; do
+    if secret_exists "${name}"; then
+      miguitas_ok=$((miguitas_ok + 1))
+      echo "  OK  ${name} → ${name}"
+    else
+      echo "  --  ${name} (opcional; integración Miguitas Gastos)"
+    fi
+  done
+  if [[ "${miguitas_ok}" -lt 2 ]]; then
+    echo "AVISO: faltan secrets Miguitas (MIGUITAS_EMAIL/PASSWORD); /api/miguitas/* devolverá 503 hasta crearlos." >&2
+  fi
+
   if [[ "${#missing[@]}" -gt 0 ]]; then
     echo ""
     echo "Secrets opcionales ausentes: ${missing[*]}"
@@ -378,7 +409,9 @@ is_secret_env_key() {
     ODOO_PASSWORD|ODOO_API_KEY|ODOO_PASSWORD_DINNER|ODOO_API_KEY_DINNER|\
 ODOO_PASSWORD_TEST|ODOO_API_KEY_TEST|\
 ODOO_PASSWORD_SUDATA|ODOO_API_KEY_SUDATA|PASSWORD_SUDATA|API_KEY_SUDATA|\
-ODOO_PASSWORD_ALIARE|ODOO_API_KEY_ALIARE|DEEPSEEK_API_KEY)
+ODOO_PASSWORD_ALIARE|ODOO_API_KEY_ALIARE|DEEPSEEK_API_KEY|GOOGLE_SERVICE_ACCOUNT_JSON|\
+HOLISTOR_WORKSPACE|HOLISTOR_USER|HOLISTOR_PASSWORD|\
+MIGUITAS_EMAIL|MIGUITAS_PASSWORD)
       return 0
       ;;
   esac
@@ -498,6 +531,116 @@ default_dev_mysql_env_pairs() {
   merge_env_pairs \
     "PROCESS_SCHEMA=${DINNER_DEV_PROCESS_SCHEMA}" \
     "DB_USER_MYSQL=${DINNER_DEV_DEFAULT_DB_USER_MYSQL}"
+}
+
+# Secreto ya desplegado. Si cada deploy inventa uno nuevo, firma distinta:
+# access, refresh y client_id dejan de validar y hay que loguearse de nuevo.
+read_deployed_mcp_secret() {
+  local raw
+  raw="$(gcloud run services describe "${SERVICE_NAME}" \
+    --project "${PROJECT_ID}" \
+    --region "${REGION}" \
+    --format='json(spec.template.spec.containers[0].env)' 2>/dev/null || true)"
+  if [[ -z "${raw}" ]]; then
+    return 0
+  fi
+  python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+if not raw:
+    raise SystemExit(0)
+try:
+    data = json.loads(raw)
+except Exception:
+    raise SystemExit(0)
+containers = (
+    data.get("spec", {})
+    .get("template", {})
+    .get("spec", {})
+    .get("containers")
+    or []
+)
+env = containers[0].get("env") if containers else None
+if not env and isinstance(data.get("env"), list):
+    env = data["env"]
+for item in env or []:
+    if item.get("name") == "FACTURIA_MCP_SECRET" and item.get("value"):
+        print(item["value"])
+        break
+' <<<"${raw}"
+}
+
+# MCP remoto (Claude web / ChatGPT) montado en /mcp del mismo servicio (dev y prod).
+# Override: FACTURIA_MCP_BEARER / FACTURIA_MCP_SECRET / FACTURIA_MCP_OAUTH en el entorno del shell.
+# Rellena DEPLOY_MCP_* (globales) para el resumen post-deploy.
+ensure_mcp_credentials() {
+  # Default: OAuth con login FacturIA (no authless).
+  # FACTURIA_MCP_OAUTH=off → vuelve al modo authless / bearer estático.
+  if [[ -z "${DEPLOY_MCP_OAUTH:-}" ]]; then
+    DEPLOY_MCP_OAUTH="${FACTURIA_MCP_OAUTH:-1}"
+  fi
+  case "${DEPLOY_MCP_OAUTH}" in
+    off|none|0|false|FALSE|OFF|NONE) DEPLOY_MCP_OAUTH="off" ;;
+    "") DEPLOY_MCP_OAUTH="1" ;;
+  esac
+  # FACTURIA_MCP_BEARER=off|none|0 → sin bearer estático (OAuth o authless).
+  if [[ -z "${DEPLOY_MCP_BEARER:-}" ]]; then
+    DEPLOY_MCP_BEARER="${FACTURIA_MCP_BEARER:-off}"
+  fi
+  if [[ -z "${DEPLOY_MCP_SECRET:-}" ]]; then
+    DEPLOY_MCP_SECRET="${FACTURIA_MCP_SECRET:-}"
+  fi
+  case "${DEPLOY_MCP_BEARER}" in
+    off|none|0|false|FALSE|OFF|NONE) DEPLOY_MCP_BEARER="off" ;;
+    "") DEPLOY_MCP_BEARER="off" ;;
+  esac
+  if [[ -z "${DEPLOY_MCP_SECRET}" ]]; then
+    DEPLOY_MCP_SECRET="$(read_deployed_mcp_secret || true)"
+    if [[ -n "${DEPLOY_MCP_SECRET}" ]]; then
+      echo "MCP: reutilizo FACTURIA_MCP_SECRET de ${SERVICE_NAME}. La sesión de Claude/ChatGPT sigue válida."
+    fi
+  fi
+  if [[ -z "${DEPLOY_MCP_SECRET}" ]]; then
+    DEPLOY_MCP_SECRET="$(openssl rand -hex 24 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(24))')"
+    echo "MCP: secreto nuevo (primera vez en ${SERVICE_NAME}). Hay que conectar el connector una vez."
+  fi
+}
+
+# Compat alias (llamadas viejas).
+ensure_dev_mcp_credentials() {
+  ensure_mcp_credentials
+}
+
+default_mcp_env_pairs() {
+  ensure_mcp_credentials
+  local pairs=(
+    "FACTURIA_MCP_HTTP=1"
+    "FACTURIA_MATCHING_URL=http://127.0.0.1:8080"
+    "FACTURIA_MCP_SECRET=${DEPLOY_MCP_SECRET}"
+  )
+  if [[ "${DEPLOY_MCP_OAUTH}" != "off" ]]; then
+    pairs+=("FACTURIA_MCP_OAUTH=1")
+    # Issuer OAuth. Si ya viene FACTURIA_MCP_PUBLIC_URL (p. ej. https://facturia.sudata.co
+    # detrás del proxy), no la pises con la URL de Cloud Run.
+    local pub="${FACTURIA_MCP_PUBLIC_URL:-}"
+    if [[ -z "${pub}" ]]; then
+      pub="$(gcloud run services describe "${SERVICE_NAME}" \
+        --project "${PROJECT_ID}" \
+        --region "${REGION}" \
+        --format='value(status.url)' 2>/dev/null || true)"
+    fi
+    if [[ -n "${pub}" ]]; then
+      pairs+=("FACTURIA_MCP_PUBLIC_URL=${pub}")
+    fi
+  fi
+  if [[ "${DEPLOY_MCP_BEARER}" != "off" ]]; then
+    pairs+=("FACTURIA_MCP_BEARER=${DEPLOY_MCP_BEARER}")
+  fi
+  merge_env_pairs "${pairs[@]}"
+}
+
+default_dev_mcp_env_pairs() {
+  default_mcp_env_pairs
 }
 
 # matching-ui-odoo (prod): MySQL FacturIA producción (sudataco_facturia).
@@ -713,6 +856,10 @@ build_deploy_env_vars() {
     all_pairs+=("${dev_mysql[@]}")
     IFS=',' read -r -a sudata_pairs <<< "$(default_sudata_env_pairs)"
     all_pairs+=("${sudata_pairs[@]}")
+    # Credenciales MCP en el shell actual (no en subshell) para imprimirlas al final.
+    ensure_mcp_credentials
+    IFS=',' read -r -a dev_mcp <<< "$(default_mcp_env_pairs)"
+    all_pairs+=("${dev_mcp[@]}")
   else
     IFS=',' read -r -a prod_dinner <<< "$(default_prod_dinner_env_pairs)"
     all_pairs+=("${prod_dinner[@]}")
@@ -722,6 +869,9 @@ build_deploy_env_vars() {
     all_pairs+=("${prod_mysql[@]}")
     IFS=',' read -r -a sudata_pairs <<< "$(default_sudata_env_pairs)"
     all_pairs+=("${sudata_pairs[@]}")
+    ensure_mcp_credentials
+    IFS=',' read -r -a prod_mcp <<< "$(default_mcp_env_pairs)"
+    all_pairs+=("${prod_mcp[@]}")
   fi
 
   merge_env_pairs "${all_pairs[@]}"
@@ -737,6 +887,8 @@ deploy_service() {
       echo "AVISO: --skip-secrets-check; no se verifican secrets." >&2
     fi
     secrets_arg="${SECRETS:-$(build_prod_secrets_arg)}"
+    # Generar/fijar MCP secret en este shell (build_deploy_env_vars corre en subshell).
+    ensure_mcp_credentials
     env_arg="${ENV_VARS:-$(build_deploy_env_vars)}"
     env_source="$(resolve_env_file)"
   else
@@ -746,6 +898,8 @@ deploy_service() {
       echo "AVISO: --skip-secrets-check; no se verifican secrets." >&2
     fi
     secrets_arg="${SECRETS:-$(build_dev_secrets_arg)}"
+    # Generar/fijar MCP secret en este shell (build_deploy_env_vars corre en subshell).
+    ensure_mcp_credentials
     env_arg="${ENV_VARS:-$(build_deploy_env_vars)}"
     env_source="defaults odoo-dev (Dinner TEST + Aliare testct)"
   fi
@@ -811,10 +965,32 @@ deploy_service() {
   gcloud "${deploy_args[@]}"
   echo ""
   echo "Deploy OK: ${SERVICE_NAME}"
-  gcloud run services describe "${SERVICE_NAME}" \
+  local service_url
+  service_url="$(gcloud run services describe "${SERVICE_NAME}" \
     --project "${PROJECT_ID}" \
     --region "${REGION}" \
-    --format='value(status.url)'
+    --format='value(status.url)')"
+  echo "${service_url}"
+  if [[ -n "${DEPLOY_MCP_OAUTH:-}" || -n "${DEPLOY_MCP_BEARER:-}" ]]; then
+    echo ""
+    echo "MCP (Claude web / ChatGPT):"
+    echo "  URL:    ${service_url}/mcp/"
+    if [[ "${DEPLOY_MCP_OAUTH:-}" != "off" && -n "${DEPLOY_MCP_OAUTH:-}" ]]; then
+      if [[ "${DEV_MODE}" -eq 1 ]]; then
+        echo "  Auth:   OAuth (login FacturIA staging)"
+      else
+        echo "  Auth:   OAuth (login FacturIA prod)"
+      fi
+      echo "  AS:     ${service_url}/.well-known/oauth-authorization-server"
+      echo "  (Connectors → URL …/mcp/ → Claude abre login FacturIA)"
+    elif [[ -n "${DEPLOY_MCP_BEARER:-}" && "${DEPLOY_MCP_BEARER}" != "off" ]]; then
+      echo "  Bearer: ${DEPLOY_MCP_BEARER}"
+      echo "  (Connectors → header Authorization: Bearer …)"
+    else
+      echo "  Auth:   sin Bearer"
+      echo "  AVISO:  /mcp/ queda público"
+    fi
+  fi
 }
 
 case "${MODE}" in

@@ -6,7 +6,11 @@ from fastapi import HTTPException
 
 from facturia_matching.core.process import ProcessParseError, build_output_rows
 from facturia_matching.odoo.env import current_odoo_profile
-from facturia_matching.persistence.back_check import MySQLUnavailableError, ProcessTableError
+from facturia_matching.persistence.back_check import (
+    AmbiguousProcessError,
+    MySQLUnavailableError,
+    ProcessTableError,
+)
 from facturia_matching.persistence.process_conversions import ProcessConversionError
 
 
@@ -29,6 +33,15 @@ def _build_proceso_response(
             "company_id": (purchase_summary or {}).get("company_id"),
         }
 
+    found = True
+    company_id = None
+    if isinstance(purchase_summary, dict):
+        if purchase_summary.get("process_found") is False:
+            found = False
+        company_id = purchase_summary.get("company_id")
+    if not empresa and company_id is not None:
+        empresa = str(company_id)
+
     if not filas:
         empty = {
             "ok": True,
@@ -36,9 +49,12 @@ def _build_proceso_response(
             "empresa": empresa,
             "rows": [],
             "source": source,
-            "message": "Sin filas para ese proceso.",
+            "found": found,
+            "message": "Sin filas para ese proceso." if found else "Ese proceso no está en esa empresa.",
             "excel_user": excel_user,
         }
+        if company_id is not None:
+            empty["company_id"] = company_id
         if excel_padron is not None:
             empty["excel_padron"] = excel_padron
             empty["purchase_matching"] = purchase_summary or {"enabled": False}
@@ -54,10 +70,13 @@ def _build_proceso_response(
         "product_options": etiqueta_options,
         "purchase_matching": purchase_summary,
         "excel_user": excel_user,
+        "found": True,
         "debug": {
             "filas": len(out_rows),
         },
     }
+    if company_id is not None:
+        resp["company_id"] = company_id
     if excel_padron is not None:
         resp["excel_padron"] = excel_padron
     if conversion_meta:
@@ -87,3 +106,5 @@ def _handle_process_load_errors(fn):
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except ProcessConversionError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except AmbiguousProcessError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e

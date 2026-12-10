@@ -1,4 +1,10 @@
-import { computeRowTotal, clearStickyLineIvaOnPriceQtyEdit, ADD_OTRO_IMPUESTO_KEY } from "../rows/index.js";
+import {
+  computeRowTotal,
+  clearStickyLineIvaOnPriceQtyEdit,
+  ADD_OTRO_IMPUESTO_KEY,
+  filterOtrosImpuestoOptions,
+  otrosLabelIsClaimedIva,
+} from "../rows/index.js";
 import { showIvaMontoColumn, classifyComprobanteTaxMode, syncFacIvaMontosFromLines, lineBase } from "../comprobanteTax/index.js";
 import {
   formatMoney,
@@ -24,9 +30,15 @@ import {
   isComboboxLoading,
   renderComboboxCellHtml,
 } from "../combobox/index.js";
-import { fetchProductUoms } from "../api/purchase.js";
+import { fetchProductUoms } from "../api/productUoms.js";
+import { confirmDeleteRow, rowDeleteButtonHtml } from "../preview/rowDelete.js";
 import { buildColWidths, colCellAttrs, DOC_NUM_KEY } from "./constants.js";
-import { columnsForTaxMode, otroImpuestoNFromNameKey, otrosImpuestoKey } from "./columns.js";
+import {
+  CAROUSEL_CHROME_KEYS,
+  columnsForTaxMode,
+  otroImpuestoNFromNameKey,
+  otrosImpuestoKey,
+} from "./columns.js";
 import { mergeDomRefs, updateRowTotals } from "./totals.js";
 import {
   handleSelectionChange,
@@ -174,9 +186,13 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
   // Carrusel pasa hideChromeKeys; también si el mount está dentro de la tarjeta factura.
   const hideChromeKeys =
     !!options.hideChromeKeys || !!(containerEl && containerEl.closest?.(".comprobanteCard--factura"));
+  // Lista multi-línea: columnas de encabezado solo en la 1ª fila (sin chrome AFIP).
+  const headerKeysFirstRowOnly =
+    !!options.headerKeysFirstRowOnly && !unifiedOneLine && rowIndices.length > 1 && !hideChromeKeys;
   const cols = columnsForTaxMode(state.columns, taxMode, { soloEncabezado, oneLine, hideChromeKeys });
   const colWidths = buildColWidths(cols, state, rowIndices);
   const actionDisabled = !(state.rows && state.rows.length);
+  const groupFirstIdx = rowIndices[0];
 
   const html = [];
   html.push(`<table class="${unifiedOneLine ? "tableUnifiedOneLine" : ""}"><thead><tr>`);
@@ -223,11 +239,18 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
       computeRowTotal(r, rowTaxMode);
     }
     html.push("<tr>");
+    const isGroupFirst = rIdx === groupFirstIdx;
     for (const c of cols) {
       const key = c.key;
       const rawVal = r[key];
       const val = (rawVal ?? "").toString();
       const tdAttrs = colCellAttrs(colWidths, key, c.label);
+      if (headerKeysFirstRowOnly && CAROUSEL_CHROME_KEYS.has(key) && !isGroupFirst) {
+        html.push(
+          `<td${colCellAttrs(colWidths, key, c.label, "readonly chromeHeaderBlank")} aria-hidden="true"></td>`
+        );
+        continue;
+      }
       if (c.type === "header_action") {
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "headerActionBodyCell")}></td>`);
       } else if (c.type === "computed") {
@@ -243,7 +266,10 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "readonly")}>${val}</td>`);
       } else if (c.type === "selection") {
         const optKey = c.options_key;
-        const opts = state.options && state.options[optKey] ? state.options[optKey] : [];
+        const isOtrosName =
+          key === "otros_impuestos" || /^otros_impuestos_\d+$/.test(key);
+        let opts = state.options && state.options[optKey] ? state.options[optKey] : [];
+        if (isOtrosName) opts = filterOtrosImpuestoOptions(opts, state.rows, rIdx);
         const cellVal = key === "iva_pct" ? normalizeIvaPctValue(rawVal) : val;
         if (key === "iva_pct" && cellVal !== val) r[key] = cellVal;
         const loading = isComboboxLoading(state, optKey);
@@ -285,7 +311,9 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
             if (cellVal && !values.has(cellVal)) {
               // No inyectar opciones huérfanas de otro tenant (ids inválidos en Odoo activo).
               // Excepción: IVA % y otros impuestos usan valores libres / labels no-id.
-              if (key === "iva_pct" || String(key).startsWith("otros_impuestos")) {
+              // La alícuota ya elegida en Impuesto IVA no vuelve a entrar por acá.
+              const claimedIva = isOtrosName && otrosLabelIsClaimedIva(cellVal, state.rows, rIdx);
+              if (!claimedIva && (key === "iva_pct" || String(key).startsWith("otros_impuestos"))) {
                 const orphanLab = findOptionLabel(opts, cellVal).replaceAll('"', "&quot;");
                 html.push(
                   `<option selected value="${cellVal.replaceAll('"', "&quot;")}">${orphanLab}</option>`
@@ -323,7 +351,7 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
         html.push(`<td${colCellAttrs(colWidths, key, c.label, "readonly")}>${val}</td>`);
       }
     }
-    const deleteBtn = `<button type="button" class="rowDeleteBtn" data-del-r="${rIdx}">Borrar</button>`;
+    const deleteBtn = rowDeleteButtonHtml(rIdx);
     if (unifiedOneLine && isFirstRowOfComprobante(state.rows, rIdx)) {
       const compIdx = r?.__comprobante_idx ?? rIdx;
       const groupRows = [r];
@@ -509,8 +537,7 @@ export function renderComprobanteTable(state, rowIndices, containerEl, refs, han
     btn.addEventListener("click", (e) => {
       const r = parseInt(e.currentTarget.getAttribute("data-del-r"), 10);
       if (!Number.isFinite(r) || r < 0 || r >= state.rows.length) return;
-      const ok = window.confirm(`¿Borrar la fila ${r + 1}?`);
-      if (!ok) return;
+      if (!confirmDeleteRow(r + 1)) return;
       handlers.onDeleteRow?.(r);
     });
   });

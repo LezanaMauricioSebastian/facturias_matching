@@ -72,7 +72,7 @@ class TestOdooImport(unittest.TestCase):
             },
             {"iva_pct": "0", "invoice_line_ids/name": "B", "invoice_line_ids/price_unit": "50"},
         ]
-        with patch("facturia_matching.padron.taxes.resolve_tax_label_to_id", return_value=27):
+        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=27):
             line_a = _tax_ids_for_odoo_line(group[0], group)
             line_b = _tax_ids_for_odoo_line(group[1], group)
         self.assertEqual(line_a, [63, 27])
@@ -111,7 +111,7 @@ class TestOdooImport(unittest.TestCase):
                 "Percepción IVA Sufrida": 103,
             }.get(label)
 
-        with patch("facturia_matching.padron.taxes.resolve_tax_label_to_id", side_effect=_resolve):
+        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", side_effect=_resolve):
             first = _tax_ids_for_odoo_line(group[0], group)
             second = _tax_ids_for_odoo_line(group[1], group)
             third = _tax_ids_for_odoo_line(group[2], group)
@@ -165,7 +165,7 @@ class TestOdooImport(unittest.TestCase):
         def _is_iva(tid):
             return int(tid) == 63
 
-        with patch("facturia_matching.padron.taxes.resolve_tax_label_to_id", side_effect=_resolve), patch(
+        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", side_effect=_resolve), patch(
             "facturia_matching.odoo.import_.taxes.is_iva_tax_id",
             side_effect=_is_iva,
         ), patch(
@@ -194,7 +194,7 @@ class TestOdooImport(unittest.TestCase):
             {"iva_pct": "0", "invoice_line_ids/name": "B", "invoice_line_ids/price_unit": "50"},
         ]
         with patch(
-            "facturia_matching.padron.taxes.get_purchase_iva_taxes",
+            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
             return_value=[
                 {"id": 59, "name": "IVA Exen", "amount": 0.0},
                 {"id": 63, "name": "IVA 21%", "amount": 21.0},
@@ -265,7 +265,10 @@ class TestOdooImport(unittest.TestCase):
                 "invoice_line_ids/price_unit": "10000",
             }
         ]
-        with patch("facturia_matching.padron.taxes.resolve_iva_tax_id_for_pct", return_value=65):
+        with patch(
+            "facturia_matching.padron.fiscal.taxes.resolve_iva_tax_id_for_pct",
+            return_value=65,
+        ):
             with patch("facturia_matching.padron.taxes.is_iva_tax_id", return_value=True):
                 with patch("facturia_matching.padron.taxes.tax_id_for_csv_export", return_value="65"):
                     cfg = get_odoo_import_config()
@@ -751,7 +754,7 @@ class TestOdooImport(unittest.TestCase):
             ),  # reapply post-OC/precio
         ]
         mock_price_reapply.return_value = (
-            [{"line_id": 10, "line_name": "Item", "write_vals": {"price_unit": 100.0}}],
+            [{"line_id": 10, "line_name": "Item", "write_vals": {"price_unit": 150.0}}],
             [],
         )
         mock_batch_write.return_value = [{"line_id": 10}]
@@ -764,16 +767,22 @@ class TestOdooImport(unittest.TestCase):
                 "otros_impuestos": "Percepción IIBB CABA Sufrida",
                 "otros_impuestos_monto": "150,25",
                 "invoice_line_ids/name": "Item",
-                "invoice_line_ids/price_unit": "100",
+                "invoice_line_ids/price_unit": "150",
             }
         ]
         sync_move_taxes_from_group({}, 1, group)
 
         self.assertEqual(mock_tax_plan.call_count, 2)
+        # Una vez post-OC y otra post-tax_ids (restomp PO).
+        self.assertEqual(mock_price_reapply.call_count, 2)
         self.assertEqual(mock_apply_tax.call_count, 1)
         contexts = [c.kwargs.get("context") for c in mock_batch_write.call_args_list]
         self.assertIn("precio", contexts)
-        self.assertEqual(contexts[-1], "tax_ids")
+        self.assertIn("tax_ids", contexts)
+        # Último write de producto debe ser precio (después de tax_ids).
+        self.assertEqual(contexts[-1], "precio")
+        self.assertLess(contexts.index("tax_ids"), len(contexts) - 1)
+        self.assertEqual(contexts[contexts.index("tax_ids") + 1 :], ["precio"])
 
     @patch("facturia_matching.odoo.import_.taxes._trigger_product_line_tax_recompute")
     @patch("facturia_matching.odoo.import_.taxes.odoo_execute_kw_with_config")

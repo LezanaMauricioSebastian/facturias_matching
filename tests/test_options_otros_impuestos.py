@@ -60,7 +60,10 @@ class TestResolveTaxLabelAliases(unittest.TestCase):
             72: "Perc IVA",
             1: "P. IIBB CABA",
         }
-        with patch("facturia_matching.padron.taxes.get_tax_name_by_id", return_value=by_id):
+        with patch(
+            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            return_value=by_id,
+        ):
             clear_odoo_tax_catalog_cache()
             self.assertEqual(resolve_tax_label_to_id("Percepción Ganancias Sufrida"), 29)
             self.assertEqual(resolve_tax_label_to_id("Percepción IVA Sufrida"), 72)
@@ -69,7 +72,10 @@ class TestResolveTaxLabelAliases(unittest.TestCase):
 
     def test_english_odoo_names_resolve_from_spanish_labels(self):
         by_id = {25: "Other taxes", 26: "Internal taxes"}
-        with patch("facturia_matching.padron.taxes.get_tax_name_by_id", return_value=by_id):
+        with patch(
+            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            return_value=by_id,
+        ):
             clear_odoo_tax_catalog_cache()
             self.assertEqual(resolve_tax_label_to_id("Impuesto Interno"), 26)
             self.assertEqual(resolve_tax_label_to_id("Impuestos internos"), 26)

@@ -26,7 +26,13 @@ secrets/
 *.tmp
 *.csv
 !tests/fixtures/**/*.csv
+!docs/fixtures/holistor/**/*.csv
+!src/facturia_matching/padron/holistor/data/**/*.csv
 
 # Padron Excel local store
 data/padrones/files/
+data/holistor/cache/
 data/facturas_excel.json
+
+# Miguitas probe output
+data/miguitas_probe/

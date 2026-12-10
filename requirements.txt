@@ -1,5 +1,7 @@
-fastapi>=0.104.0
-uvicorn[standard]>=0.24.0
+fastapi==0.165.1
+starlette==1.10.0
+opentelemetry-api==1.45.3
+uvicorn[standard]==0.55.0
 rapidfuzz>=3.0.0
 psycopg2-binary==2.9.9
 python-dotenv==1.0.0
@@ -10,3 +12,5 @@ openpyxl>=3.1.0
 python-multipart>=0.0.9
 google-auth>=2.0.0
 google-cloud-storage>=2.14.0
+# Remote MCP (Claude web / ChatGPT). Safe to install always; mount is opt-in FACTURIA_MCP_HTTP=1
+mcp>=1.2.0

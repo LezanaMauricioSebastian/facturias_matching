@@ -12,16 +12,18 @@ Aplicación web (FastAPI + JS vanilla) que:
 4. Persiste ediciones en **MySQL** (`process_conversions`).
 5. Exporta **CSV** o importa borradores a **Odoo TEST**.
 6. Para clientes **sin Odoo**, hay un padrón Excel/Sheets (`/static/padron_excel.html`) y también la UI principal con `?excel_user=1` (o `?pepe=1`) que matchea proveedores (CUIT / razón / fantasía), productos + UoM, conceptos y forma de pago. Fuentes: Sheets privado vía service account, `pub?output=csv`, o upload. Ver [padron-excel.md](padron-excel.md).
+7. Estudios con **Holistor**: gastos clasificados → asiento resumen mensual (Excel Importar asientos). Ver [holistor-asientos.md](holistor-asientos.md).
+8. Cliente **Miguitas Gastos**: maestros (proveedores, categorías, centros de costo) por API, matching y alta de facturas por `POST /api/facturas` (`/static/miguitas.html`). Ver [miguitas.md](miguitas.md).
 
 ## Diagrama de capas
 
+Estilo y detalle: [arquitectura.md](arquitectura.md) (layered + MCP + destinos Odoo/CSV/planilla/Holistor).
+
 ```mermaid
 flowchart TB
-  subgraph UI["Frontend (static/js)"]
-    main[main.js]
-    table[table/]
-    comp[comprobanteView + comprobanteTax]
-    api_js[api/]
+  subgraph Entrada["Canales"]
+    main[static/js main.js]
+    mcp[mcp/ tools]
   end
 
   subgraph API["FastAPI (api/routes.py facade)"]
@@ -32,36 +34,45 @@ flowchart TB
     process[process.py]
     tax[comprobante_tax.py]
     amounts[amounts.py]
-    opts[options.py]
-    const[constants.py]
+    load[load_session.py]
   end
 
   subgraph Data["Fuentes de datos"]
     mysql[(MySQL process + conversions)]
     pg[(PostgreSQL padrón)]
     odoo[(Odoo XML-RPC)]
+    sheets[(Sheets / CSV / XLSX)]
+    fact[(FacturIA API / GCS)]
   end
 
   subgraph Support["Soporte"]
-  padron[padron/]
-  odoo_mod[odoo/]
-  persist[persistence/]
-  export[export/]
-  infra[infra/]
+    padron[padron/ fiscal excel holistor]
+    odoo_mod[odoo/]
+    persist[persistence/]
+    export[export/]
+    facturia[facturia/]
+    infra[infra/]
   end
 
-  main --> api_js --> routes
+  main --> routes
+  mcp --> routes
+  mcp --> fact
   routes --> process
+  routes --> load
   routes --> persist
   routes --> export
   routes --> odoo_mod
+  routes --> padron
+  routes --> facturia
   process --> padron
   process --> odoo_mod
   process --> tax
   persist --> mysql
   padron --> pg
+  padron --> sheets
   padron --> odoo_mod
   odoo_mod --> odoo
+  facturia --> fact
   process --> mysql
 ```
 
@@ -129,14 +140,33 @@ Orden corto: **memoria → vínculo OC por mismo product_id (si no, etiqueta) �
 
 ## Memoria de diario / cuenta / rubro
 
-Al cargar un **proceso nuevo** (sin conversión propia), tras resolver el proveedor se reusa el último `journal_id` / cuenta / rubro guardado en conversiones recientes de la misma empresa+template (`partner_header_memory`, sin tabla dedicada). Prioridad: conversión del proceso → memoria partner → padrón. Ids inválidos para el catálogo activo se ignoran.
+Aprendizaje de cabecera: **proveedor → diario, cuenta y rubro**. No hay aprendizaje de diario a partir del producto.
+
+Módulo: `persistence/partner_header_memory.py`. Se aplica en `parse_process_json` (`core/process.py`) solo cuando el proceso **no** tiene conversión propia.
+
+| Paso | Qué gana |
+|------|----------|
+| 1 | Conversión ya guardada de **este** proceso (`remap_saved_rows_to_catalog`). No se vuelve a aplicar el padrón sobre ids válidos. |
+| 2 | Memoria del partner: última aparición de ese `partner_id` en ~100 `process_conversions` de la misma empresa y template. Primera aparición en la lista (más reciente) gana. |
+| 3 | Fuzzy del padrón (diario / cuenta / rubro del proveedor) |
+
+`apply_learned_header_ids` reemplaza diario, cuenta y rubro del padrón solo si el id aprendido está en el catálogo Odoo del perfil activo. Un id de otro tenant se ignora y queda el del padrón. En el payload, `journal_id` va en **todas** las líneas del comprobante; al cargar la UI, `propagateHeaderDown` también rellena partner/rubro/cuenta vacíos desde la 1ª línea (mismo criterio que al editar).
+
+Qué se indexa por comprobante (`extract_header_choice`): el primer `journal_id`, `invoice_line_ids/account_id` y `x_studio_category` con id numérico > 0. El rubro solo se reaplica si el perfil soporta `x_studio_category` (Dinner).
+
+No se aprende:
+
+- Diario sugerido solo por el producto, o por producto + proveedor como cadena distinta.
+- El producto en sí. Eso es `product_label_memory` (partner + etiqueta → producto y UM). Ver [purchase-oc.md](import-odoo/purchase-oc.md#aprendizaje-de-producto-procesos-pasados).
+
+Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-diario-cuenta-y-rubro). Tests: `tests/test_partner_header_memory.py`.
 
 ## Índice de documentos
 
 | Documento | Contenido |
 |-----------|-----------|
 | [guia-usuario.md](guia-usuario.md) | **Guía para operadores**: URL, perfil Odoo, pie IVA, import, problemas frecuentes |
-| [arquitectura.md](arquitectura.md) | Capas, dependencias, convenciones de filas/columnas |
+| [arquitectura.md](arquitectura.md) | Estilo layered, canales UI/MCP, capas, destinos, deps, filas |}
 | [modulos-python.md](modulos-python.md) | Cada paquete y archivo `.py` del backend |
 | [modulos-frontend.md](modulos-frontend.md) | Módulos ES6 en `static/js/` |
 | [api.md](api.md) | Endpoints REST y payloads (proceso, import, padrón, …) |
@@ -144,6 +174,9 @@ Al cargar un **proceso nuevo** (sin conversión propia), tras resolver el provee
 | [tests-y-scripts.md](tests-y-scripts.md) | Tests, fixtures y scripts de diagnóstico |
 | [iva-y-import-odoo.md](iva-y-import-odoo.md) | IVA por comprobante e import a Odoo (detalle profundo) |
 | [padron-excel.md](padron-excel.md) | Padrón Excel/Sheets: fuentes, matching, endpoints |
+| [holistor-asientos.md](holistor-asientos.md) | Holistor: plantilla Importar asientos, plan de cuentas, asiento resumen |
+| [mcp.md](mcp.md) | MCP contadores: preview → confirmar → borrador Odoo |
+| [miguitas.md](miguitas.md) | Miguitas Gastos: API, maestros, mapeo FacturIA → factura, dedupe, import, MCP |
 
 ## Árbol del repo (resumido)
 
@@ -151,12 +184,17 @@ Al cargar un **proceso nuevo** (sin conversión propia), tras resolver el provee
 facturia-matching-ui/
 ├── main.py                 # uvicorn entry (python main.py)
 ├── src/facturia_matching/
-│   ├── main.py             # app FastAPI
-│   ├── api/                # routes HTTP
-│   ├── core/               # lógica de negocio pura
-│   ├── padron/             # matching proveedor + impuestos
+│   ├── main.py             # app FastAPI (+ /mcp opcional)
+│   ├── api/                # facade routes.py + route_*
+│   ├── core/               # sesión, filas, IVA UI
+│   ├── padron/
+│   │   ├── fiscal/         # PG + taxes Odoo
+│   │   ├── excel/          # Sheets / Pepe / entrega
+│   │   └── holistor/       # asientos resumen
 │   ├── odoo/               # XML-RPC, catálogo, import_, OC
-│   ├── persistence/        # MySQL conversions + back_check
+│   ├── mcp/                # tools agente (preview/confirm/destino)
+│   ├── facturia/           # webhook ERP + archivo original
+│   ├── persistence/        # MySQL + memorias + credenciales
 │   ├── export/             # CSV
 │   ├── infra/              # config, env, paths, DB resolve
 │   └── static/             # html, css, js
@@ -174,6 +212,7 @@ facturia-matching-ui/
 | Impuestos / IVA / IIBB | `padron/taxes.py`, `core/comprobante_tax.py`, [import-odoo/](import-odoo/README.md), [iva-y-import-odoo.md](iva-y-import-odoo.md), [guia-usuario.md](guia-usuario.md) |
 | Import a Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | Matching de producto (Odoo) | `odoo/purchase_matching/`, [import-odoo/purchase-oc.md](import-odoo/purchase-oc.md) |
+| Miguitas Gastos (matching + alta por API) | [miguitas.md](miguitas.md), `miguitas/`, `api/route_miguitas.py` |
 | Padrón Excel / Sheets (clientes sin Odoo) | [padron-excel.md](padron-excel.md), `padron/excel.py`, `padron/excel_user.py`, `api/route_padron_excel.py`, `?excel_user=1` en UI principal |
 | Guardar / cargar ediciones | `persistence/process_conversions.py`, `static/js/api/autoSave.js` |
 | Nuevo endpoint | `api/route_meta.py` / `route_odoo.py` / `route_proceso.py` (+ facade `routes.py`) |

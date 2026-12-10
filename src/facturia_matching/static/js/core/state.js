@@ -1,6 +1,6 @@
 const VIEW_MODE_KEY = "facturia.viewMode";
 
-function loadViewMode() {
+export function loadViewMode() {
   try {
     const v = String(localStorage.getItem(VIEW_MODE_KEY) || "").trim();
     if (v === "carrusel" || v === "lista") return v;

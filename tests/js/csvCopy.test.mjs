@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildExcelPreviewCsv,
+  buildExcelPreviewTsv,
   buildPepeGastosCsv,
   csvBodyOnly,
   excelPreviewCellValue,
@@ -82,6 +83,43 @@ describe("buildExcelPreviewCsv", () => {
     assert.ok(!body.startsWith("\ufeff"));
     assert.ok(!body.startsWith("Proveedor"));
     assert.match(body, /ACME Match Excel/);
+  });
+});
+
+describe("buildExcelPreviewCsv (modo Odoo / Copiar)", () => {
+  const state = {
+    excelUser: false,
+    columns: [
+      { key: "partner_id", label: "Proveedor", type: "selection", options_key: "proveedores" },
+      { key: "invoice_line_ids/name", label: "Descripción", type: "text" },
+      { key: "__add_otro_impuesto", label: "+", type: "header_action" },
+    ],
+    options: {
+      proveedores: [{ id: "42", name: "Proveedor Odoo SA" }],
+    },
+    rows: [
+      {
+        partner_id: "42",
+        "invoice_line_ids/name": "Servicio",
+      },
+    ],
+  };
+
+  it("usa labels visibles de la grilla (no ids / no CSV import Odoo)", () => {
+    const csv = buildExcelPreviewCsv(state, { includeHeader: true });
+    assert.match(csv, /Proveedor,Descripción/);
+    assert.match(csv, /Proveedor Odoo SA/);
+    assert.match(csv, /Servicio/);
+    assert.doesNotMatch(csv, /(?:^|,)42(?:,|$)/);
+    assert.doesNotMatch(csv, /tax_ids|__add_otro_impuesto/);
+  });
+
+  it("TSV usa tabs para que Sheets/Excel separen columnas al pegar", () => {
+    const tsv = buildExcelPreviewTsv(state, { includeHeader: true });
+    assert.ok(!tsv.startsWith("\ufeff"));
+    assert.match(tsv, /^Proveedor\tDescripción\r?\n/);
+    assert.match(tsv, /Proveedor Odoo SA(?: \(\d+\))?\tServicio/);
+    assert.doesNotMatch(tsv, /Proveedor,Descripción/);
   });
 });
 

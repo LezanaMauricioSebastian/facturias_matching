@@ -8,3 +8,10 @@ requests>=2.31.0
 openpyxl>=3.1.0
 python-multipart>=0.0.9
 google-auth>=2.0.0
+google-cloud-storage>=2.14.0
+
+[all]
+mcp>=1.2.0
+
+[mcp]
+mcp>=1.2.0

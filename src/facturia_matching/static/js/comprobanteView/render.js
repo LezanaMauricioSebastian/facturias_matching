@@ -73,6 +73,7 @@ function syncCarouselNav(state, refs, groupCount) {
   if (refs.btnCarouselNext) refs.btnCarouselNext.disabled = !multi || idx >= groupCount - 1;
 }
 
+/** Lista: header simple (título + OC / Ver factura a la derecha). No chrome AFIP. */
 function renderListaCards(state, groups) {
   const cards = [];
   for (const g of groups) {
@@ -81,16 +82,18 @@ function renderListaCards(state, groups) {
     state.comprobanteTaxModes[String(g.compIdx)] = mode;
     const totals = computeComprobanteTotals(groupRows, mode);
     const ocControls = renderOcHeaderControls(state, g.compIdx);
-    const verFactura = renderVerFacturaButtonHtml(groupRows, g.compIdx);
+    const verFactura = renderVerFacturaButtonHtml(groupRows, g.compIdx, {
+      withIcon: true,
+      pushRight: true,
+    });
     cards.push(
       `<section class="comprobanteCard" data-comp="${g.compIdx}">
         <header class="comprobanteCardHeader">
           <div class="comprobanteCardHeaderMain">
             <h3 class="comprobanteCardTitle">${escapeHtml(comprobanteTitle(state, groupRows, g.compIdx))}</h3>
-            <div class="comprobanteCardHeaderActions">
-              ${verFactura}
-              ${ocControls}
-            </div>
+          </div>
+          <div class="comprobanteCardHeaderActions">
+            ${ocControls}${verFactura}
           </div>
         </header>
         <div class="comprobanteTableMount" data-comp-table="${escapeHtml(g.compIdx)}"></div>
@@ -204,7 +207,9 @@ export function renderComprobantes(state, refs, handlers) {
       const taxMode = state.comprobanteTaxModes[String(g.compIdx)];
       renderComprobanteTable(state, g.rowIndices, mount, refs, handlers, {
         taxMode,
+        // Carrusel: encabezado en chrome AFIP. Lista: columnas de encabezado solo en 1ª fila.
         hideChromeKeys: mode === "carrusel",
+        headerKeysFirstRowOnly: mode === "lista",
       });
     });
   }

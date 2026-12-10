@@ -61,7 +61,7 @@ class TestTaxScenarioFixtures(unittest.TestCase):
         rows = scenario["rows"]
         totals = compute_comprobante_totals(rows)
         with patch(
-            "facturia_matching.padron.taxes.get_purchase_iva_taxes",
+            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
             return_value=ALIARE_IVA_TAXES,
         ):
             amounts = collect_expected_tax_amounts_from_group(rows)
@@ -159,7 +159,7 @@ class TestBackfillPipeline(unittest.TestCase):
 class TestAliareMultiRateImport(unittest.TestCase):
     def setUp(self):
         self.patcher = patch(
-            "facturia_matching.padron.taxes.get_purchase_iva_taxes",
+            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
             return_value=ALIARE_IVA_TAXES,
         )
         self.patcher.start()

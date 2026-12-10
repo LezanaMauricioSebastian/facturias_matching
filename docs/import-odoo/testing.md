@@ -33,6 +33,8 @@ python -m unittest discover -s tests -p 'test_*.py'
 | Archivo | Foco respecto a `import_` |
 |---------|---------------------------|
 | `test_odoo_import_grouping.py` | Agrupación, validación, `build_move_vals`, NC → `in_refund`, due date / maturity |
+| `test_odoo_import_target_state.py` | `target_state=posted` llama `action_post` solo tras sync ok; `draft` no publica |
+| `test_catalog_create.py` | Alta Aliare: partner con nombre + CUIT; UM Unidades |
 | `test_odoo_import_taxes.py` | `tax_ids`, montos esperados, IIBB, reapply de tax amounts, `ensure_missing_tax_lines` |
 | `test_odoo_import_purchase.py` | Vínculo OC, sanitize/dedupe, planes product/purchase, reapply precio/cantidad, overwrite precio OC, batch write |
 | `test_purchase_matching_uom.py` | Qty/UM, scaling, aliases, `TestUomOdoo19Model` |
@@ -157,6 +159,7 @@ assert updates[0]["new_tax_ids"] == [63, 27]
 | Pie IVA es-AR en JSON | `test_explicit_fac_iva_montos_parses_ar_format_strings` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Base no salta al poner IVA (header→mixed) | `test_mixed_mode_keeps_fac_subtotal_as_base_odoo`, `keeps fac subtotal as Base when selecting IVA flips header→mixed` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | IIBB en fila encabezado | `test_collect_expected_iibb_from_header_only_row` | [impuestos.md](impuestos.md) |
+| MERITI 1 línea: IIBB sin label bloquea import | `test_validate_blocks_meriti_missing_iibb_assignment`, `blocks import when MERITI-like IIBB…` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Perc IVA/Interno en otras líneas, Dinner (slots 1ª fila sin label) | `test_collect_expected_otros_unlabeled_slots_map_to_line_labels` | [impuestos.md](impuestos.md) |
 | Interno en 1ª fila no oculta IIBB (Dinner) | `keeps IIBB in pie when first row selects Impuesto Interno`, `test_collect_expected_interno_on_iibb_slot_does_not_steal_iibb_amount` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Precio tras OC | `test_plan_product_price_quantity_reapply_po_price_differs` | [purchase-oc.md](purchase-oc.md) |
@@ -185,6 +188,7 @@ assert updates[0]["new_tax_ids"] == [63, 27]
 | Monto IVA sobrevive F5 (no migración legacy) | `migrateLegacyComprobanteIva keeps modern line Monto IVA (PDF Salta reload)` en `tests/js/comprobante_tax.test.mjs` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Otros del pie repartidos por fila asignada | `distributes footer amount proportional…` / `puts full amount on the only row…` en `tests/js/comprobante_tax.test.mjs` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Montos otros impuestos en multi-línea | `hides otros impuestos monto columns in multi-line` en `tests/js/solo_encabezado.test.mjs` | [guia-usuario.md](../guia-usuario.md) |
+| IVA ya elegido no se repite en Otros Impuestos | `IVA 21% and VAT 21% match pct 21` y `clears the chosen rate on every line and keeps FacturIA amounts` en `tests/js/ivaOtrosExclusion.test.mjs` | [guia-usuario.md](../guia-usuario.md) |
 | 1 línea sin pie / multi con pie; proceso puede mezclar; Vista unificada automática si todos son 1 línea; tilde global Solo encabezado aplica a todas; colapso pisa IVA FacturIA y destildar restaura líneas | `renderFooterHtml` + `proceso line mode` + `applySoloEncabezadoToAll` + `overwrites stale line IVA` + `expand restores` en `solo_encabezado.test.mjs`; `allows mixed…` en `validateRows.test.mjs`; `test_validate_allows_mixed_one_line_and_multi_line` | [guia-usuario.md](../guia-usuario.md#solo-encabezado--1-línea) |
 
 ---
