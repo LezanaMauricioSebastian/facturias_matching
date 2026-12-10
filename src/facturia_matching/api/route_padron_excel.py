@@ -587,14 +587,27 @@ def _plantilla_columns(
         load_export_template,
     )
 
+    # Soft: id_template es opcional para padding de columnas. Si el template vive
+    # solo en otra DB (p.ej. FacturIAs local vs Cloud Run), append sigue con el
+    # ancho de las filas enviadas.
     try:
         template = load_export_template(int(id_template), int(company_id))
     except ExportTemplateNotFound as e:
-        raise HTTPException(404, str(e)) from e
+        logger.warning(
+            "append soft-skip plantilla id_template=%s company_id=%s: %s",
+            id_template,
+            company_id,
+            e,
+        )
+        return None
 
     sheets = template.get("sheets") or []
     if not sheets:
-        raise HTTPException(400, f"El template {id_template} no tiene hojas")
+        logger.warning(
+            "append soft-skip plantilla id_template=%s: sin hojas",
+            id_template,
+        )
+        return None
 
     want = (template_sheet or "").strip().lower()
     chosen = None
@@ -605,11 +618,13 @@ def _plantilla_columns(
                 break
         if chosen is None:
             names = [str(s.get("name") or "") for s in sheets]
-            raise HTTPException(
-                400,
-                f"template_sheet={template_sheet!r} no está en el template. "
-                f"Hojas: {names}",
+            logger.warning(
+                "append soft-skip plantilla id_template=%s: template_sheet=%r no está. Hojas: %s",
+                id_template,
+                template_sheet,
+                names,
             )
+            return None
     else:
         chosen = sheets[0]
 
@@ -618,10 +633,12 @@ def _plantilla_columns(
         for i, c in enumerate(chosen.get("columns") or [])
     ]
     if not cols:
-        raise HTTPException(
-            400,
-            f"La hoja de plantilla {chosen.get('name')!r} no tiene columnas",
+        logger.warning(
+            "append soft-skip plantilla id_template=%s hoja=%r: sin columnas",
+            id_template,
+            chosen.get("name"),
         )
+        return None
     return cols
 
 

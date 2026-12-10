@@ -135,8 +135,10 @@ def parse_process_json_data(json_data: Any) -> List[Dict[str, Any]]:
         j = fac_wrap.get("json")
         if not isinstance(j, dict):
             continue
-        fac = j.get("factura") if isinstance(j.get("factura"), dict) else None
-        if isinstance(fac, dict):
+        from facturia_matching.padron.excel.template_entrega import _factura_from_wrap_json
+
+        fac = _factura_from_wrap_json(j)
+        if isinstance(fac, dict) and fac:
             out.append(fac)
     return out
 

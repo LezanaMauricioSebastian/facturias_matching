@@ -340,16 +340,32 @@ def resolve_comprobante(
 
 
 def find_duplicate(
-    client: MiguitasClient, payload: Dict[str, Any], tipo_nombre: str
+    client: MiguitasClient,
+    payload: Dict[str, Any],
+    tipo_nombre: str,
+    *,
+    existing: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Factura existente del mismo proveedor con igual tipo + punto de venta + número."""
-    try:
-        existing = client.list_facturas(proveedor_id=payload.get("proveedor_id"))
-    except MiguitasError:
-        return None
+    """Factura existente con igual tipo + punto de venta + número.
+
+    Con ``proveedor_id`` lista solo ese proveedor (rápido). Sin proveedor,
+    lista todas las facturas: así un comprobante ya importado sigue
+    marcándose «ya en Miguitas» aunque el match de proveedor falle al reabrir.
+    """
+    if existing is None:
+        proveedor_id = payload.get("proveedor_id")
+        try:
+            if proveedor_id:
+                existing = client.list_facturas(proveedor_id=proveedor_id)
+            else:
+                existing = client.list_facturas()
+        except MiguitasError:
+            return None
     try:
         pv, num = int(payload["punto_venta"]), int(payload["numero"])
     except (KeyError, TypeError, ValueError):
+        return None
+    if not tipo_nombre:
         return None
     for f in existing:
         if f.get("estado") == "anulada":
@@ -387,6 +403,27 @@ def preview_process(
     except (TypeError, ValueError):
         company_id = None
     out: List[Dict[str, Any]] = []
+    facturas_by_prov: Dict[Any, List[Dict[str, Any]]] = {}
+    all_facturas: Optional[List[Dict[str, Any]]] = None
+    falt_prov = "Falta el proveedor (sin match en Miguitas)."
+
+    def _existing_for(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+        nonlocal all_facturas
+        pid = payload.get("proveedor_id")
+        if pid:
+            if pid not in facturas_by_prov:
+                try:
+                    facturas_by_prov[pid] = cli.list_facturas(proveedor_id=pid)
+                except MiguitasError:
+                    facturas_by_prov[pid] = []
+            return facturas_by_prov[pid]
+        if all_facturas is None:
+            try:
+                all_facturas = cli.list_facturas()
+            except MiguitasError:
+                all_facturas = []
+        return all_facturas
+
     for idx, draft in enumerate(drafts_from_process_row(process_row)):
         comp = resolve_comprobante(
             draft,
@@ -398,8 +435,23 @@ def preview_process(
         )
         comp["index"] = idx
         comp["duplicate"] = None
-        if check_duplicates and comp["importable"]:
-            dup = find_duplicate(cli, comp["payload"], (comp["tipo"] or {}).get("nombre") or "")
+        payload = comp.get("payload") or {}
+        tipo_nombre = (comp.get("tipo") or {}).get("nombre") or ""
+        # Dedupe aunque falte proveedor: PV+número+tipo alcanzan para reconocer
+        # una carga previa (si no, el resumen dice «1 ya en Miguitas» y miente).
+        can_dedupe = bool(
+            check_duplicates
+            and payload.get("punto_venta")
+            and payload.get("numero")
+            and tipo_nombre
+        )
+        if can_dedupe:
+            dup = find_duplicate(
+                cli,
+                payload,
+                tipo_nombre,
+                existing=_existing_for(payload),
+            )
             if dup:
                 # Solo aviso: no bloquear importable. El alta rechequea y skipea;
                 # así el operador puede corregir PV/número e importar sin quedar trabado.
@@ -409,6 +461,15 @@ def preview_process(
                     "Si es la misma carga, no hace falta reimportar (No importar). "
                     "Solo cambiá PV/Número si querés crear otra distinta."
                 )
+                # Ya cargada: no mostrar «falta proveedor» / «sin match» (confundía el resumen).
+                cleaned = []
+                for msg in comp.get("issues") or []:
+                    s = str(msg).lower()
+                    if msg == falt_prov or "sin match" in s:
+                        continue
+                    cleaned.append(msg)
+                comp["issues"] = cleaned
+                comp["importable"] = not cleaned
         out.append(comp)
     return {"comprobantes": out, "catalog": cat}
 

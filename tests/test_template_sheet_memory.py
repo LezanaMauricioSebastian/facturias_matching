@@ -195,7 +195,8 @@ class TestTemplateSheetMemory(unittest.TestCase):
             sheet_memory=memory,
         )
         self.assertEqual(decisions[(0, "Descripcion linea 1")], "Panificados")
-        self.assertEqual(decisions[(0, "Forma de pago")], "Mercado Pago")
+        # Sin tilde Sugerir: Forma de pago no reusa memoria ni fuzzy.
+        self.assertEqual(decisions[(0, "Forma de pago")], "")
 
 
 if __name__ == "__main__":

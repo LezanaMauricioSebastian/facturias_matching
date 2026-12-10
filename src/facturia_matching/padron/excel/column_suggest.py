@@ -1,13 +1,20 @@
 """Coincidir con / Sugerir para cualquier columna vinculada del template.
 
 Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos,
-S.A./S.R.L.), gana ese. Si no, sin tilde: historial de Gastos de esa columna
-para el proveedor y, si no hay, fuzzy (≥ 72).
+S.A./S.R.L.), gana ese (coincidencia exacta / wire).
 
-Con tilde, la regla es la misma en cualquier columna: primero la IA elige un
-valor de la lista (si no es exacto, se ajusta al más cercano). Si no deja un
-valor, entra el más parecido aunque el score sea bajo. «Otros» no gana ese
-paso si hay otra opción. Sin texto para comparar, la celda queda vacía.
+Concepto / categoría: sin tilde → historial de Gastos + fuzzy (≥ 72); con
+tilde → IA primero (si no es exacto, se ajusta al más cercano).
+
+Resto de columnas vinculadas (Sucursal, Forma de pago, Proveedor, …): con
+tilde → IA / matching / memoria; sin tilde → no autocompletar (solo wire o
+clave exacta del Sheet, p. ej. CUIT→nombre; el dropdown sigue para elegir a
+mano). Campo vacío + tilde (Concepto static '', Sucursal, …) igual llama
+DeepSeek con el JSON FacturIAs; sin contexto de factura no inventa.
+
+Mes / Mes de pago se derivan de la fecha del comprobante (no IA/historial).
+Estado de Deuda con default estático listado (Pagado) se conserva; sin señal
+no se inventa otro valor del catálogo.
 """
 
 from __future__ import annotations
@@ -315,6 +322,81 @@ def _is_forma_pago_col(col: Dict[str, Any]) -> bool:
     return column_role(col) == "forma_pago"
 
 
+def _fold_header_part(raw: Any) -> str:
+    label = str(raw or "").strip().casefold()
+    for src, dst in (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u")):
+        label = label.replace(src, dst)
+    return " ".join(label.split())
+
+
+def _mes_kind(col: Dict[str, Any]) -> str:
+    """``mes`` / ``mes_pago`` si la columna es Mes o Mes de pago; si no, ``""``."""
+    for part in (
+        col.get("header_label"),
+        col.get("lookup_match_column"),
+        col.get("lookup_return_column"),
+    ):
+        key = _fold_header_part(part)
+        if key == "mes de pago":
+            return "mes_pago"
+        if key == "mes":
+            return "mes"
+    return ""
+
+
+def _is_estado_deuda_col(col: Dict[str, Any]) -> bool:
+    for part in (
+        col.get("header_label"),
+        col.get("lookup_match_column"),
+        col.get("lookup_return_column"),
+    ):
+        key = _fold_header_part(part)
+        if key == "estado" or ("estado" in key and ("deuda" in key or "pago" in key)):
+            return True
+    return False
+
+
+def _month_listed_from_factura(
+    col: Dict[str, Any],
+    fac: Dict[str, Any],
+    options: Sequence[str],
+) -> Optional[str]:
+    """Mes listado desde la fecha de la factura, o ``""`` si no hay fecha.
+
+    ``None`` si la columna no es Mes / Mes de pago. No usa IA ni historial.
+    Mes de pago: fecha de pago; si falta, la misma fecha del comprobante.
+    """
+    kind = _mes_kind(col)
+    if not kind:
+        return None
+    from facturia_matching.padron.excel.excel import wire_listed_value
+    from facturia_matching.padron.excel.pepe_schema import month_name_es_from_date
+    from facturia_matching.padron.excel.process_to_invoice import factura_to_invoice_input
+
+    inv = factura_to_invoice_input(fac if isinstance(fac, dict) else {})
+    if kind == "mes_pago":
+        name = month_name_es_from_date(str(inv.get("fecha_pago") or ""))
+        if not name:
+            name = month_name_es_from_date(str(inv.get("fecha") or ""))
+    else:
+        name = month_name_es_from_date(str(inv.get("fecha") or ""))
+    if not name:
+        return ""
+    return wire_listed_value(name, options) or ""
+
+
+def _static_listed_value(col: Dict[str, Any], options: Sequence[str]) -> str:
+    """Default estático del template si ya es un valor de la lista (p. ej. Pagado)."""
+    if str(col.get("source_type") or "").strip().lower() != "static":
+        return ""
+    raw = str(col.get("source_value") or "").strip()
+    if not raw:
+        return ""
+    from facturia_matching.padron.excel.excel import wire_listed_value
+
+    return wire_listed_value(raw, options) or ""
+
+
 def _ordered_linked(columns: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Forma de pago al final: usa el concepto/producto ya decidido como clave."""
     from facturia_matching.padron.excel.template_lookup import lookup_key
@@ -398,6 +480,11 @@ def build_lookup_decisions(
         options = options_for(col, lookups)
         if not options:
             return
+        # Mes / Mes de pago: siempre desde la fecha del comprobante (marzo ≠ IA/historial).
+        month_pick = _month_listed_from_factura(col, fac, options)
+        if month_pick is not None:
+            out[(idx, name)] = month_pick
+            return
         raw = _raw_for(col, fac, items[:1][0] if items else {}, header_excel)
         from facturia_matching.padron.excel.excel import wire_listed_value
 
@@ -412,12 +499,34 @@ def build_lookup_decisions(
                 same = bool(accept_proveedor_pick(raw, wired))
                 _log_proveedor_drop(raw, wired, "wire_ok" if same else "wire")
             return
+        # Default estático listado (Estado de Deuda = Pagado): no lo pisa IA/historial.
+        static_pick = _static_listed_value(col, options)
+        if static_pick:
+            out[(idx, name)] = static_pick
+            return
+        # Estado sin OCR/estático: vacío. No inventar Debe por historial ni DeepSeek.
+        if _is_estado_deuda_col(col):
+            out[(idx, name)] = ""
+            return
         if column_role(col) == "proveedor" and not str(raw or "").strip():
             # Sin razón social no se completa con «Otros» ni con otra empresa.
             out[(idx, name)] = ""
             _log_proveedor_drop(raw, "", "sin_nombre")
             return
-        if allow_forma_memory and _is_forma_pago_col(col) and memory:
+        role = column_role(col)
+        # Sin tilde fuera de concepto/categoría: no IA, no historial/fuzzy, no
+        # memoria. Solo wire (arriba) o clave exacta del Sheet (CUIT→nombre).
+        if not suggest_enabled(col) and role not in ("concepto", "categoria"):
+            from facturia_matching.padron.excel.template_lookup import suggest_for
+
+            out[(idx, name)] = str(suggest_for(col, raw, lookups) or "").strip()
+            return
+        if (
+            suggest_enabled(col)
+            and allow_forma_memory
+            and _is_forma_pago_col(col)
+            and memory
+        ):
             concept = _concepto_context(out, idx, columns, descripciones)
             learned = lookup_sheet_memory(
                 memory,
@@ -430,22 +539,51 @@ def build_lookup_decisions(
             if learned:
                 out[(idx, name)] = learned
                 return
+        desc = descripciones[0] if descripciones else ""
+        # Concepto static '': raw del campo vacío (no copiar ítem / descripcion_linea_1).
+        # El batch de IA igual recibe `descripciones` como contexto del JSON FacturIAs.
+        match_desc = _match_descripcion(col, role, desc)
+        has_field_text = bool(
+            str(raw or "").strip()
+            or (role == "proveedor" and str(proveedor or "").strip())
+            or (role in ("concepto", "categoria") and str(match_desc or "").strip())
+        )
+        invoice_context = bool(
+            str(proveedor or "").strip()
+            or any(str(d or "").strip() for d in descripciones)
+        )
         if suggest_enabled(col):
+            # Vacío + tilde (Concepto/Categoría/Sucursal, …): DeepSeek elige de la
+            # lista con proveedor + ítems del JSON. Sin ningún contexto de factura
+            # no inventar: solo historial/fuzzy (suele quedar vacío).
+            if not has_field_text and not invoice_context:
+                out[(idx, name)] = fuzzy_lookup_value(
+                    col,
+                    raw=raw,
+                    descripcion=match_desc,
+                    proveedor=proveedor,
+                    options=options,
+                    lookups=lookups,
+                    records=gastos_records,
+                    header_excel=header_excel,
+                    line_excel=excel_lines[0] if excel_lines else {},
+                )
+                return
             ai_columns.append(
                 {
                     "name": name,
                     "options": options,
                     "col": col,
                     "raw": raw,
-                    "invoice_name": raw if column_role(col) == "proveedor" else "",
+                    "invoice_name": raw if role == "proveedor" else "",
                 }
             )
             return
-        desc = descripciones[0] if descripciones else ""
+        # Concepto / categoría sin tilde: historial + fuzzy (sigue pudiendo llenar).
         out[(idx, name)] = fuzzy_lookup_value(
             col,
             raw=raw,
-            descripcion=desc,
+            descripcion=match_desc,
             proveedor=proveedor,
             options=options,
             lookups=lookups,
@@ -571,6 +709,7 @@ def _apply_ai_picks(
     from facturia_matching.padron.excel.excel import (
         _is_generic_proveedor,
         closest_proveedor_option,
+        fold_text,
         match_one,
     )
     from facturia_matching.padron.excel.template_lookup import column_role
@@ -585,16 +724,27 @@ def _apply_ai_picks(
         raw = str(spec.get("raw") or "")
         if column_role(col) == "proveedor":
             raw = str(spec.get("invoice_name") or raw)
-        query = raw or ("" if column_role(col) == "proveedor" else desc)
-        if value and _is_generic_proveedor(value) and str(query or "").strip():
+        role = column_role(col)
+        match_desc = _match_descripcion(col, role, desc)
+        query = raw or ("" if role == "proveedor" else match_desc)
+        generic = _is_generic_proveedor(value) or (
+            role in ("concepto", "categoria")
+            and fold_text(value) in {"OTRO", "OTROS", "OTRA", "OTRAS"}
+        )
+        if value and generic and str(query or "").strip():
             hit = match_one(query, options)
             if hit and not _is_generic_proveedor(hit[0]):
                 value = hit[0]
+            elif role in ("concepto", "categoria"):
+                # «Servicio QA…» no llega a min_score 72 vs «Servicios»; usar el más cercano.
+                closer = closest_proveedor_option(query, options)
+                if closer and fold_text(closer) not in {"OTRO", "OTROS", "OTRA", "OTRAS"}:
+                    value = closer
         if not value:
             value = fuzzy_lookup_value(
                 col,
                 raw=raw,
-                descripcion=desc,
+                descripcion=match_desc,
                 proveedor=proveedor,
                 options=options,
                 lookups=lookups,
@@ -618,6 +768,22 @@ def _apply_ai_picks(
         out[(idx, name)] = value
 
 
+def _match_descripcion(col: Dict[str, Any], role: str, desc: str) -> str:
+    """Texto de ítem usable como query fuzzy de ESTA columna (no el raw OCR).
+
+    Concepto con origen estático: el valor del campo queda vacío (no hereda
+    `descripcion_linea_1` / ítem). El prompt de DeepSeek igual recibe los
+    textos de ítem vía `descripciones` del comprobante. Categoría sí puede
+    usar ese texto como query fuzzy aunque su origen sea estático vacío.
+    """
+    if (
+        role == "concepto"
+        and str(col.get("source_type") or "").strip().lower() == "static"
+    ):
+        return ""
+    return str(desc or "")
+
+
 def _raw_for(
     col: Dict[str, Any],
     fac: Dict[str, Any],
@@ -630,21 +796,22 @@ def _raw_for(
     source_type = str(col.get("source_type") or "canonical").strip().lower()
     source_key = str(col.get("source_value") or "").strip()
     item_dict = item if isinstance(item, dict) else {}
-    raw = ""
-    if source_type != "static":
-        raw = _raw_source_value(
-            fac,
-            item_dict,
-            source_key,
-            header_excel,
-            header_excel,
-            overlay=False,
-        )
+    # Estático: el valor del template es el raw (incl. vacío). No heredar
+    # descripción de ítem / cabecera — eso alimentaba Concepto con OCR basura.
+    if source_type == "static":
+        return normalize(col.get("source_value") or "")
+    raw = _raw_source_value(
+        fac,
+        item_dict,
+        source_key,
+        header_excel,
+        header_excel,
+        overlay=False,
+    )
     if str(raw or "").strip():
         return raw
     # Plantillas tipo test_plantilla1 mapean concepto a cabecera.descripcion_linea_1
-    # (vacío en OCR multi-ítem) o lo dejan estático. Sin texto no hay fuzzy/IA
-    # ni memoria de forma de pago.
+    # (vacío en OCR multi-ítem). Sin texto no hay fuzzy/IA ni memoria de forma.
     role = column_role(col)
     header = str(col.get("header_label") or "").casefold()
     # Proveedor y forma de pago no heredan la descripción del ítem.

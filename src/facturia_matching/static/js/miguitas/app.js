@@ -5,6 +5,8 @@ import {
 } from "../comprobanteView/archivoViewer.js";
 import { loadViewMode, persistViewMode } from "../core/state.js";
 import { confirmDeleteRow, createRowDeleteButton } from "../preview/rowDelete.js";
+import { escapeAttr } from "../utils/html.js";
+import { filterOptions, optionLabel, optionValue } from "../utils/options.js";
 
 
 var qs = new URLSearchParams(location.search);
@@ -69,6 +71,145 @@ function select(opts, value, none) {
   });
   s.value = value == null || value === "" ? "" : String(value);
   return s;
+}
+
+/** Combobox: input + lista filtrable (patrón Odoo para Miguitas proveedor). */
+function combobox(opts, value, placeholder) {
+  var wrapper = el("div", { className: "combobox" });
+  var display = "";
+  if (value != null && value !== "") {
+    var found = opts.find(function (o) { return String(o.value) === String(value); });
+    display = found ? found.label : "";
+  }
+  var input = el("input", {
+    type: "text",
+    className: "combobox-input",
+    autocomplete: "off",
+    spellcheck: false,
+    placeholder: placeholder || "Buscar…",
+    value: display
+  });
+  var listEl = el("div", { className: "combobox-list", role: "listbox", hidden: true });
+  wrapper.appendChild(input);
+  wrapper.appendChild(listEl);
+  wrapper._opts = opts;
+  wrapper._value = value;
+  wrapper._input = input;
+  wrapper._listEl = listEl;
+  return wrapper;
+}
+
+/** Adjunta handlers al combobox para filtrar por texto (tipo-para-filtrar). */
+function attachCombobox(wrapper, onSelect) {
+  var input = wrapper._input;
+  var listEl = wrapper._listEl;
+  var opts = wrapper._opts;
+  
+  function renderList(query) {
+    var rawOpts = opts.map(function (o) {
+      return { id: o.value, name: o.label, vat: o.cuit || "" };
+    });
+    var filtered = filterOptions(rawOpts, query, 50);
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="combobox-empty">Sin resultados</div>';
+    } else {
+      var parts = [];
+      filtered.forEach(function (o) {
+        var ov = optionValue(o);
+        var lab = optionLabel(o);
+        var sel = ov === String(wrapper._value) ? " combobox-item-selected" : "";
+        parts.push(
+          '<button type="button" class="combobox-item' + sel + '" data-value="' + 
+          escapeAttr(ov) + '">' + escapeAttr(lab) + '</button>'
+        );
+      });
+      listEl.innerHTML = parts.join("");
+    }
+  }
+  
+  function openList() {
+    var query = input.value || "";
+    renderList(query);
+    listEl.hidden = false;
+    wrapper.classList.add("combobox-open");
+    positionList();
+  }
+  
+  function closeList(revert) {
+    listEl.hidden = true;
+    wrapper.classList.remove("combobox-open");
+    if (revert) {
+      var currentVal = wrapper._value;
+      if (currentVal != null && currentVal !== "") {
+        var found = opts.find(function (o) { return String(o.value) === String(currentVal); });
+        input.value = found ? found.label : "";
+      } else {
+        input.value = "";
+      }
+    }
+  }
+  
+  function positionList() {
+    var rect = input.getBoundingClientRect();
+    listEl.style.position = "fixed";
+    listEl.style.left = rect.left + "px";
+    listEl.style.width = rect.width + "px";
+    listEl.style.maxHeight = "220px";
+    listEl.style.top = (rect.bottom + 4) + "px";
+  }
+  
+  input.addEventListener("focus", function () {
+    openList();
+  });
+  
+  input.addEventListener("input", function () {
+    if (!wrapper.classList.contains("combobox-open")) {
+      openList();
+    } else {
+      renderList(input.value || "");
+    }
+  });
+  
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeList(true);
+      input.blur();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      var first = listEl.querySelector(".combobox-item");
+      if (first && !listEl.hidden) first.click();
+    }
+  });
+  
+  input.addEventListener("blur", function () {
+    setTimeout(function () {
+      closeList(true);
+    }, 150);
+  });
+  
+  listEl.addEventListener("mousedown", function (e) {
+    e.preventDefault();
+  });
+  
+  listEl.addEventListener("click", function (e) {
+    var btn = e.target.closest(".combobox-item");
+    if (!btn) return;
+    var val = btn.getAttribute("data-value") || "";
+    wrapper._value = val;
+    var found = opts.find(function (o) { return String(o.value) === val; });
+    input.value = found ? found.label : val;
+    closeList(false);
+    if (onSelect) onSelect(val);
+  });
+  
+  // Ajustar posición al scroll / resize
+  window.addEventListener("scroll", function () {
+    if (!listEl.hidden) positionList();
+  }, true);
+  
+  window.addEventListener("resize", function () {
+    if (!listEl.hidden) positionList();
+  });
 }
 function field(label, control) {
   return el("label", {}, [el("span", { text: label }), control]);
@@ -267,9 +408,15 @@ function syncRefsToState() {
     var r = comp.refs;
     if (!r) return;
     var p = comp.payload || (comp.payload = {});
-    ["proveedor_id", "tipo_comprobante_id"].forEach(function (k) {
-      p[k] = r[k].value === "" ? null : Number(r[k].value);
-    });
+    
+    // proveedor_id es un combobox: leer _value en vez de .value
+    if (r.proveedor_id && r.proveedor_id._value !== undefined) {
+      p.proveedor_id = r.proveedor_id._value === "" ? null : Number(r.proveedor_id._value);
+    }
+    
+    // tipo_comprobante_id es un select normal
+    p.tipo_comprobante_id = r.tipo_comprobante_id.value === "" ? null : Number(r.tipo_comprobante_id.value);
+    
     ["punto_venta", "numero", "fecha_emision"].forEach(function (k) { p[k] = r[k].value; });
     comp.categoria_id = r.categoria_id.value === "" ? null : Number(r.categoria_id.value);
     comp.centro_costo_id = r.centro_costo_id.value === "" ? null : Number(r.centro_costo_id.value);
@@ -298,13 +445,21 @@ function buildCompRefs(comp, catalog) {
   var c = catalog;
   var p = comp.payload || {};
   var provOpts = (c.proveedores || []).map(function (x) {
-    return { value: x.id, label: ((x.razon_social || "").trim() || "(sin nombre)") + " · " + (x.cuit || "s/CUIT") };
+    return { 
+      value: x.id, 
+      label: ((x.razon_social || "").trim() || "(sin nombre)") + " · " + (x.cuit || "s/CUIT"),
+      cuit: x.cuit
+    };
   });
   var tipoOpts = (c.tipos_comprobante || []).map(function (t) { return { value: t.id, label: t.nombre }; });
   var catOpts = (c.categorias || []).map(function (t) { return { value: t.id, label: t.nombre }; });
   var ccOpts = (c.centros_costo || []).map(function (t) { return { value: t.id, label: t.nombre }; });
+  
+  // Combobox para proveedor (tipo-para-filtrar)
+  var provCombobox = combobox(provOpts, p.proveedor_id, "Buscar proveedor…");
+  
   return {
-    proveedor_id: select(provOpts, p.proveedor_id, "— elegir proveedor —"),
+    proveedor_id: provCombobox,
     tipo_comprobante_id: select(tipoOpts, p.tipo_comprobante_id, "— elegir tipo —"),
     categoria_id: select(
       catOpts,
@@ -440,8 +595,35 @@ function updateProcessTotal() {
   $("summary").textContent = bits.join(" · ");
   $("btnImport").disabled = okN === 0;
 }
+function amountPositive(v) {
+  var n = Number(v);
+  return Number.isFinite(n) && n > 0;
+}
+
+/** Pie de totales: oculta impuestos en $0; si neto≈total, solo muestra Total. */
 function totalsFooter(comp) {
   var p = (comp && comp.payload) || {};
+  var neto = Number(p.importe_neto);
+  var total = Number(p.importe_total);
+  var netoEqTotal =
+    Number.isFinite(neto) && Number.isFinite(total) && Math.abs(neto - total) < 0.005;
+  var rows = [];
+  if (!netoEqTotal) {
+    rows.push(el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })]));
+  }
+  if (amountPositive(p.importe_iva)) {
+    rows.push(el("tr", {}, [el("td", { text: "IVA" }), el("td", { text: "$" + money(p.importe_iva) })]));
+  }
+  if (amountPositive(p.importe_percepciones)) {
+    rows.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
+  }
+  if (amountPositive(p.importe_impuestos_internos)) {
+    rows.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
+  }
+  rows.push(el("tr", { className: "totalsGrand" }, [
+    el("td", { text: "Total" }),
+    el("td", { text: "$" + money(p.importe_total) })
+  ]));
   return el("div", { className: "comprobanteFooter" }, [
     el("table", { className: "comprobanteTotalsTable" }, [
       el("tbody", {}, rows)
@@ -514,10 +696,35 @@ function cardTitle(comp) {
   return "#" + (comp.index + 1) + " · " + name + (nro ? " · " + nro : "");
 }
 
+/**
+ * Al elegir proveedor: limpia el error stale al toque y recalcula
+ * (dedupe / importable). Antes quedaba «Falta el proveedor» hasta Recalcular.
+ */
+function wireProveedorCombobox(comp, refs) {
+  if (!(refs.proveedor_id && refs.proveedor_id._input)) return;
+  attachCombobox(refs.proveedor_id, function (newVal) {
+    var p = comp.payload || (comp.payload = {});
+    p.proveedor_id = newVal === "" ? null : Number(newVal);
+    refs.proveedor_id._value = newVal;
+    comp.issues = (comp.issues || []).filter(function (m) {
+      var s = String(m).toLowerCase();
+      return String(m) !== "Falta el proveedor (sin match en Miguitas)."
+        && s.indexOf("sin match") === -1;
+    });
+    comp.importable = !(comp.issues && comp.issues.length);
+    updateProcessTotal();
+    render();
+    recalc({ silent: true }).catch(function () {});
+  });
+}
+
 /** Lista: como Odoo — tabla por líneas; encabezado solo en la 1ª fila. */
 function renderListaCard(comp, catalog) {
   var refs = buildCompRefs(comp, catalog);
   comp.refs = refs;
+
+  wireProveedorCombobox(comp, refs);
+
   return el("section", {
     className: "comprobanteCard" + (comp.excluded ? " is-excluded" : ""),
     dataset: { comp: String(comp.index) }
@@ -542,6 +749,9 @@ function renderCarruselCard(comp, catalog) {
   var letter = letterFromTipo(tipoLabel, d.tipo_raw);
   var refs = buildCompRefs(comp, catalog);
   comp.refs = refs;
+  
+  wireProveedorCombobox(comp, refs);
+
   var header = el("div", { className: "facturaAfipHeader" }, [
     el("div", { className: "facturaEmisor" }, [
       el("div", { className: "facturaEmisorName", text: d.proveedor_nombre || "(sin proveedor)" }),
@@ -586,35 +796,8 @@ function setViewMode(mode) {
   syncRefsToState();
   state.viewMode = persistViewMode(mode);
   render();
-function amountPositive(v) {
-  var n = Number(v);
-  return Number.isFinite(n) && n > 0;
 }
 
-/** Pie de totales: oculta impuestos en $0; si neto≈total, solo muestra Total. */
-}
-
-  var neto = Number(p.importe_neto);
-  var total = Number(p.importe_total);
-  var netoEqTotal =
-    Number.isFinite(neto) && Number.isFinite(total) && Math.abs(neto - total) < 0.005;
-  var rows = [];
-  if (!netoEqTotal) {
-    rows.push(el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })]));
-  }
-  if (amountPositive(p.importe_iva)) {
-    rows.push(el("tr", {}, [el("td", { text: "IVA" }), el("td", { text: "$" + money(p.importe_iva) })]));
-  }
-  if (amountPositive(p.importe_percepciones)) {
-    rows.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
-  }
-  if (amountPositive(p.importe_impuestos_internos)) {
-    rows.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
-  }
-  rows.push(el("tr", { className: "totalsGrand" }, [
-    el("td", { text: "Total" }),
-    el("td", { text: "$" + money(p.importe_total) })
-  ]));
 function shiftCarousel(delta) {
   if (state.viewMode !== "carrusel" || !state.comps.length) return;
   syncRefsToState();
@@ -821,6 +1004,25 @@ $("btnImport").addEventListener("click", doImport);
 if ($("btnCloseArchivo")) $("btnCloseArchivo").addEventListener("click", closeArchivo);
 $("btnViewLista").addEventListener("click", function () { setViewMode("lista"); });
 $("btnViewCarrusel").addEventListener("click", function () { setViewMode("carrusel"); });
+
+/** Ampliar / Reducir: mismo `view-expanded` que Odoo (CSS compartido en styles.css). */
+function setExpandedView(on) {
+  var expanded = !!on;
+  document.body.classList.toggle("view-expanded", expanded);
+  document.documentElement.classList.toggle("view-expanded", expanded);
+  var btn = $("btnExpandView");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", expanded ? "true" : "false");
+  btn.title = expanded ? "Reducir" : "Ampliar";
+  btn.setAttribute("aria-label", expanded ? "Reducir vista" : "Ampliar vista");
+  var icon = btn.querySelector(".expandViewIcon");
+  if (icon) icon.textContent = expanded ? "▣" : "▢";
+}
+if ($("btnExpandView")) {
+  $("btnExpandView").addEventListener("click", function () {
+    setExpandedView(!document.body.classList.contains("view-expanded"));
+  });
+}
 $("btnCarouselPrev").addEventListener("click", function () { shiftCarousel(-1); });
 $("btnCarouselNext").addEventListener("click", function () { shiftCarousel(1); });
 $("proceso").addEventListener("keydown", function (ev) {
@@ -845,22 +1047,3 @@ document.addEventListener("keydown", function (ev) {
 
 syncViewModeButtons();
 if ($("proceso").value) load();
-
-/** Ampliar / Reducir: mismo `view-expanded` que Odoo (CSS compartido en styles.css). */
-function setExpandedView(on) {
-  var expanded = !!on;
-  document.body.classList.toggle("view-expanded", expanded);
-  document.documentElement.classList.toggle("view-expanded", expanded);
-  var btn = $("btnExpandView");
-  if (!btn) return;
-  btn.setAttribute("aria-pressed", expanded ? "true" : "false");
-  btn.title = expanded ? "Reducir" : "Ampliar";
-  btn.setAttribute("aria-label", expanded ? "Reducir vista" : "Ampliar vista");
-  var icon = btn.querySelector(".expandViewIcon");
-  if (icon) icon.textContent = expanded ? "▣" : "▢";
-}
-if ($("btnExpandView")) {
-  $("btnExpandView").addEventListener("click", function () {
-    setExpandedView(!document.body.classList.contains("view-expanded"));
-  });
-}

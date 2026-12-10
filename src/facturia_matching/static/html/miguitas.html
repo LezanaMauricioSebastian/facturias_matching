@@ -46,6 +46,14 @@
       width: 100%;
       box-sizing: border-box;
     }
+    .miguitasMatchGrid .combobox {
+      min-width: 0;
+      width: 100%;
+    }
+    .miguitasMatchGrid .combobox-input {
+      width: 100%;
+      min-width: 0;
+    }
     .miguitasMsgs {
       margin: 0;
       padding: 8px 14px 6px 28px;
@@ -223,6 +231,9 @@
               <button type="button" class="viewModeBtn active" data-view-mode="lista" id="btnViewLista">Lista</button>
               <button type="button" class="viewModeBtn" data-view-mode="carrusel" id="btnViewCarrusel">Carrusel</button>
             </div>
+            <button type="button" class="expandViewBtn secondary" id="btnExpandView" aria-pressed="false" title="Ampliar" aria-label="Ampliar vista">
+              <span class="expandViewIcon" aria-hidden="true">▢</span>
+            </button>
           </div>
         </div>
         <div id="carouselNav" class="carouselNav" hidden>
@@ -231,9 +242,6 @@
           <button type="button" class="secondary carouselNavBtn" id="btnCarouselNext" aria-label="Comprobante siguiente">›</button>
         </div>
         <div class="tableScroll" id="cards">
-            <button type="button" class="expandViewBtn secondary" id="btnExpandView" aria-pressed="false" title="Ampliar" aria-label="Ampliar vista">
-              <span class="expandViewIcon" aria-hidden="true">▢</span>
-            </button>
           <div class="miguitasEmpty">Sin comprobantes todavía.</div>
         </div>
         <div class="footerBar footerInside">

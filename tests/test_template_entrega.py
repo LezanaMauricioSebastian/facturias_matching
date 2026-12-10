@@ -214,6 +214,87 @@ class TestProjectTemplate(unittest.TestCase):
         self.assertEqual(len(facs), 1)
         self.assertEqual(facs[0]["fecha"], "1")
 
+    def test_cabecera_shaped_json_wires_la_alemana(self):
+        """FacturIAs QA/canónico guarda {cabecera, items}; sin clave factura."""
+        raw = {
+            "facturas": [
+                {
+                    "json": {
+                        "cabecera": {
+                            "proveedor": {
+                                "razon_social": "LA ALEMANA S.R.L.",
+                                "cuit": "30708790598",
+                            },
+                            "fecha": "2026-04-04",
+                            "total": "1500",
+                        },
+                        "items": [{"descripcion": "Pan Frances por mayor"}],
+                    }
+                }
+            ]
+        }
+        facturas = facturas_from_json_data(raw)
+        self.assertEqual(len(facturas), 1)
+        self.assertEqual(
+            facturas[0]["proveedor"]["razon_social"],
+            "LA ALEMANA S.R.L.",
+        )
+        self.assertEqual(
+            facturas[0]["items"][0]["descripcion"],
+            "Pan Frances por mayor",
+        )
+
+        template = {
+            "sheets": [
+                {
+                    "name": "hoja1",
+                    "columns": [
+                        {
+                            "header_label": "Proveedor",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.proveedor.razon_social",
+                            "should_repeat": 1,
+                            "lookup_suggest": 0,
+                            "lookup_integration_id": 4,
+                            "lookup_sheet_title": "Config",
+                            "lookup_match_column": "Proveedores",
+                            "lookup_return_column": "",
+                        },
+                        {
+                            "header_label": "Concepto",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.concepto",
+                            "should_repeat": 1,
+                            "lookup_suggest": 0,
+                            "lookup_integration_id": 4,
+                            "lookup_sheet_title": "Config",
+                            "lookup_match_column": "Conceptos",
+                            "lookup_return_column": "",
+                        },
+                    ],
+                }
+            ]
+        }
+        lookups = {
+            (4, "config", "proveedores", "proveedores"): {
+                "by_key": {
+                    "la alemana": "La Alemana",
+                    "la alemana s.r.l": "LA ALEMANA S.R.L",
+                },
+                "options": ["La Alemana", "GRAN CRIANZA S.A", "Otros"],
+            },
+            (4, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Panificados", "Insumos", "Otros"],
+            },
+        }
+        rows = project_template(template, facturas, [], {}, lookups)[0]["rows"]
+        self.assertEqual(rows[0]["Proveedor"], "La Alemana")
+        self.assertNotEqual(rows[0]["Proveedor"], "LA ALEMANA S.R.L.")
+        # Con cabecera vacía de concepto, el ítem alimenta fuzzy; no debe quedar
+        # el cajón genérico si hay señal en la descripción.
+        self.assertNotEqual(rows[0]["Concepto"], "Otros")
+
 
 class TestLookupSuggestion(unittest.TestCase):
     def test_suggest_returns_sheet_value_and_marks_dropdown(self):
@@ -655,11 +736,13 @@ class TestLookupSuggestion(unittest.TestCase):
         with patch(
             "facturia_matching.padron.column_suggest.suggest_lookup_columns",
             return_value={"Concepto": "Servicios", "Categoria de gasto": "Gastos Fijos"},
-        ):
+        ) as mock_ai:
             sheet = project_template(template, facturas, excel_rows, {}, lookups)[0]
         flags = {c["name"]: c["is_dropdown"] for c in sheet["columns"]}
         self.assertTrue(flags["Concepto"])
         self.assertTrue(flags["Mes"])
+        # Static vacío + tilde: DeepSeek con contexto del JSON (no el pipeline fuzzy).
+        mock_ai.assert_called()
         self.assertEqual(sheet["rows"][0]["Concepto"], "Servicios")
         self.assertEqual(sheet["rows"][0]["Categoria de gasto"], "Gastos Fijos")
         self.assertEqual(sheet["rows"][0]["Mes"], "")
@@ -718,7 +801,7 @@ class TestLookupSuggestion(unittest.TestCase):
         self.assertEqual(row["Categoria fuzzy"], "Gastos Var")
 
     def test_cualquier_columna_vinculada_historial_o_ia(self):
-        """No depende del nombre Concepto: la lista vinculada define fuzzy o IA."""
+        """Fuera de concepto/categoría: sin tilde no autocompleta; con tilde puede IA."""
         template = {
             "sheets": [
                 {
@@ -783,8 +866,96 @@ class TestLookupSuggestion(unittest.TestCase):
             row = project_template(
                 template, facturas, excel_rows, {}, lookups, gastos_records=gastos
             )[0]["rows"][0]
-        self.assertEqual(row["Centro de costo"], "Cocina")
+        self.assertEqual(row["Centro de costo"], "")
         self.assertEqual(row["Sucursal"], "Palermo")
+
+    def test_sucursal_suggest_off_empty_raw_stays_empty(self):
+        """Sucursal vinculada + lookup_suggest=0 + raw vacío → no IA ni historial."""
+        columns = [
+            {
+                "header_label": "Sucursal",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 0,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Sucursal",
+                "lookup_return_column": "",
+            },
+        ]
+        lookups = {
+            (8, "config", "sucursal", "sucursal"): {
+                "by_key": {},
+                "options": ["Centro", "Norte", "Ambas"],
+            },
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "LA ALEMANA S.R.L."},
+                "items": [{"descripcion": "pan"}],
+            }
+        ]
+        gastos = [
+            {
+                "proveedor": "LA ALEMANA S.R.L.",
+                "concepto": "",
+                "categoria": "",
+                "descripcion": "",
+                "valores": {"sucursal": "Centro"},
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Sucursal": "Ambas"},
+        ) as mock_ai:
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=gastos,
+                company_id=1,
+                template_id=3,
+            )
+        mock_ai.assert_not_called()
+        self.assertEqual(decisions.get((0, "Sucursal"), ""), "")
+
+    def test_sucursal_suggest_on_empty_raw_may_ai(self):
+        """Sucursal + lookup_suggest=1 + raw vacío + contexto → encola IA."""
+        columns = [
+            {
+                "header_label": "Sucursal",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Sucursal",
+                "lookup_return_column": "",
+            },
+        ]
+        lookups = {
+            (8, "config", "sucursal", "sucursal"): {
+                "by_key": {},
+                "options": ["Centro", "Norte", "Ambas"],
+            },
+        }
+        facturas = [{"proveedor": {"razon_social": "LA ALEMANA S.R.L."}}]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Sucursal": "Norte"},
+        ) as mock_ai:
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=3,
+            )
+        mock_ai.assert_called_once()
+        self.assertEqual(decisions.get((0, "Sucursal"), ""), "Norte")
 
     def test_empty_return_column_lists_the_match_column(self):
         template = {
@@ -1316,8 +1487,8 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
         columns = [
             {
                 "header_label": "Concepto",
-                "source_type": "static",
-                "source_value": "",
+                "source_type": "canonical",
+                "source_value": "cabecera.descripcion_linea_1",
                 "lookup_suggest": 1,
                 "lookup_integration_id": 8,
                 "lookup_sheet_title": "Config",
@@ -1448,13 +1619,219 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
         self.assertEqual(decisions[(0, "Proveedor")], "Otros")
         self.assertEqual(decisions[(1, "Proveedor")], "FEMSA")
 
+    def test_static_mes_sin_fecha_no_llama_ia_sucursal_si(self):
+        """Mes sin fecha no usa IA; Sucursal vacía + tilde sí, con contexto proveedor."""
+        columns = [
+            {
+                "header_label": "Mes",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Mes",
+                "lookup_return_column": "",
+            },
+            {
+                "header_label": "Sucursal",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Sucursal",
+                "lookup_return_column": "",
+            },
+        ]
+        lookups = {
+            (8, "config", "mes", "mes"): {
+                "by_key": {},
+                "options": ["enero", "febrero", "marzo"],
+            },
+            (8, "config", "sucursal", "sucursal"): {
+                "by_key": {},
+                "options": ["Centro", "Norte", "Ambas"],
+            },
+        }
+        facturas = [{"proveedor": {"razon_social": "LA ALEMANA S.R.L."}}]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Mes": "marzo", "Sucursal": "Ambas"},
+        ) as mock_ai:
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        mock_ai.assert_called_once()
+        names = [c.get("name") for c in mock_ai.call_args.kwargs.get("columns") or []]
+        self.assertNotIn("Mes", names)
+        self.assertIn("Sucursal", names)
+        self.assertEqual(decisions.get((0, "Mes"), ""), "")
+        self.assertEqual(decisions.get((0, "Sucursal"), ""), "Ambas")
+
+    def test_mes_desde_fecha_marzo_sin_ia(self):
+        """fecha 2026-03-01 → Mes/Mes de pago = marzo; DeepSeek no inventa enero."""
+        columns = [
+            {
+                "header_label": "Mes",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Mes",
+                "lookup_return_column": "",
+            },
+            {
+                "header_label": "Mes de pago",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Mes",
+                "lookup_return_column": "",
+            },
+        ]
+        lookups = {
+            (8, "config", "mes", "mes"): {
+                "by_key": {},
+                "options": ["enero", "febrero", "marzo", "abril"],
+            },
+        }
+        facturas = [
+            {
+                "fecha": "2026-03-01",
+                "proveedor": {"razon_social": "LA ALEMANA S.R.L."},
+                "items": [{"descripcion": "pan"}],
+            }
+        ]
+        gastos = [
+            {
+                "proveedor": "LA ALEMANA S.R.L.",
+                "valores": {"mes": "enero", "mes de pago": "enero"},
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Mes": "enero", "Mes de pago": "enero"},
+        ) as mock_ai:
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=gastos,
+                company_id=1,
+                template_id=3,
+            )
+        mock_ai.assert_not_called()
+        self.assertEqual(decisions[(0, "Mes")], "marzo")
+        self.assertEqual(decisions[(0, "Mes de pago")], "marzo")
+
+    def test_estado_static_pagado_no_inventa_debe(self):
+        """Default estático Pagado se conserva; historial/IA no lo cambian a Debe."""
+        columns = [
+            {
+                "header_label": "Estado de Deuda",
+                "source_type": "static",
+                "source_value": "Pagado",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Estado de Deuda",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "estado de deuda", "estado de deuda"): {
+                "by_key": {},
+                "options": ["Pagado", "Debe"],
+            },
+        }
+        facturas = [
+            {
+                "fecha": "2026-03-01",
+                "proveedor": {"razon_social": "LA ALEMANA S.R.L."},
+                "items": [{"descripcion": "pan"}],
+            }
+        ]
+        gastos = [
+            {
+                "proveedor": "LA ALEMANA S.R.L.",
+                "valores": {"estado de deuda": "Debe"},
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Estado de Deuda": "Debe"},
+        ) as mock_ai:
+            sheet = project_template(
+                {"id": 3, "sheets": [{"name": "hoja1", "columns": columns}]},
+                facturas,
+                [],
+                {},
+                lookups,
+                gastos_records=gastos,
+                company_id=1,
+            )[0]
+        mock_ai.assert_not_called()
+        self.assertEqual(sheet["rows"][0]["Estado de Deuda"], "Pagado")
+
+    def test_ia_concepto_otros_cae_al_mas_cercano(self):
+        """«Otros» de la IA no gana Concepto si el texto apunta a otra opción."""
+        columns = [
+            {
+                "header_label": "Concepto",
+                "source_type": "canonical",
+                "source_value": "cabecera.descripcion_linea_1",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Conceptos",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "Servicio QA de mantenimiento"}],
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Concepto": "Otros"},
+        ):
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        self.assertEqual(decisions[(0, "Concepto")], "Servicios")
+        self.assertNotEqual(decisions[(0, "Concepto")], "Otros")
+
     def test_ia_concepto_se_ajusta_a_la_opcion_mas_cercana(self):
         """La IA dice «alquiler del local» y la celda queda «Alquiler», aunque el texto de la factura no llegue al fuzzy."""
         columns = [
             {
                 "header_label": "Concepto",
-                "source_type": "static",
-                "source_value": "",
+                "source_type": "canonical",
+                "source_value": "cabecera.descripcion_linea_1",
                 "lookup_suggest": 1,
                 "lookup_integration_id": 8,
                 "lookup_sheet_title": "Config",
@@ -1590,3 +1967,54 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
                 template_id=120,
             )
         self.assertEqual(decisions[(0, "Rubro")], "Alquiler")
+
+    def test_concepto_static_empty_ai_usa_contexto_sin_raw(self):
+        """Concepto static '': raw vacío, pero tilde llama DeepSeek con ítems del JSON."""
+        columns = [
+            {
+                "header_label": "Concepto",
+                "source_type": "static",
+                "source_value": "",
+                "lookup_suggest": 1,
+                "lookup_integration_id": 8,
+                "lookup_sheet_title": "Config",
+                "lookup_match_column": "Conceptos",
+                "lookup_return_column": "",
+            }
+        ]
+        lookups = {
+            (8, "config", "conceptos", "conceptos"): {
+                "by_key": {},
+                "options": ["Alquiler", "Servicios", "Otros"],
+            }
+        }
+        facturas = [
+            {
+                "descripcion_linea_1": "Servicio QA FacturIAs",
+                "proveedor": {"razon_social": "ACME"},
+                "items": [{"descripcion": "Servicio QA FacturIAs"}],
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            return_value={"Concepto": "Servicios"},
+        ) as mock_ai:
+            decisions = build_lookup_decisions(
+                columns,
+                facturas,
+                {},
+                lookups,
+                gastos_records=[],
+                company_id=1,
+                template_id=120,
+            )
+        mock_ai.assert_called_once()
+        kwargs = mock_ai.call_args.kwargs
+        self.assertEqual(kwargs.get("proveedor"), "ACME")
+        self.assertEqual(list(kwargs.get("descripciones") or []), ["Servicio QA FacturIAs"])
+        concept_spec = next(
+            c for c in (kwargs.get("columns") or []) if c.get("name") == "Concepto"
+        )
+        self.assertEqual(str(concept_spec.get("raw") or ""), "")
+        self.assertEqual(decisions[(0, "Concepto")], "Servicios")
+        self.assertNotEqual(decisions[(0, "Concepto")], "Otros")

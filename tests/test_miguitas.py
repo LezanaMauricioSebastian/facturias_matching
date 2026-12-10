@@ -53,6 +53,12 @@ class FakeClient:
         self.fail_create = fail_create
 
     def list_facturas(self, **filters):
+        # Sin proveedor_id → todas (como GET /facturas en Miguitas).
+        if "proveedor_id" not in filters or filters.get("proveedor_id") in (None, ""):
+            out = []
+            for rows in self.facturas.values():
+                out.extend(rows)
+            return out
         return self.facturas.get(filters.get("proveedor_id"), [])
 
     def get_factura(self, factura_id):
@@ -485,6 +491,31 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(c1["payload"]["numero"], "00009999")
         self.assertIsNone(c1["duplicate"])
         self.assertTrue(c1["importable"], c1["issues"])
+
+    def test_preview_duplicate_without_proveedor_match_still_flags_ya_en_miguitas(self):
+        """Reabrir proceso: sin match de proveedor igual debe contar como ya en Miguitas."""
+        client = FakeClient(
+            facturas={
+                999: [  # otro proveedor_id: la factura se importó con override
+                    {
+                        "id": 1023,
+                        "estado": "pendiente",
+                        "punto_venta": "0005",
+                        "numero": "00001234",
+                        "tipo_comprobante": "Factura A",
+                        "fecha_emision": "2026-11-12",
+                    },
+                ],
+            },
+        )
+        fac = _fac(proveedor={"razon_social": "Nadie SA", "cuit": "30-00000000-0"})
+        prev = export.preview_process(_row(fac), client=client, catalog=CATALOG)
+        c0 = prev["comprobantes"][0]
+        self.assertIsNone(c0["payload"].get("proveedor_id"))
+        self.assertEqual(c0["duplicate"]["id"], 1023)
+        self.assertTrue(any("Ya está en Miguitas" in w for w in c0["warnings"]))
+        self.assertFalse(any("proveedor" in str(i).lower() for i in c0["issues"]))
+        self.assertFalse(any("sin match" in str(i).lower() for i in c0["issues"]))
 
     def test_annulled_duplicate_does_not_block(self):
         client = FakeClient(

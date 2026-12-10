@@ -37,6 +37,27 @@ def is_dropdown_source(source_value: str, source_type: str = "canonical") -> boo
     return str(source_value or "").strip() in DROPDOWN_SOURCES
 
 
+def _factura_from_wrap_json(j: Dict[str, Any]) -> Dict[str, Any]:
+    """Normaliza el `json` de un wrap de proceso a la forma plana de matching.
+
+    Formas aceptadas:
+    - ``{"factura": {...}}`` (OCR / matching-ui clásico)
+    - ``{"cabecera": {...}, "items": [...]}`` (canónico FacturIAs / ConversionGrid)
+    """
+    fac = j.get("factura") if isinstance(j.get("factura"), dict) else None
+    if isinstance(fac, dict) and fac:
+        return fac
+    cab = j.get("cabecera") if isinstance(j.get("cabecera"), dict) else None
+    if cab is None:
+        return fac or {}
+    # `cabecera.*` en plantillas se resuelve sobre el dict plano (proveedor, fecha…).
+    out = dict(cab)
+    items = j.get("items")
+    if isinstance(items, list):
+        out["items"] = items
+    return out
+
+
 def facturas_from_json_data(raw: Any) -> List[Dict[str, Any]]:
     """Facturas en el mismo orden que parse_process_json (salta wraps sin json)."""
     obj = _unwrap_json(raw)
@@ -47,8 +68,9 @@ def facturas_from_json_data(raw: Any) -> List[Dict[str, Any]]:
         j = fac_wrap.get("json") if isinstance(fac_wrap, dict) else None
         if not isinstance(j, dict):
             continue
-        fac = j.get("factura") if isinstance(j.get("factura"), dict) else {}
-        out.append(fac)
+        fac = _factura_from_wrap_json(j)
+        if fac:
+            out.append(fac)
     return out
 
 
@@ -339,8 +361,8 @@ def _cell_value(
     )
     if wired and (line_index == 0 or _repeats(col) or is_item):
         return wired
-    # Coincidir con: sin tilde = fuzzy + historial; con tilde = IA + historial.
-    # Vale para cualquier columna vinculada, no solo concepto o categoría.
+    # Coincidir con: concepto/categoría sin tilde = fuzzy+historial; con tilde = IA.
+    # Otras columnas vinculadas: sin tilde no autocompleta; con tilde = IA/matching.
     name = str(col.get("header_label") or "")
     if lookup_key(col) and decisions is not None and (comp_idx, name) in decisions:
         picked = str(decisions.get((comp_idx, name)) or "")
