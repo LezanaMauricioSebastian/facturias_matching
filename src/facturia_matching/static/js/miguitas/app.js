@@ -444,16 +444,7 @@ function totalsFooter(comp) {
   var p = (comp && comp.payload) || {};
   return el("div", { className: "comprobanteFooter" }, [
     el("table", { className: "comprobanteTotalsTable" }, [
-      el("tbody", {}, [
-        el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })]),
-        el("tr", {}, [el("td", { text: "IVA" }), el("td", { text: "$" + money(p.importe_iva) })]),
-        el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]),
-        el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]),
-        el("tr", { className: "totalsGrand" }, [
-          el("td", { text: "Total" }),
-          el("td", { text: "$" + money(p.importe_total) })
-        ])
-      ])
+      el("tbody", {}, rows)
     ])
   ]);
 }
@@ -595,8 +586,35 @@ function setViewMode(mode) {
   syncRefsToState();
   state.viewMode = persistViewMode(mode);
   render();
+function amountPositive(v) {
+  var n = Number(v);
+  return Number.isFinite(n) && n > 0;
 }
 
+/** Pie de totales: oculta impuestos en $0; si neto≈total, solo muestra Total. */
+}
+
+  var neto = Number(p.importe_neto);
+  var total = Number(p.importe_total);
+  var netoEqTotal =
+    Number.isFinite(neto) && Number.isFinite(total) && Math.abs(neto - total) < 0.005;
+  var rows = [];
+  if (!netoEqTotal) {
+    rows.push(el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })]));
+  }
+  if (amountPositive(p.importe_iva)) {
+    rows.push(el("tr", {}, [el("td", { text: "IVA" }), el("td", { text: "$" + money(p.importe_iva) })]));
+  }
+  if (amountPositive(p.importe_percepciones)) {
+    rows.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
+  }
+  if (amountPositive(p.importe_impuestos_internos)) {
+    rows.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
+  }
+  rows.push(el("tr", { className: "totalsGrand" }, [
+    el("td", { text: "Total" }),
+    el("td", { text: "$" + money(p.importe_total) })
+  ]));
 function shiftCarousel(delta) {
   if (state.viewMode !== "carrusel" || !state.comps.length) return;
   syncRefsToState();
@@ -809,7 +827,14 @@ $("proceso").addEventListener("keydown", function (ev) {
   if (ev.key === "Enter") { ev.preventDefault(); load(); }
 });
 document.addEventListener("keydown", function (ev) {
-  if (ev.key === "Escape") { closeArchivo(); return; } // archivoViewer also listens
+  if (ev.key === "Escape") {
+    // El panel Ver factura (captura Esc primero) se cierra antes; luego recién se reduce Ampliar.
+    if (document.body.classList.contains("archivo-split-open")) { closeArchivo(); return; }
+    var et = ev.target;
+    var inField = et && et.closest && et.closest("input, textarea, select, .combobox, [contenteditable='true']");
+    if (!inField && document.body.classList.contains("view-expanded")) setExpandedView(false);
+    return;
+  }
   if (state.viewMode !== "carrusel") return;
   var t = ev.target;
   var tag = t && t.tagName ? t.tagName.toLowerCase() : "";
@@ -820,3 +845,22 @@ document.addEventListener("keydown", function (ev) {
 
 syncViewModeButtons();
 if ($("proceso").value) load();
+
+/** Ampliar / Reducir: mismo `view-expanded` que Odoo (CSS compartido en styles.css). */
+function setExpandedView(on) {
+  var expanded = !!on;
+  document.body.classList.toggle("view-expanded", expanded);
+  document.documentElement.classList.toggle("view-expanded", expanded);
+  var btn = $("btnExpandView");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", expanded ? "true" : "false");
+  btn.title = expanded ? "Reducir" : "Ampliar";
+  btn.setAttribute("aria-label", expanded ? "Reducir vista" : "Ampliar vista");
+  var icon = btn.querySelector(".expandViewIcon");
+  if (icon) icon.textContent = expanded ? "▣" : "▢";
+}
+if ($("btnExpandView")) {
+  $("btnExpandView").addEventListener("click", function () {
+    setExpandedView(!document.body.classList.contains("view-expanded"));
+  });
+}

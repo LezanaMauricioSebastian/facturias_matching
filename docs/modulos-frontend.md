@@ -4,7 +4,7 @@ ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `m
 
 ### Shell preview compartido (padre) vs hijos ERP
 
-Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) son **hijos** del mismo shell liviano. Reutilizan estilos, Lista/Carrusel, Ver factura y el botón de borrar fila; **no** comparten el modelo de filas.
+Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) son **hijos** del mismo shell liviano. Reutilizan estilos, Lista/Carrusel, Ampliar (`view-expanded`), Ver factura y el botón de borrar fila; **no** comparten el modelo de filas.
 
 | Capa | Qué es |
 |------|--------|

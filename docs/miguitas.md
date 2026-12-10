@@ -86,8 +86,9 @@ Incluye: maestros por API, matching, preview editable (proveedor, tipo, número,
 
 **Lista / Carrusel** (mismo toggle y `localStorage` `facturia.viewMode` que Odoo):
 
-- **Lista** (default): tabla por líneas; encabezado solo en la 1ª fila; **cant / p.unit / descripción editables** (sin columna UM: Miguitas no la usa en el alta); header = pill + **No importar/Incluir** + Ver factura; columna **Acciones** = **Borrar** línea (`rowDeleteBtn`, misma semántica que Odoo) + **resizer** del panel.
+- **Lista** (default): tabla por líneas; encabezado solo en la 1ª fila; **cant / p.unit / descripción editables** (sin columna UM: Miguitas no la usa en el alta); header = pill + **No importar/Incluir** + Ver factura; columna **Acciones** = **Borrar** línea (`rowDeleteBtn`, misma semántica que Odoo) + **resizer** del panel. En el pie: IVA / percepciones / imp. internos ocultos si van en $0; si **neto = total**, solo se muestra Total.
 - **Carrusel**: un comprobante a la vez con chrome AFIP + matching debajo + líneas (misma Acciones por fila) + nav `‹ N / M ›` y flechas ←/→.
+- **Ampliar / Reducir** (`#btnExpandView`, `▢` / `▣`): mismo `body.view-expanded` y CSS que Odoo (`styles.css`); deja solo las tarjetas (oculta buscador, Lista/Carrusel, nav y Total del proceso). `Esc` reduce, salvo que esté abierto el panel Ver factura (ese `Esc` se cierra primero) o el foco esté en un campo.
 - **Borrar (Acciones):** quita **un ítem** de `draft.items`, marca `itemsDirty` y manda `items` en el override de preview/import (el server llama `rebuild_taxes_from_line_iva`). No borra en FacturIA ni en el ERP Miguitas.
 - **No importar / Incluir (header):** saca o vuelve a meter el **comprobante entero** del envío (`only`). Independiente de Borrar línea.
 
