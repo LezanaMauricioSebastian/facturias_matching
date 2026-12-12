@@ -22,6 +22,7 @@ from facturia_matching.padron.excel_match import match_excel_invoice
 from facturia_matching.padron.gastos_history import clear_gastos_history_cache
 from facturia_matching.padron.google_sheets import (
     append_gastos_rows,
+    compute_gastos_next_row,
     extract_gid,
     extract_spreadsheet_id,
     fetch_first_row,
@@ -30,6 +31,7 @@ from facturia_matching.padron.google_sheets import (
     service_account_configured,
     service_account_email,
 )
+from facturia_matching.padron.excel.sheet_client import _col_letter
 from facturia_matching.padron.pepe_schema import (
     PEPE_GASTOS_COLUMNS as EXPORT_COLUMNS,
     pepe_gastos_values,
@@ -131,6 +133,21 @@ class SheetsAppendRequest(BaseModel):
 
 # Back-compat alias name used by older clients / tests.
 GastosAppendRequest = SheetsAppendRequest
+
+
+class SheetsNextRowRequest(BaseModel):
+    """Same identifying fields as ``SheetsAppendRequest``, without ``rows``.
+
+    Used by the READ-ONLY ``/sheets/next-row`` check.
+    """
+
+    company_id: int = 0
+    sheet_title: str = ""
+    sheet_gid: str = ""
+    id_template: Optional[int] = None
+    template_sheet: str = ""
+    spreadsheet_id: Optional[str] = None
+    sheet_url: str = ""
 
 
 def _match_invoice(inv: InvoiceInput, force_refresh: bool = True) -> Dict[str, Any]:
@@ -292,9 +309,12 @@ def list_sheets(body: SheetsListRequest):
 
 
 @router.post("/sheets/row")
-@router.post("/sheets/column")  # alias: returns first row (headers), not column A
+@router.post("/sheets/column")  # alias: returns header row, not column A
 def sheet_first_row(body: SheetRowRequest):
-    """Return row 1 (headers) of a tab (by sheet_gid and/or sheet_title)."""
+    """Return the detected header row of a tab (by sheet_gid and/or sheet_title).
+
+    ``header_row`` is 1-based. It is 1 when row 1 already looks like headers.
+    """
     sid = _resolve_spreadsheet_id(body.url, body.spreadsheet_id)
     gid = (body.sheet_gid or "").strip() or (extract_gid(body.url) or "")
     title = (body.sheet_title or "").strip()
@@ -642,20 +662,16 @@ def _plantilla_columns(
     return cols
 
 
-def _append_to_sheet(
-    body: SheetsAppendRequest,
+def _resolve_sheet_target(
+    body: Any,
     *,
     allow_gastos_gid_fallback: bool = False,
-) -> Dict[str, Any]:
-    """Shared write-back: selected Google tab + optional plantilla column width."""
-    if not service_account_configured():
-        raise HTTPException(
-            400,
-            "GOOGLE_SERVICE_ACCOUNT_JSON no configurado; no se puede escribir en Sheets.",
-        )
-    if not body.rows:
-        raise HTTPException(400, "rows vacío: no hay filas para enviar al Sheet")
+) -> tuple:
+    """Resolve ``(spreadsheet_id, sheet_title|None, sheet_gid|None)`` from the request.
 
+    Shared by append and next-row so both always target the same tab. Read-only
+    (only reads the per-company config, never saves it).
+    """
     cfg = cfg_store.get_config(body.company_id)
     sid = (body.spreadsheet_id or "").strip()
     if not sid:
@@ -681,6 +697,26 @@ def _append_to_sheet(
             400,
             "Pasá sheet_title y/o sheet_gid (pestaña destino del Google Sheet).",
         )
+    return sid, sheet_title, sheet_gid
+
+
+def _append_to_sheet(
+    body: SheetsAppendRequest,
+    *,
+    allow_gastos_gid_fallback: bool = False,
+) -> Dict[str, Any]:
+    """Shared write-back: selected Google tab + optional plantilla column width."""
+    if not service_account_configured():
+        raise HTTPException(
+            400,
+            "GOOGLE_SERVICE_ACCOUNT_JSON no configurado; no se puede escribir en Sheets.",
+        )
+    if not body.rows:
+        raise HTTPException(400, "rows vacío: no hay filas para enviar al Sheet")
+
+    sid, sheet_title, sheet_gid = _resolve_sheet_target(
+        body, allow_gastos_gid_fallback=allow_gastos_gid_fallback
+    )
 
     plantilla_cols = _plantilla_columns(
         body.company_id, body.id_template, body.template_sheet
@@ -732,6 +768,53 @@ def _append_to_sheet(
 def append_sheet_rows(body: SheetsAppendRequest):
     """Write rows under the last data row of a front-selected Google Sheet tab."""
     return _append_to_sheet(body, allow_gastos_gid_fallback=False)
+
+
+@router.post("/sheets/next-row")
+def sheet_next_row(body: SheetsNextRowRequest):
+    """READ-ONLY: row where ``/sheets/append`` would write, without writing.
+
+    Uses the same target resolution, fresh fetch and next-row logic as append
+    (``compute_gastos_next_row``). Does not save config nor touch caches.
+    """
+    if not service_account_configured():
+        raise HTTPException(
+            400,
+            "GOOGLE_SERVICE_ACCOUNT_JSON no configurado; no se puede leer el Sheet.",
+        )
+    sid, sheet_title, sheet_gid = _resolve_sheet_target(body)
+    plantilla_cols = _plantilla_columns(
+        body.company_id, body.id_template, body.template_sheet
+    )
+    n_cols = len(plantilla_cols) if plantilla_cols is not None else 12
+    try:
+        res = compute_gastos_next_row(
+            sid,
+            sheet_gid=sheet_gid,
+            sheet_title=sheet_title,
+            n_cols=n_cols,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:
+        raise HTTPException(
+            502,
+            friendly_sheet_access_error(e, spreadsheet_id=sid, for_write=False),
+        ) from e
+    return {
+        "spreadsheet_id": sid,
+        "sheet_title": res["sheet_title"],
+        "sheet_gid": res["sheet_gid"],
+        "header_row": res["header_row"],
+        "next_row": res["next_row"],
+        "last_data_row": res["last_data_row"],
+        "n_cols": res["n_cols"],
+        "reference_columns": {
+            name: _col_letter(int(idx) + 1)
+            for name, idx in (res.get("reference_cols") or {}).items()
+        },
+        "source": res["source"],
+    }
 
 
 @router.post("/gastos/append")
