@@ -417,6 +417,7 @@ Página: `/static/padron_excel.html`. Detalle: [padron-excel.md](padron-excel.md
 | GET/POST | `/api/padron-excel/facturas` | CRUD de facturas con matching |
 | GET | `/api/padron-excel/facturas/export/csv` | Export layout Gastos Pepe (`pepe_schema.PEPE_GASTOS_COLUMNS`) |
 | POST | `/api/padron-excel/sheets/append` | Write-back filas a una pestaña elegida (`sheet_title`/`sheet_gid`); opcional `id_template` |
+| POST | `/api/padron-excel/sheets/next-row` | **Solo lectura**: fila donde escribiría `/sheets/append` (mismos campos de pestaña, sin `rows`) |
 | POST | `/api/padron-excel/gastos/append` | Alias: si no mandan pestaña, usa `gastos_sheet_gid` del padrón (Pepe) |
 | GET | `/api/padron-excel/holistor/planes` | Lista planes de cuentas descubiertos desde `company_google_sheets_integrations` (o fallback local) con resumen (`cuentas_total`, `cuentas_imputables`, `ejemplos`, `cuentas_sistema`) |
 | GET | `/api/padron-excel/holistor/plan-cuentas` | Busca cuentas del plan de `empresa` y/o `plan` (`company_id` opcional). Sin empresa o ambiguo: `needs_empresa` / `needs_plan` |
@@ -461,6 +462,14 @@ Body:
 Requiere SA + el archivo como **Editor** (Hoja o Excel). Alias: `POST /api/padron-excel/gastos/append` — si no mandan pestaña, usa `gastos_sheet_gid` del padrón (compat Pepe).
 
 Respuesta: `{ "ok", "appended", "spreadsheet_id", "sheet_title", "sheet_gid", "updated_range", "start_row", "company_id", "id_template", "columns" }`.
+
+### `POST /api/padron-excel/sheets/next-row`
+
+**Solo lectura** (no escribe en Google, no guarda config, no invalida caches). Sirve para verificar en qué fila escribiría `/sheets/append` antes de enviar nada. Usa exactamente el mismo código que append (resolución de pestaña, lectura fresca con `force=True` y `find_next_gastos_row_1based`).
+
+Body (mismos campos que append, sin `rows`): `{ "spreadsheet_id"|"sheet_url"?, "sheet_gid"?, "sheet_title"?, "company_id"?, "id_template"?, "template_sheet"? }`. Requiere `sheet_gid` y/o `sheet_title`. `id_template` fija `n_cols` (sin él, 12).
+
+Respuesta: `{ "spreadsheet_id", "sheet_title", "sheet_gid", "header_row", "next_row", "last_data_row", "n_cols", "reference_columns", "source" }`. Todas las filas son 1-based; `header_row` es `null` si no se detecta el header (fallback: cualquier celda de las primeras `n_cols`). `reference_columns` = letras de Proveedor/Concepto (`{"proveedor": "C", "concepto": "D"}`): con header detectado, una fila cuenta como dato solo si alguna de esas dos tiene valor (ignora columnas con default como «Estado de Deuda»). `source`: `google` o `xlsx`.
 
 ### Entrega por template
 

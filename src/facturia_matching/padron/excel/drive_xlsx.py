@@ -13,6 +13,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from facturia_matching.padron.excel import sheet_client
+from facturia_matching.padron.excel.header_row import headers_from_rows
 
 # .xlsx / .xlsm uploaded to Drive (not converted to a native Google Sheet).
 _OFFICE_MIMES = frozenset(
@@ -219,18 +220,14 @@ def _office_first_row(
         raw_rows = _worksheet_rows(_ws)
     finally:
         wb.close()
-    raw_vals = raw_rows[0] if raw_rows else []
-    values: List[str] = []
-    for s in raw_vals:
-        if skip_empty and not s:
-            continue
-        values.append(s)
+    picked = headers_from_rows(raw_rows, skip_empty=skip_empty)
     return {
         "spreadsheet_id": sid,
         "sheet_title": title,
         "sheet_gid": gid,
-        "values": values,
-        "count": len(values),
+        "values": picked["values"],
+        "count": picked["count"],
+        "header_row": picked["header_row"],
         "source": "xlsx",
     }
 
