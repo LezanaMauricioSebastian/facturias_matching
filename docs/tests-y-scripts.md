@@ -5,14 +5,14 @@
 Ejecutar todo:
 
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
+python -m pytest -q --ignore=tests/integration
 ```
 
 Integración (requieren credenciales reales):
 
 ```bash
-python -m unittest discover -s tests/integration -p 'test_*.py'
+python -m pytest -q tests/integration   # FACTURIA_IT_EMPRESA / FACTURIA_IT_PROCESS_NUMBERS opcionales
 ```
 
 Se omiten o fallan gracefully si no hay `.env` con BDs.
@@ -140,8 +140,8 @@ Uso típico de diagnóstico cuando el matching falla en un proveedor o rubro.
 ## CI local rápido antes de commit
 
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
+python -m pytest -q --ignore=tests/integration
 npm run test:js
 ```
 

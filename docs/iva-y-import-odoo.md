@@ -363,7 +363,7 @@ Si un import anterior dejó el borrador sin IVA en las líneas de producto, un r
 
 ```bash
 # Python
-PYTHONPATH=src python3 -m unittest discover -s tests
+python -m pytest -q --ignore=tests/integration
 
 # JS (paridad con fixtures compartidos)
 npm run test:js

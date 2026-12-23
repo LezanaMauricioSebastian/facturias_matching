@@ -105,7 +105,7 @@ La preview de FacturIA (**Previsualización de conversión**) es **una fila por 
 
 **Local vs staging:** editar plantillas en FacturIAs Docker escribe en MySQL `facturias` local. odoo-dev / `/entrega` con `PROCESS_SCHEMA=sudataco_staging` lee staging. Si destildás Sugerir en Sucursal en local y la preview sigue llenándola, staging puede tener aún `lookup_suggest=1` — sync con `scripts/sync_pepe_local_to_staging.py` o UPDATE en staging.
 
-Lógica: `padron/excel.py`, `excel_user.py`, `pepe_schema.py` (layout Gastos Pepe), `template_entrega.py` (proyección `source_value` + `is_dropdown`), `sheet_loader.py`, `sheet_client.py` (auth y HTTP), `drive_xlsx.py` (`.xlsx` en Drive), `google_sheets.py` (pestañas y Enviar al Sheet), `process_to_invoice.py`, `catalog_excel.py`, `persistence/export_template_store.py`, `api/route_padron_excel.py`, path Excel en `core/process.py`.
+Lógica (en `padron/excel/`): `excel.py`, `excel_user.py`, `pepe_schema.py` (layout Gastos Pepe), `template_entrega.py` (proyección `source_value` + `is_dropdown`), `sheet_loader.py`, `sheet_client.py` (auth y HTTP), `drive_xlsx.py` (`.xlsx` en Drive), `google_sheets.py` (pestañas y Enviar al Sheet), `process_to_invoice.py`, `catalog_excel.py`, `persistence/export_template_store.py`, `api/route_padron_excel.py`, path Excel en `core/process.py`.
 
 ## Export Gastos Pepe (`?pepe=1`)
 

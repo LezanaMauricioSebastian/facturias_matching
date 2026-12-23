@@ -16,7 +16,6 @@ Además:
 | **Multi-destino** | Odoo / CSV / planilla Sheets / Holistor |
 | **Multi-tenant** | `odoo_profile` + `empresa` (credenciales MySQL o `.env`) |
 | **Contrato de fila compartido** | `core/row_contract.py` ↔ `static/js/core/rowKeys.js` |
-| **Shims de compat** | `padron/*.py` reexportan `padron/fiscal|excel|holistor` |
 
 Regla práctica: `core` ↛ `api`; `padron` ↛ `persistence`. El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.
 
@@ -32,7 +31,7 @@ Regla práctica: `core` ↛ `api`; `padron` ↛ `persistence`. El perfil Odoo en
 | Padrón sin Odoo | Google Sheets / CSV / XLSX (`padron/excel/`) |
 | Contabilidad estudio | Holistor asientos (`padron/holistor/`) |
 | ERP | Odoo vía XML-RPC / JSON-RPC |
-| Tests Python | `unittest` (`python -m unittest discover`) |
+| Tests Python | `pytest` (tests escritos con `unittest`) |
 | Tests JS | Node test runner (`npm run test:js`) |
 
 ## Canales de entrada y destinos
@@ -113,7 +112,7 @@ Lógica de sesión y montos, independiente del transporte:
 
 ### `padron/` — Matching (tres subpaquetes)
 
-Los `.py` en la raíz de `padron/` son **shims** hacia:
+Tres subpaquetes; la raíz de `padron/` no tiene módulos propios:
 
 | Subpaquete | Rol | Doc |
 |------------|-----|-----|
@@ -257,9 +256,9 @@ Flujo agente (preview → confirm → mismo destino): [mcp.md](mcp.md#flujo).
 | Cache | Módulo | Invalidación |
 |-------|--------|--------------|
 | Catálogo Odoo | `odoo/catalog.py` | `invalidate_catalog_cache()` |
-| Padrón PG | `padron/fiscal/postgres.py` (shim `padron/fiscal/postgres.py`) | `reset_padron_cache()` |
-| Padrón Odoo | `padron/fiscal/odoo.py` (shim `padron/fiscal/odoo.py`) | `reset_padron_odoo_cache()` |
-| Impuestos padrón | `padron/fiscal/taxes.py` (shim `padron/fiscal/taxes.py`) | `clear_tax_padron_cache()` |
+| Padrón PG | `padron/fiscal/postgres.py` | `reset_padron_cache()` |
+| Padrón Odoo | `padron/fiscal/odoo.py` | `reset_padron_odoo_cache()` |
+| Impuestos padrón | `padron/fiscal/taxes.py` | `clear_tax_padron_cache()` |
 | Tax names Odoo | `padron/fiscal/tax_catalog.py` | `clear_odoo_tax_catalog_cache()` |
 
 En desarrollo con `--reload`, los procesos hijos de uvicorn resetean caches al reiniciar.
@@ -302,8 +301,8 @@ core → padron, odoo (catalog), persistence (back_check)
 persistence → infra, odoo.env
   load_process_rows solo lee el ContextVar y llama load_session(profile, empresa)
 padron/fiscal, padron/excel, padron/holistor → infra, odoo (opcional), persistence (memoria plantilla Excel)
-  los módulos viejos (padron/fiscal/taxes.py, padron/fiscal/postgres.py, …) son shims
-  padron/excel/__init__.py reexporta el fuzzy match (no hay padron/excel.py)
+  importar siempre desde el subpaquete (padron.fiscal.taxes, padron.excel.google_sheets, …)
+  padron/excel/__init__.py reexporta el fuzzy match de padron/excel/excel.py
 odoo → infra
   catalog.py cache/fetch; catalog_resolve.py búsqueda y resolve
 export → core.constants

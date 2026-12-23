@@ -31,8 +31,7 @@ cp .env.example .env
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
+pip install -r requirements.txt   # = pip install -e '.[mcp,dev]' (pyproject.toml es la única fuente de dependencias)
 python main.py
 ```
 
@@ -49,8 +48,7 @@ uvicorn facturia_matching.main:app --reload --port 8080
 ## Tests
 
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+python -m pytest -q --ignore=tests/integration
 npm run test:js
 ```
 
@@ -68,7 +66,6 @@ Las variables de entorno y secretos de BD/Odoo se configuran en Cloud Run despu�
 ## Scripts de diagnóstico
 
 ```bash
-pip install -e .
 python scripts/compare_padron_views.py
 python scripts/consultar_odoo_catalog.py
 python scripts/padron_proveedores_diff.py

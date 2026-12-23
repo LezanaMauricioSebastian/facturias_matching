@@ -41,7 +41,7 @@ export function positionComboboxList(listEl, input) {
 
 export function dismissCombobox(revertInput = true) {
   if (!openCombobox) return;
-  const { root, input, value, opts, listEl } = openCombobox;
+  const { root, input, value, opts, listEl, displayLabel } = openCombobox;
   if (listEl) {
     listEl.hidden = true;
     listEl.style.position = "";
@@ -55,7 +55,7 @@ export function dismissCombobox(revertInput = true) {
   root.classList.remove("combobox-open");
   if (revertInput) {
     const cellVal = value ?? "";
-    input.value = cellVal ? findOptionLabel(opts, cellVal) : "";
+    input.value = cellVal ? (displayLabel || findOptionLabel)(opts, cellVal) : "";
   }
   openCombobox = null;
 }
@@ -101,4 +101,22 @@ export function openComboboxList(root, input, listEl, opts, cellVal, query, crea
   root.classList.add("combobox-open");
   positionComboboxList(listEl, input);
   return { root, input, listEl, opts, value: cellVal };
+}
+
+let globalListenersInstalled = false;
+
+/** Una sola vez por página: cerrar al click afuera y reubicar el listado en scroll/resize. */
+export function installComboboxGlobalListeners() {
+  if (globalListenersInstalled) return;
+  globalListenersInstalled = true;
+  document.addEventListener("click", (e) => {
+    if (!openCombobox) return;
+    if (openCombobox.root.contains(e.target)) return;
+    closeOpenCombobox();
+  });
+  const reposition = () => {
+    if (openCombobox) positionComboboxList(openCombobox.listEl, openCombobox.input);
+  };
+  window.addEventListener("scroll", reposition, true);
+  window.addEventListener("resize", reposition);
 }
