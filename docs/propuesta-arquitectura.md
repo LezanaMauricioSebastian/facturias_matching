@@ -31,5 +31,5 @@ Diagnóstico del repo, lo hecho en `refactor/architecture-cleanup` (en dos etapa
 - Cargar los secrets `STAGING_*` en GitHub para poder usar el workflow **Integration (staging)**, y confirmar que las BDs aceptan conexiones desde GitHub.
 - `core/options.py` y `core/load_session.py` todavía leen catálogo, padrón y MySQL: mismo tratamiento que `process.py`.
 - `holistor_asientos.build_asiento_resumen_compras` tiene más de 300 líneas en una sola función.
-- Ramas en `origin` ya mergeadas en `main` que se pueden borrar: `cursor/product-label-memory-table`, `feature/escritura-sheets-excel`, `feature/excel-user-flag`, `feature/mcp-accountants`, `feature/sheets-header-row-next-row`, `feature/tax-amounts-footer-only`, `fix/project-hardening`. `feature/amount-footer-only` tiene 2 commits sin mergear: revisar antes.
+- `feature/amount-footer-only` tiene 2 commits sin mergear: revisar si siguen haciendo falta.
 - Varios venvs locales (`venv/`, `.venv/`, `.venv311/`): quedarse con uno. `venv/` es el que tiene las dependencias de test.
