@@ -9,6 +9,8 @@ pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
 python -m pytest -q --ignore=tests/integration
 ```
 
+`tests/conftest.py` hace que los unitarios no lean `.env` ni salgan a la red: corren igual que en CI. Para paralelizar, repartir los archivos entre varios procesos de pytest.
+
 Integración (requieren credenciales reales):
 
 ```bash
