@@ -9,7 +9,7 @@ from facturia_matching.core.amounts import (
     resolve_fac_item_qty_price,
     rows_prepared_for_odoo_csv,
 )
-from facturia_matching.padron.taxes import build_csv_tax_ids_dot_id
+from facturia_matching.padron.fiscal.taxes import build_csv_tax_ids_dot_id
 
 
 FAC_216 = {

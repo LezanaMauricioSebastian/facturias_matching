@@ -5,13 +5,15 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from facturia_matching.padron import concept_ai, gastos_history
-from facturia_matching.padron.concept_ai import (
+from facturia_matching.padron.excel import concept_ai
+
+from facturia_matching.padron.excel import gastos_history
+from facturia_matching.padron.excel.concept_ai import (
     clear_concept_ai_cache,
     is_concept_ai_enabled,
     suggest_concepto_categoria_batch,
 )
-from facturia_matching.padron.gastos_history import (
+from facturia_matching.padron.excel.gastos_history import (
     clear_gastos_history_cache,
     detect_gastos_header,
     parse_gastos_records,
@@ -98,7 +100,7 @@ class TestGastosHistoryParse(unittest.TestCase):
         self.assertTrue(all("TONUTTI" in (r["proveedor"] or "").upper() for r in out[:2]))
 
     def test_infer_categoria_from_history(self):
-        from facturia_matching.padron.gastos_history import (
+        from facturia_matching.padron.excel.gastos_history import (
             canonicalize_categoria,
             infer_categoria,
         )
@@ -131,7 +133,7 @@ class TestGastosHistoryParse(unittest.TestCase):
         )
 
     def test_dominant_concepto_majority(self):
-        from facturia_matching.padron.gastos_history import dominant_concepto
+        from facturia_matching.padron.excel.gastos_history import dominant_concepto
 
         records = [
             {"proveedor": "Meso", "concepto": "Panificados", "categoria": "CMV", "descripcion": ""},
@@ -263,7 +265,7 @@ class TestConceptAi(unittest.TestCase):
 
 class TestExcelConceptModes(unittest.TestCase):
     def test_tilde_ia_no_pisa_el_fuzzy(self):
-        from facturia_matching.padron.excel_concepts import resolve_excel_concepts
+        from facturia_matching.padron.excel.excel_concepts import resolve_excel_concepts
 
         records = [
             {
@@ -299,7 +301,7 @@ class TestExcelConceptModes(unittest.TestCase):
         self.assertEqual(rows[0]["ai_concepto"], "Servicios")
 
     def test_sin_historial_la_grilla_sigue_usando_ia_si_el_env_esta_prendido(self):
-        from facturia_matching.padron.excel_concepts import resolve_excel_concepts
+        from facturia_matching.padron.excel.excel_concepts import resolve_excel_concepts
 
         with patch.dict(
             "os.environ",

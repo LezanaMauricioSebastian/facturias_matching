@@ -33,7 +33,7 @@ Aun así la resolución **no depende del idioma**: se hace por `amount` (alícuo
 
 **Siempre** pasar `?odoo_profile=aliare` (o `perfil=aliare`) en la URL y en el import cuando se trabaja contra Aliare. Sin perfil, la UI resuelve impuestos contra Dinner y los ids no coinciden con Odoo Aliare.
 
-La resolución dinámica vive en `padron/taxes.py` (`resolve_iva_tax_id_for_pct`, `resolve_tax_label_to_id`, catálogo Odoo del perfil activo). El padrón Postgres guarda ids del tenant fuente; ver `PADRON_TAX_SOURCE_PROFILE` más abajo.
+La resolución dinámica vive en `padron/fiscal/taxes.py` (`resolve_iva_tax_id_for_pct`, `resolve_tax_label_to_id`, catálogo Odoo del perfil activo). El padrón Postgres guarda ids del tenant fuente; ver `PADRON_TAX_SOURCE_PROFILE` más abajo.
 
 ## Modos de IVA
 
@@ -138,7 +138,7 @@ Sin esta distinción, un comprobante `mixed`/`header` con IVA editado en el pie 
 - **Otros impuestos por línea:** cada fila de producto lleva a Odoo los `otros_impuestos` de **esa** fila (`_tax_ids_for_odoo_line`). Si querés agruparlos en una sola línea, usá «agregar más» en la UI.
 - **IIBB / percepciones en solo encabezado:** se agregan a la **primera línea con contenido** (`_header_only_non_iva_tax_ids`, `_merge_header_only_non_iva_tax_ids` en `odoo/import_/taxes.py`).
 - Tras OC/precio el sync **re-aplica `tax_ids`** para no perder lo de cada línea.
-La distinción vive en `iva_pct_requires_line_tax` (`padron/taxes.py`).
+La distinción vive en `iva_pct_requires_line_tax` (`padron/fiscal/taxes.py`).
 
 ### Pie de comprobante (UI)
 
@@ -158,7 +158,7 @@ Si el modo se clasifica mal como `header` cuando el usuario editó `iva_monto` e
 
 - **`line`:** suma `line_iva_monto(row)` por fila, indexado por `account.tax` id del perfil activo.
 - **`header` / `mixed`:** usa `fac_iva_montos(group)` y mapea cada alícuota con `_iva_tax_id_for_rate` + `_iva_tax_resolve_row` (primera línea con `iva_pct` o fila con metadata del pie).
-- **IIBB / otros:** suma todos los slots `otros_impuestos_N` / `otros_impuestos_N_monto` de **cualquier fila** del comprobante. Si el monto está en la 1ª fila **sin label** (hidratación FacturIA) y el impuesto Odoo está en otra línea, se mapea por `amount_key` (`percepcion_iibb` / `percepcion_iva` / `otros_tributos`) al tax id de esa línea — no se pisa el IIBB de la 1ª fila. Remapeo de ids padrón vía `build_csv_additional_taxes` (`padron/taxes.py`).
+- **IIBB / otros:** suma todos los slots `otros_impuestos_N` / `otros_impuestos_N_monto` de **cualquier fila** del comprobante. Si el monto está en la 1ª fila **sin label** (hidratación FacturIA) y el impuesto Odoo está en otra línea, se mapea por `amount_key` (`percepcion_iibb` / `percepcion_iva` / `otros_tributos`) al tax id de esa línea — no se pisa el IIBB de la 1ª fila. Remapeo de ids padrón vía `build_csv_additional_taxes` (`padron/fiscal/taxes.py`).
 
 Si falta una línea `display_type=tax` en Odoo para un impuesto esperado, `_ensure_missing_tax_lines_on_move` refuerza `tax_ids` en la primera línea de producto (incluye IVA faltante en header) y luego se pisan los montos.
 
@@ -383,7 +383,7 @@ Archivos clave:
 | Área | Archivos |
 |------|----------|
 | Clasificación y totales Python | `core/comprobante_tax.py` |
-| Resolución y remapeo impuestos | `padron/taxes.py` |
+| Resolución y remapeo impuestos | `padron/fiscal/taxes.py` |
 | Import Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | UI pie comprobante | `static/js/comprobanteView/footer.js` |
 | UI desglose IVA | `static/js/comprobanteTax/ivaBreakdown.js` |

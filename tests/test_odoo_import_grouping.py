@@ -136,7 +136,7 @@ class TestOdooImport(unittest.TestCase):
         self.assertIsNone(validate_rows_for_import(rows))
 
     def test_meriti_collect_expected_includes_iibb_when_labeled(self):
-        from facturia_matching.padron.taxes import _label_key
+        from facturia_matching.padron.fiscal.taxes import _label_key
 
         rows = [_meriti_row(otros_impuestos="Percepción IIBB CABA Sufrida")]
         by_name = {1: "P. IIBB CABA", 63: "IVA 21%"}
@@ -144,11 +144,11 @@ class TestOdooImport(unittest.TestCase):
         with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_id_by_name", return_value=id_by_name):
             with patch("facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id", return_value=by_name):
                 with patch(
-                    "facturia_matching.padron.taxes.tax_id_for_csv_export",
+                    "facturia_matching.padron.fiscal.taxes.tax_id_for_csv_export",
                     return_value="63",
                 ):
                     with patch(
-                        "facturia_matching.padron.taxes.is_iva_tax_id",
+                        "facturia_matching.padron.fiscal.taxes.is_iva_tax_id",
                         side_effect=lambda tid: int(tid) == 63,
                     ):
                         amounts = collect_expected_tax_amounts_from_group(rows)

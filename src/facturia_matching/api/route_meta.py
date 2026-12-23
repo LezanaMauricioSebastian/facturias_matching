@@ -17,7 +17,7 @@ from facturia_matching.odoo.empresa_profile import (
     empresa_odoo_profile_map,
 )
 from facturia_matching.odoo.env import current_odoo_profile, uses_odoo_padron_first
-from facturia_matching.padron.postgres import detect_padron_fields, get_table_columns
+from facturia_matching.padron.fiscal.postgres import detect_padron_fields, get_table_columns
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +278,7 @@ def get_padron_odoo(
 
     def _padron():
         from facturia_matching.infra.config import PADRON_SOURCE
-        from facturia_matching.padron.odoo import build_padron_rows_from_odoo
+        from facturia_matching.padron.fiscal.odoo import build_padron_rows_from_odoo
 
         rows = build_padron_rows_from_odoo(limit=limit)
         return {

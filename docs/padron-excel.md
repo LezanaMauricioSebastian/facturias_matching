@@ -152,11 +152,11 @@ Además del historial de Gastos **por proveedor**, la entrega reusa la última c
 | Concepto estático vacío | Origen `static` + `''` (p. ej. Gastos Pepe): el **raw del campo** llega vacío (no hereda `descripcion_linea_1` ni la descripción del ítem como si fuera OCR de Concepto). Con tilde **Sugerir**, DeepSeek igual corre y elige de la lista Config usando el JSON FacturIAs (proveedor, textos de ítems, totales) como contexto — no como valor del campo. Sin tilde (solo concepto/categoría): historial/fuzzy; sin contexto de factura puede quedar vacío. Sucursal u otras no-concepto sin tilde quedan vacías |
 | OCR ≠ concepto | Si el proveedor tiene **un solo** concepto en memoria (130: La Alemana→Panificados), la forma de pago se reusa aunque el OCR diga otra etiqueta (p. ej. Pan Frances) |
 
-Código: `persistence/template_sheet_memory.py`, hook en `padron/column_suggest.py`. Tests: `tests/test_template_sheet_memory.py`.
+Código: `persistence/template_sheet_memory.py`, hook en `padron/excel/column_suggest.py`. Tests: `tests/test_template_sheet_memory.py`.
 
 Consumo orden de magnitud (flash): ~1 llamada / comprobante, ~1.5–3k tokens → **≪ USD 0.001**; rematch/F5 con cache = 0 llamadas extra.
 
-Código: `padron/excel_concepts.py`, `padron/gastos_history.py`, `padron/concept_ai.py`, hook en `core/process.py`. Tests: `tests/test_concept_ai.py`, `tests/test_template_entrega.py`.
+Código: `padron/excel/excel_concepts.py`, `padron/excel/gastos_history.py`, `padron/excel/concept_ai.py`, hook en `core/process.py`. Tests: `tests/test_concept_ai.py`, `tests/test_template_entrega.py`.
 
 ## Holistor (asiento resumen)
 
@@ -164,4 +164,4 @@ Tras clasificar gastos (proveedor → cuenta del plan Holistor), `POST /api/padr
 
 Detalle de columnas, tipos (`HIVC`), plan Tambo y padrón `proveedor→cuenta`: [holistor-asientos.md](holistor-asientos.md).
 
-Código: `padron/holistor_asientos.py`, `padron/holistor_plan.py`. Tests: `tests/test_holistor_asientos.py`.
+Código: `padron/holistor/holistor_asientos.py`, `padron/holistor/holistor_plan.py`. Tests: `tests/test_holistor_asientos.py`.

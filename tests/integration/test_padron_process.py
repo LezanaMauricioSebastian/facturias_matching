@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
-"""Compare matching output for a process using old vs new padron view (requires DB)."""
+"""Compare matching output for a process using old vs new padron view (requires DB).
+
+Env:
+  FACTURIA_IT_PROCESS_NUMBERS  comma-separated process numbers (default 185,214)
+  FACTURIA_IT_EMPRESA          company_id, needed when a process exists in several companies
+"""
 import json
 import os
 import unittest
 from typing import Any, Dict, List
 
 from facturia_matching.infra import config
-from facturia_matching.padron.postgres import reset_padron_cache
+from facturia_matching.padron.fiscal.postgres import reset_padron_cache
 from facturia_matching.core.process import build_output_rows, parse_process_json
+from facturia_matching.persistence.back_check import AmbiguousProcessError
 
 VIEWS = ["view_padron_facturia", "view_padron_facturia_actualizado"]
-PROCESS_NUMBERS = ["185", "214"]
+PROCESS_NUMBERS = [
+    p.strip()
+    for p in (os.environ.get("FACTURIA_IT_PROCESS_NUMBERS") or "185,214").split(",")
+    if p.strip()
+]
+EMPRESA = os.environ.get("FACTURIA_IT_EMPRESA") or None
 
 
 def _has_db_config() -> bool:
@@ -54,11 +65,21 @@ def _summary_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def run_for_view(view_name: str, process_number: str) -> Dict[str, Any]:
+    prev_env, prev_cfg = os.environ.get("DB_TABLE_NAME"), config.DB_TABLE_NAME
     os.environ["DB_TABLE_NAME"] = view_name
     config.DB_TABLE_NAME = view_name
     reset_padron_cache()
-
-    filas, product_options, _purchase_summary = parse_process_json(process_number)
+    try:
+        filas, product_options, _purchase_summary = parse_process_json(
+            process_number, empresa=EMPRESA
+        )
+    finally:
+        if prev_env is None:
+            os.environ.pop("DB_TABLE_NAME", None)
+        else:
+            os.environ["DB_TABLE_NAME"] = prev_env
+        config.DB_TABLE_NAME = prev_cfg
+        reset_padron_cache()
     out_rows = build_output_rows(filas)
     return {
         "view": view_name,
@@ -76,7 +97,10 @@ class TestPadronProcessIntegration(unittest.TestCase):
         for pn in PROCESS_NUMBERS:
             results[pn] = {}
             for view in VIEWS:
-                results[pn][view] = run_for_view(view, pn)
+                try:
+                    results[pn][view] = run_for_view(view, pn)
+                except AmbiguousProcessError as exc:
+                    self.skipTest(f"{exc} Set FACTURIA_IT_EMPRESA.")
         print(json.dumps(results, indent=2, ensure_ascii=False))
 
 

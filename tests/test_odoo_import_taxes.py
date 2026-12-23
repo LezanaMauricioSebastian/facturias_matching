@@ -169,10 +169,10 @@ class TestOdooImport(unittest.TestCase):
             "facturia_matching.odoo.import_.taxes.is_iva_tax_id",
             side_effect=_is_iva,
         ), patch(
-            "facturia_matching.padron.taxes.is_iva_tax_id",
+            "facturia_matching.padron.fiscal.taxes.is_iva_tax_id",
             side_effect=_is_iva,
         ), patch(
-            "facturia_matching.padron.taxes.tax_id_for_csv_export",
+            "facturia_matching.padron.fiscal.taxes.tax_id_for_csv_export",
             return_value="63",
         ):
             updates, warnings = plan_line_tax_updates(product_lines, group)
@@ -269,8 +269,8 @@ class TestOdooImport(unittest.TestCase):
             "facturia_matching.padron.fiscal.taxes.resolve_iva_tax_id_for_pct",
             return_value=65,
         ):
-            with patch("facturia_matching.padron.taxes.is_iva_tax_id", return_value=True):
-                with patch("facturia_matching.padron.taxes.tax_id_for_csv_export", return_value="65"):
+            with patch("facturia_matching.padron.fiscal.taxes.is_iva_tax_id", return_value=True):
+                with patch("facturia_matching.padron.fiscal.taxes.tax_id_for_csv_export", return_value="65"):
                     cfg = get_odoo_import_config()
                     groups, _ = _prepare_rows_for_import(cfg, rows)
                     amounts = collect_expected_tax_amounts_from_group(groups[0])
@@ -512,7 +512,7 @@ class TestOdooImport(unittest.TestCase):
                 "invoice_line_ids/price_unit": "10000",
             },
         ]
-        with patch("facturia_matching.padron.taxes.resolve_tax_label_to_id", return_value=1):
+        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=1):
             first_line = _tax_ids_for_odoo_line(group[1], group)
         self.assertEqual(first_line, [1])
 
@@ -536,7 +536,7 @@ class TestOdooImport(unittest.TestCase):
             {"id": 10, "name": "Producto", "tax_ids": []},
             {"id": 11, "name": "Otro", "tax_ids": [1]},
         ]
-        with patch("facturia_matching.padron.taxes.resolve_tax_label_to_id", return_value=1):
+        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=1):
             updates, warnings = plan_line_tax_updates(product_lines, rows)
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0]["line_id"], 10)

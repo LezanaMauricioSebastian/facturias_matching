@@ -122,7 +122,7 @@ flowchart TB
 | `odoo/env.py` | Perfil activo, `supports_rubro_field` |
 | `odoo/purchase_matching/` | `_refresh_purchase_links` → `enrich_rows_with_purchase_data` (candidatos bajo demanda; incluye OCs no recepcionadas). Ver [purchase-matching.md](purchase-matching.md) |
 | `core/comprobante_tax.py` | `reconcile_fac_iva_for_import`, modos line/header/mixed |
-| `padron/taxes.py` | Resolución `account.tax` id, IVA, IIBB, `build_csv_tax_ids_dot_id` |
+| `padron/fiscal/taxes.py` | Resolución `account.tax` id, IVA, IIBB, `build_csv_tax_ids_dot_id` |
 
 ---
 

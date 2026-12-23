@@ -24,9 +24,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Servidor MCP (stdio o /mcp montado con FACTURIA_MCP_HTTP=1). La imagen Docker lo incluye.
 mcp = ["mcp>=1.2.0"]
-# Incluir MCP en la imagen Cloud Run si FACTURIA_MCP_HTTP=1
-all = ["mcp>=1.2.0"]
+# Tests: starlette.testclient necesita httpx2.
+dev = ["httpx2>=2.0", "pytest>=8.0"]
+all = ["facturia-matching[mcp]"]
 
 [project.scripts]
 facturia-mcp = "facturia_matching.mcp.server:main"

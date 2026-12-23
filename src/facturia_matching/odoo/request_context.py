@@ -25,7 +25,7 @@ def _ensure_tax_cache_scope(profile: Optional[str], empresa: Optional[str]) -> N
     scope = (profile, empresa)
     if _tax_cache_scope == scope:
         return
-    from facturia_matching.padron.taxes import clear_odoo_tax_catalog_cache
+    from facturia_matching.padron.fiscal.taxes import clear_odoo_tax_catalog_cache
 
     clear_odoo_tax_catalog_cache()
     _tax_cache_scope = scope

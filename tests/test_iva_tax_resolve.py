@@ -9,7 +9,7 @@ from facturia_matching.odoo.import_ import (
     group_rows_into_invoices,
 )
 from facturia_matching.odoo.request_context import odoo_profile_context
-from facturia_matching.padron.taxes import (
+from facturia_matching.padron.fiscal.taxes import (
     build_csv_tax_ids_dot_id,
     clear_tax_padron_cache,
     _build_iva_semantics_from_taxes,
@@ -210,7 +210,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             self.assertEqual(tax_id_for_csv_export(row), "65")
 
     def test_iva_pct_requires_line_tax(self):
-        from facturia_matching.padron.taxes import iva_pct_requires_line_tax
+        from facturia_matching.padron.fiscal.taxes import iva_pct_requires_line_tax
 
         self.assertTrue(iva_pct_requires_line_tax("IVA Exento"))
         self.assertTrue(iva_pct_requires_line_tax("IVA No Gravado"))

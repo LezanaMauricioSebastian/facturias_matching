@@ -27,7 +27,7 @@ from facturia_matching.infra.normalization import normalize
 
 
 def _rubro_names_from_padron() -> List[str]:
-    from facturia_matching.padron.postgres import get_padron_cached
+    from facturia_matching.padron.fiscal.postgres import get_padron_cached
 
     padron = get_padron_cached() or []
     names: Set[str] = set()

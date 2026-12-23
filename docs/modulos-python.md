@@ -101,7 +101,7 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 | `fiscal/tax_catalog.py` | Catálogo `account.tax` e IVA: `get_tax_id_by_name`, `resolve_tax_label_to_id`, `resolve_iva_tax_id_for_pct`, `get_purchase_iva_taxes`. Reexportado por `fiscal/taxes.py`. |
 | `__init__.py` | Marcador. |
 
-`excel/excel_concepts.py`, `excel/gastos_history.py` y `concept_ai.py` siguen en el paquete. Sheets está partido en `sheet_client` (auth y HTTP), `drive_xlsx` (el `.xlsx` de Drive) y `google_sheets` (pestañas y append); el shim `padron/google_sheets.py` reexporta este último. Cada módulo movido deja un shim en la ruta vieja (`padron/<nombre>.py`) que reexporta el módulo nuevo, incluidos los nombres privados que importan los tests.
+`excel/excel_concepts.py`, `excel/gastos_history.py` y `concept_ai.py` siguen en el paquete. Sheets está partido en `sheet_client` (auth y HTTP), `drive_xlsx` (el `.xlsx` de Drive) y `google_sheets` (pestañas y append); el shim `padron/excel/google_sheets.py` reexporta este último. Cada módulo movido deja un shim en la ruta vieja (`padron/<nombre>.py`) que reexporta el módulo nuevo, incluidos los nombres privados que importan los tests.
 
 ---
 
