@@ -12,23 +12,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import ai_settings
 from facturia_matching.odoo.purchase_matching._util import _normalize, _normalize_key
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "deepseek-flash"
-_DEFAULT_BASE_URL = "https://api.deepseek.com"
 _CACHE: Dict[Tuple[int, str], Optional[int]] = {}
 _ID_RE = re.compile(r"\b(\d+)\b")
 
 
 def is_uom_ai_enabled() -> bool:
     """True si el feature flag está on y hay API key."""
-    flag = env_strip("FACTURIA_UOM_AI_ENABLED", "0").lower()
-    if flag not in ("1", "true", "yes", "on"):
-        return False
-    return bool(env_strip("DEEPSEEK_API_KEY"))
+    return ai_settings().uom_enabled
 
 
 def clear_uom_ai_cache() -> None:
@@ -83,9 +78,10 @@ def _parse_uom_id(text: str, valid_ids: set) -> Optional[int]:
 
 def _call_deepseek(prompt: str) -> str:
     """Llama a DeepSeek Chat Completions (OpenAI-compatible). Thinking off."""
-    api_key = env_strip("DEEPSEEK_API_KEY")
-    model = env_strip("FACTURIA_UOM_AI_MODEL") or _DEFAULT_MODEL
-    base = (env_strip("DEEPSEEK_BASE_URL") or _DEFAULT_BASE_URL).rstrip("/")
+    cfg = ai_settings()
+    api_key = cfg.api_key
+    model = cfg.uom_model
+    base = cfg.base_url
     url = f"{base}/chat/completions"
     payload = {
         "model": model,

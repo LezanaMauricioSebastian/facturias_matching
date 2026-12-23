@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional, Set
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import miguitas_settings
 from facturia_matching.odoo.empresa_profile import empresa_odoo_profile_map
 from facturia_matching.persistence.company_erp_credentials import (
     fetch_company_odoo_credential_map,
@@ -19,7 +19,7 @@ from facturia_matching.persistence.company_erp_credentials import (
 
 def allowed_empresas() -> Optional[Set[int]]:
     """Ids de empresa habilitados, o ``None`` si no hay restricción."""
-    raw = env_strip("MIGUITAS_EMPRESAS")
+    raw = miguitas_settings().empresas
     if not raw:
         return None
     return {int(x) for x in re.split(r"[\s,;]+", raw) if x.isdigit()}

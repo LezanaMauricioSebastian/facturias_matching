@@ -23,7 +23,6 @@ import csv
 import io
 import json
 import logging
-import os
 import re
 import time
 import unicodedata
@@ -32,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from facturia_matching.infra.paths import PROJECT_ROOT
+from facturia_matching.infra.settings import holistor_settings
 from facturia_matching.padron.holistor.paths import package_data_dir, resolve_holistor_file
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,6 @@ _COL_IMPUTABLE_KEYS = frozenset({"imputable", "imputabilidad"})
 _COL_ALIAS_KEYS = frozenset({"alias"})
 _COL_CAPITULO_KEYS = frozenset({"capitulo"})
 
-DEFAULT_PLAN_CACHE_TTL = 300  # 5 min
 
 # Caches en memoria con TTL para evitar re-leer MySQL / Google Sheets en cada búsqueda.
 _INTEGRATIONS_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
@@ -88,13 +87,7 @@ _FREQUENT_ACCOUNT_KEYWORDS = (
 
 
 def plan_cache_ttl() -> float:
-    raw = (os.getenv("HOLISTOR_PLAN_CACHE_TTL") or "").strip()
-    if not raw:
-        return float(DEFAULT_PLAN_CACHE_TTL)
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        return float(DEFAULT_PLAN_CACHE_TTL)
+    return holistor_settings().plan_cache_ttl
 
 
 def default_plan_path() -> Path:
@@ -181,7 +174,7 @@ def _plan_roots() -> List[Path]:
             break
     if repo is not None:
         roots.append(repo)
-    env = (os.getenv("HOLISTOR_PLAN_DIR") or "").strip()
+    env = holistor_settings().plan_dir
     if env:
         extra = Path(env)
         if extra.is_dir():
@@ -202,10 +195,7 @@ def _local_plan_file(slug: str) -> Optional[Path]:
 
 
 def _skip_remote_plans() -> bool:
-    for var in ("HOLISTOR_PLAN_SKIP_DRIVE", "HOLISTOR_PLAN_SKIP_SHEETS"):
-        if (os.getenv(var) or "").strip().lower() in ("1", "true", "yes"):
-            return True
-    return False
+    return holistor_settings().plan_skip_remote
 
 
 def _parse_selected_columns(raw: Any) -> List[str]:
@@ -253,16 +243,11 @@ def _parse_plan_name_parts(raw_name: str) -> Tuple[str, str, str]:
 def excluded_plan_tokens() -> frozenset[str]:
     """Nombres/slugs excluidos por defecto + env ``HOLISTOR_PLAN_EXCLUDE`` (CSV)."""
     tokens = set(_DEFAULT_EXCLUDED_PLANS)
-    raw = (os.getenv("HOLISTOR_PLAN_EXCLUDE") or "").strip()
-    if raw:
-        for part in raw.split(","):
-            item = part.strip()
-            if not item:
-                continue
-            tokens.add(_fold(item))
-            slug = slugify(item)
-            if slug:
-                tokens.add(slug)
+    for item in holistor_settings().plan_exclude:
+        tokens.add(_fold(item))
+        slug = slugify(item)
+        if slug:
+            tokens.add(slug)
     return frozenset(tokens)
 
 

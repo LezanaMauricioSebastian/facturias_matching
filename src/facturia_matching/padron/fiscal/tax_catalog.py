@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from rapidfuzz import fuzz, process as rf_process
 
+from facturia_matching.infra.settings import padron_settings
+
 def _normalize(s: Any) -> str:
     if s is None:
         return ""
@@ -345,12 +347,7 @@ def _rate_matches_iva_tax_name(name: str, rate: float) -> bool:
 
 def _padron_tax_source_profile() -> str:
     """Perfil Odoo del que vienen los tax id del padrón Postgres (default: Dinner)."""
-    from facturia_matching.infra.env import env_strip
-
-    p = env_strip("PADRON_TAX_SOURCE_PROFILE", "default").lower()
-    if p in ("aliare", "default", "sudata"):
-        return p
-    return "default"
+    return padron_settings().tax_source_profile
 
 
 def _canonical_iva_label_from_tax(tax: Dict[str, Any]) -> Optional[str]:

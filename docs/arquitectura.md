@@ -153,7 +153,7 @@ Orquesta el mismo dominio vía tools (preview → confirm → destino). Puede mo
 
 ### `infra/` — Configuración transversal
 
-`config.py`, `env.py`, `db_resolve.py`, `paths.py`, `normalization.py`.
+`config.py`, `settings.py`, `env.py`, `db_resolve.py`, `paths.py`, `normalization.py`.
 
 ### `static/` — UI
 

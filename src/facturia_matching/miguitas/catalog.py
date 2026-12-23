@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import miguitas_settings
 from facturia_matching.miguitas.client import MiguitasClient, get_client
 
 _cache: Dict[str, Any] = {"data": None, "at": 0.0}
@@ -14,10 +14,7 @@ _lock = threading.Lock()
 
 
 def _ttl() -> float:
-    try:
-        return float(env_strip("MIGUITAS_CATALOG_TTL", "300"))
-    except ValueError:
-        return 300.0
+    return miguitas_settings().catalog_ttl
 
 
 def invalidate_catalog_cache() -> None:

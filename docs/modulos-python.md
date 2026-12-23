@@ -174,6 +174,7 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 | `config.py` | Variables globales de BD; **`pg_connect`**, **`get_mysql_connection`** (sale del pool); constantes `DB_TABLE_NAME`, `PADRON_*`. |
 | `mysql_pool.py` | Pool de conexiones MySQL. `close()` devuelve el socket si sigue vivo. Conexión nueva: `connection_timeout` 8s, un reintento si el corte es de red, y unos segundos sin volver a intentar si el último connect falló. Una conexión idle viva se sigue usando durante ese corte. |
 | `env.py` | **`env_strip`** y helpers de lectura `.env`. |
+| `settings.py` | Configuración tipada por área: **`mcp_settings`**, `miguitas_settings`, `holistor_settings`, `ai_settings`, `facturia_settings`, `padron_settings`. Se lee en cada llamada. **`check_settings`** avisa en el log al arrancar. Una variable nueva va acá y en `.env.example` (lo exige `tests/test_settings.py`). |
 | `db_resolve.py` | **`resolved_pg_dbname`**, **`mysql_connect_kwargs`**: autodetect DB cuando falta nombre. Incluye `connection_timeout` (8s, `MYSQL_CONNECTION_TIMEOUT`). |
 | `paths.py` | `HTML_DIR`, `JS_DIR`, `CSS_DIR`, `ENV_FILE`. |
 | `normalization.py` | `normalize`, fechas DD/MM/YYYY, `normalize_comprobante_number`, `doc_type_label`. |
@@ -246,4 +247,4 @@ Agrupadas por consumidor:
 - **UM con IA**: `FACTURIA_UOM_AI_ENABLED`, `DEEPSEEK_API_KEY`, opcional `FACTURIA_UOM_AI_MODEL` (default `deepseek-flash`)
 - **Concepto/Categoría Excel con IA**: `FACTURIA_CONCEPT_AI_ENABLED`, mismo `DEEPSEEK_API_KEY`; memoria = hoja Gastos (`gastos_sheet_gid`). Ver [padron-excel.md](padron-excel.md).
 
-Definición en `infra/config.py` y `odoo/env.py`.
+Definición en `infra/settings.py` (por área), `infra/config.py` (BD y catálogo) y `odoo/env.py` (credenciales por perfil).

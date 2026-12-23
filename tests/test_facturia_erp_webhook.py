@@ -16,7 +16,7 @@ from facturia_matching.facturia.erp_import_webhook import (
 
 
 class TestResolveUrls(unittest.TestCase):
-    @patch("facturia_matching.facturia.erp_import_webhook.env_strip", return_value="")
+    @patch("facturia_matching.infra.settings.env_strip", return_value="")
     def test_staging_schema(self, _env):
         self.assertEqual(
             resolve_facturia_base_url("sudataco_staging"),
@@ -27,7 +27,7 @@ class TestResolveUrls(unittest.TestCase):
             "https://facturia-staging.sudata.co/api/erp-imports/webhook",
         )
 
-    @patch("facturia_matching.facturia.erp_import_webhook.env_strip", return_value="")
+    @patch("facturia_matching.infra.settings.env_strip", return_value="")
     def test_prod_schema(self, _env):
         self.assertEqual(
             resolve_facturia_base_url("sudataco_facturia"),
@@ -35,7 +35,7 @@ class TestResolveUrls(unittest.TestCase):
         )
 
     @patch(
-        "facturia_matching.facturia.erp_import_webhook.env_strip",
+        "facturia_matching.infra.settings.env_strip",
         side_effect=lambda k, d="": {
             "FACTURIA_BASE_URL": "https://custom.example",
             "FACTURIA_ERP_WEBHOOK_URL": "",

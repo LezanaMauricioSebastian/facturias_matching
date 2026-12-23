@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
-import os
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 import requests
+
+from facturia_matching.infra.settings import mcp_settings
 
 
 class MatchingApiError(RuntimeError):
@@ -27,9 +28,7 @@ class MatchingApiClient:
         timeout: float = 120.0,
         session: Optional[requests.Session] = None,
     ):
-        self.base_url = (base_url or os.environ.get("FACTURIA_MATCHING_URL") or "http://127.0.0.1:8080").rstrip(
-            "/"
-        )
+        self.base_url = (base_url or mcp_settings().matching_url or "http://127.0.0.1:8080").rstrip("/")
         self.timeout = timeout
         self.session = session or requests.Session()
 

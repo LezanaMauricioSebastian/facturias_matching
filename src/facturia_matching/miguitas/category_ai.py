@@ -13,23 +13,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import ai_settings
 from facturia_matching.infra.normalization import normalize
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "deepseek-flash"
-_DEFAULT_BASE_URL = "https://api.deepseek.com"
 # cache_key -> {categoria, centro_costo} | None
 _CACHE: Dict[Tuple[str, str, str, str], Optional[Dict[str, Optional[str]]]] = {}
 
 
 def is_miguitas_category_ai_enabled() -> bool:
     """ON por defecto cuando hay API key; apagar con MIGUITAS_CATEGORY_AI_ENABLED=0."""
-    flag = env_strip("MIGUITAS_CATEGORY_AI_ENABLED", "1").lower()
-    if flag in ("0", "false", "no", "off"):
-        return False
-    return bool(env_strip("DEEPSEEK_API_KEY"))
+    return ai_settings().miguitas_category_enabled
 
 
 def clear_miguitas_category_ai_cache() -> None:
@@ -37,11 +32,12 @@ def clear_miguitas_category_ai_cache() -> None:
 
 
 def _call_deepseek(prompt: str) -> str:
-    api_key = env_strip("DEEPSEEK_API_KEY")
+    cfg = ai_settings()
+    api_key = cfg.api_key
     if not api_key:
         return ""
-    base = (env_strip("DEEPSEEK_BASE_URL") or _DEFAULT_BASE_URL).rstrip("/")
-    model = env_strip("DEEPSEEK_MODEL") or _DEFAULT_MODEL
+    base = cfg.base_url
+    model = cfg.miguitas_category_model
     try:
         r = requests.post(
             f"{base}/chat/completions",

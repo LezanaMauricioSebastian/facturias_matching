@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import csv
 import io
-import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from openpyxl import Workbook
 
+from facturia_matching.infra.settings import holistor_settings
 from facturia_matching.padron.holistor.holistor_plan import (
     account_by_code,
     is_imputable,
@@ -67,17 +67,9 @@ _NUM_RE = re.compile(
 )
 
 
-def _env(name: str, *aliases: str, default: str = "") -> str:
-    for key in (name, *aliases):
-        val = (os.getenv(key) or "").strip()
-        if val:
-            return val
-    return default
-
-
 def default_proveedores_cuenta(path: Optional[Path] = None) -> str:
     """Env pisa al plan. Sin env, la cuenta «Proveedor 1» imputable de ese plan."""
-    env = _env("HOLISTOR_PROVEEDORES_CUENTA", default="")
+    env = holistor_settings().proveedores_cuenta
     if env:
         return env
     return role_code("proveedores", path)
@@ -85,7 +77,7 @@ def default_proveedores_cuenta(path: Optional[Path] = None) -> str:
 
 def default_iva_cuenta(path: Optional[Path] = None) -> str:
     """Env pisa al plan. Sin env, «IVA Crédito Fiscal» de ese plan."""
-    env = _env("HOLISTOR_IVA_CUENTA", default="")
+    env = holistor_settings().iva_cuenta
     if env:
         return env
     return role_code("iva", path)
@@ -93,14 +85,14 @@ def default_iva_cuenta(path: Optional[Path] = None) -> str:
 
 def default_mercaderia_cuenta(path: Optional[Path] = None) -> str:
     """Env pisa al plan. Sin env, alias MERC o descripción Mercaderías."""
-    env = _env("HOLISTOR_MERCADERIA_CUENTA", default="")
+    env = holistor_settings().mercaderia_cuenta
     if env:
         return env
     return role_code("mercaderia", path)
 
 
 def default_tipo_asiento() -> str:
-    return _env("HOLISTOR_TIPO_ASIENTO", default="HIVC")
+    return holistor_settings().tipo_asiento
 
 
 def parse_money(raw: Any) -> Decimal:

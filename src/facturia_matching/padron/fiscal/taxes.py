@@ -3,7 +3,6 @@ Padrón de impuestos desde view_padron_facturia_actualizado (ids_impuestos / imp
 El padrón histórico principal (rubro, diario, cuenta) sigue en DB_TABLE_NAME (vista vieja).
 """
 import json
-import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -37,6 +36,7 @@ from facturia_matching.infra.config import (
     DB_TABLE_NAME_TAXES,
     pg_connect,
 )
+from facturia_matching.infra.settings import padron_settings
 
 # account.tax purchase — ids históricos Dinner (solo fallback sin Odoo)
 # Fallback estático si no hay Odoo (dev offline). En runtime se arma desde account.tax.
@@ -91,7 +91,7 @@ def parse_ids_impuestos(raw: Any) -> List[int]:
 
 def _tax_padron_rows(limit: Optional[int] = None) -> List[Dict[str, Any]]:
     if limit is None:
-        limit = int(os.getenv("PADRON_TAX_LIMIT", "50000"))
+        limit = padron_settings().tax_limit
     with _pg_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             q = SQL(

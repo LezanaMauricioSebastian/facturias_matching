@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import miguitas_settings
 
 DEFAULT_BASE_URL = "https://sisp.miguitas.site"
 
@@ -58,14 +58,11 @@ class MiguitasClient:
         session: Optional[requests.Session] = None,
         timeout: Optional[float] = None,
     ):
-        self.base = _api_base(base_url or env_strip("MIGUITAS_BASE_URL"))
-        self.email = email if email is not None else env_strip("MIGUITAS_EMAIL")
-        self.password = password if password is not None else env_strip("MIGUITAS_PASSWORD")
-        raw_timeout = timeout if timeout is not None else env_strip("MIGUITAS_TIMEOUT", "30")
-        try:
-            self.timeout = float(raw_timeout)
-        except (TypeError, ValueError):
-            self.timeout = 30.0
+        cfg = miguitas_settings()
+        self.base = _api_base(base_url or cfg.base_url)
+        self.email = email if email is not None else cfg.email
+        self.password = password if password is not None else cfg.password
+        self.timeout = float(timeout) if timeout is not None else cfg.timeout
         self.session = session or requests.Session()
         self._token: Optional[str] = None
         self._lock = threading.Lock()

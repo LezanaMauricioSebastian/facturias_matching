@@ -13,7 +13,6 @@ rechace el archivo (fecha inválida / cuenta inexistente / valor negativo).
 
 from __future__ import annotations
 
-import os
 import secrets
 import threading
 import time
@@ -22,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter
 from fastapi.responses import Response
 
+from facturia_matching.infra.settings import mcp_settings
 from facturia_matching.mcp.oauth_as import sign_payload, verify_payload
 from facturia_matching.padron.holistor.holistor_asientos import (
     HOLISTOR_ASIENTO_COLUMNS,
@@ -145,8 +145,7 @@ def aviso_no_loop_por_mes(
 def _public_base() -> str:
     from facturia_matching.mcp.oauth_as import public_base_url
 
-    matching = (os.environ.get("FACTURIA_MATCHING_URL") or "").strip().rstrip("/")
-    return public_base_url(matching or "http://127.0.0.1:8080")
+    return public_base_url(mcp_settings().matching_url or "http://127.0.0.1:8080")
 
 
 def _sheet_rows(rows: Optional[List[Any]]) -> List[Dict[str, Any]]:

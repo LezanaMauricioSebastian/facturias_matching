@@ -28,14 +28,11 @@ from urllib.parse import quote
 
 from facturia_matching.facturia.erp_import_webhook import resolve_facturia_base_url
 from facturia_matching.infra.config import PROCESS_SCHEMA, resolve_process_schema
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import facturia_settings
 
 logger = logging.getLogger(__name__)
 
 # Env: plantilla HTTP opcional (fallback). Placeholders: {base}, {path}, {path_encoded}, …
-_FILE_URL_TEMPLATE_ENV = "FACTURIA_FILE_URL_TEMPLATE"
-_GCS_BUCKET_ENV = "FACTURIA_GCS_BUCKET"
-_DEFAULT_GCS_BUCKET = "facturias-sudata"
 
 # Extensiones que el panel "Ver factura" puede mostrar.
 _VIEWABLE_EXTS = {".pdf", ".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp"}
@@ -136,11 +133,11 @@ def archivo_paths_by_comprobante(
 
 
 def resolve_file_url_template() -> str:
-    return env_strip(_FILE_URL_TEMPLATE_ENV)
+    return facturia_settings().file_url_template
 
 
 def resolve_gcs_bucket() -> str:
-    return env_strip(_GCS_BUCKET_ENV) or _DEFAULT_GCS_BUCKET
+    return facturia_settings().gcs_bucket
 
 
 def is_staging_process_schema(process_schema: Optional[str] = None) -> bool:

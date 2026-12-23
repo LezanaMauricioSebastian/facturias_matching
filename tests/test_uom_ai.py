@@ -76,13 +76,7 @@ class TestUomAiSuggest(unittest.TestCase):
             {"FACTURIA_UOM_AI_ENABLED": "1", "DEEPSEEK_API_KEY": ""},
             clear=False,
         ):
-            with patch(
-                "facturia_matching.odoo.purchase_matching.uom_ai.env_strip",
-                side_effect=lambda k, d="": (
-                    "1" if k == "FACTURIA_UOM_AI_ENABLED" else ""
-                ),
-            ):
-                self.assertFalse(is_uom_ai_enabled())
+            self.assertFalse(is_uom_ai_enabled())
 
     def test_suggest_parses_deepseek_response(self):
         uoms = [

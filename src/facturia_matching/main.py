@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
@@ -14,16 +13,15 @@ from fastapi.staticfiles import StaticFiles
 
 from facturia_matching.api.routes import router
 from facturia_matching.infra.paths import CSS_DIR, HTML_DIR, JS_DIR
+from facturia_matching.infra.settings import check_settings, mcp_settings
 from facturia_matching.mcp.holistor_download import router as holistor_download_router
 
 logger = logging.getLogger(__name__)
 
-_mcp_http = (os.environ.get("FACTURIA_MCP_HTTP") or "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-    "on",
-)
+for _issue in check_settings():
+    logger.warning("config: %s", _issue)
+
+_mcp_http = mcp_settings().http
 _mcp_asgi: Any = None
 _mcp_session_manager: Any = None
 
