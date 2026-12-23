@@ -22,6 +22,7 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | Archivo | Qué cubre |
 |---------|-----------|
 | `test_fac_amounts.py` | `core/amounts.py` — parseo montos FacturIA, híbridos `350.0,00`, decimales US vs miles, `format_fac_amount_for_ui` |
+| `test_arca_empty_items.py` | ARCA/`items: []`: Factura A precio = subtotal; B y tique 109 precio = total; ítems reales no se pisan; backfill de conversión solo si qty/precio vacíos |
 | `test_comprobante_tax.py` | `core/comprobante_tax.py` — modos, totales, JSON es-AR en `__fac_iva_montos` |
 | `test_tax_pipeline.py` | Pipeline fiscal end-to-end en Python |
 | `test_iva_tax_resolve.py` | Resolución IVA → tax id; remapeo padrón Dinner → Aliare |
@@ -29,12 +30,13 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_amounts_js_parity.py` | Paridad `parse_amount_loose` / `toNumberLoose`, `missing_fac_otros_assignments` y total de fila (`line_base` vs `computeRowTotal`). JS: `tests/js/amountsParity.test.mjs` |
 | `test_process_conversions.py` | Guardar/cargar conversiones; `infer_otro_impuesto_indices`; strip slots otros impuestos legacy |
 | `test_soft_delete.py` | `get_process` ignora `deleted_at`; mismo `process_number` en varias empresas → `AmbiguousProcessError` / HTTP 409 |
-| `test_saved_row_remap.py` | Remap de IDs al recargar conversión |
+| `test_saved_row_remap.py` | Remap de IDs al recargar conversión; CUIT de factura pisa partner guardado con otro CUIT |
+| `test_partner_cuit_match.py` | CUIT Odoo gana; fuzzy no cruza a otro CUIT; lookup live suma el contacto al catálogo |
 | `test_odoo_catalog.py` | Maps de catálogo, resolve por nombre |
 | `test_odoo_cold_path.py` | Single-flight `get_catalog`, stale-while-revalidate tras TTL, cache fresco + `force` sin probe/refresh (regresión 262 tras 269), Context copiado por worker del fetch paralelo (evita `already entered`), cache taxes por profile, uid auth cache, tope OCs en enrich |
 | `test_odoo_api.py` | Helpers XML-RPC (mock) |
 | `test_odoo_import_grouping.py` | Agrupación, validación, `build_move_vals`, NC → `in_refund`, due date. Ver [import-odoo/testing.md](import-odoo/testing.md). |
-| `test_odoo_import_taxes.py` | tax_ids, IIBB, montos esperados, reapply tax amounts |
+| `test_odoo_import_taxes.py` | tax_ids, IIBB, montos esperados, reapply tax amounts, reapply de precio sin purchase (Sudata / Odoo 19) |
 | `test_odoo_import_purchase.py` | Vínculo OC, reapply precio/cantidad, overwrite precio OC, batch write |
 | `test_purchase_matching_uom.py` | Qty/UM, scaling, aliases, modelo Odoo 19 |
 | `test_purchase_matching_oc.py` | Matching OC, búsqueda bajo demanda, enrich/select/rematch, Sin OC |
@@ -44,15 +46,19 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_padron_taxes_iibb.py` | Impuestos padrón, IIBB, percepciones |
 | `test_concept_ai.py` | Concepto/Categoría Excel vía DeepSeek + parse historial Gastos |
 | `test_holistor_asientos.py` | Asiento resumen Holistor (balance Debe/Haber, padrón, XLSX Validar: fecha Excel / cuenta sin puntos / montos ≥ 0; roundtrip link descarga) |
+| `test_number_format.py` | Formato de números FacturIA (`settings` por empresa) en Holistor: separadores, lectura MySQL, preview de asiento. JS: `tests/js/numberFormat.test.mjs` (grilla matching) |
 | `test_template_sheet_memory.py` | Forma de pago por producto desde conversiones de plantilla (130→143 Panificados/Mercado Pago) |
+| `test_template_entrega.py` | Entrega por template: una fila por factura en Gastos, Coincidir con, CUIT de la factura gana al nombre OCR |
 | `test_options_otros_impuestos.py` | Opciones otros impuestos desde Odoo (filtro + extras dinámicos purchase incl. IVA; alias Perc Gananc/IVA) |
-| `test_db_resolve.py` / `test_infra_db_resolve.py` | Resolución nombre DB Postgres/MySQL |
+| `test_db_resolve.py` / `test_infra_db_resolve.py` | Resolución nombre DB Postgres/MySQL; `connection_timeout` en el connect |
+| `test_mysql_pool.py` | Reuso de conexión MySQL, descarte si murió, reintento de timeout, corte corto tras fallo, y 503 si `get_process` no conecta |
 | `test_routes_odoo_cloud.py` | Rutas con perfil sudata / odoo_cloud |
 | `test_rubro_profile.py` | Columnas rubro según perfil |
 | `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
 | `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
 | `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login/re-login/`403`, match proveedor seguro, alícuotas (neto inflado vs total, No gravado), categoría/centro (memoria → historial → fuzzy → AI), upsert `miguitas_gasto_memory` al importar, validaciones, dedupe, `confirm`, `MIGUITAS_EMPRESAS`, callback FacturIA |
 | `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
+| `test_mcp_oauth.py` | OAuth MCP: PKCE, login FacturIA, `PUBLIC_BASE_URL`, audience dual Cloud Run / dominio público, logs 401, `resource_name` FacturIA MCP |
 
 ### Integración
 
@@ -88,6 +94,7 @@ npm run test:js
 | `tests/js/filterOptions.test.mjs` | Combobox: tokens + CUIT (`gordo dan alan` → `GORDON DAN ALAN`) |
 | `tests/js/ivaOtrosExclusion.test.mjs` | Otros Impuestos oculta solo la alícuota ya elegida en Impuesto IVA (`IVA 21%` / `VAT 10.5%`); `IVA Adicional` y percepciones quedan |
 | `tests/js/partnersMerge.test.mjs` | Catálogo Proveedor: upsert remoto + poda de fantasmas cuando el search live está completo |
+| `tests/js/miguitasPreviewRemove.test.mjs` | Miguitas: al borrar la última línea el comprobante sale del preview y sigue oculto tras recalcular |
 | `tests/js/loadFixtures.mjs` | Carga `tax_scenarios.json` (helper, no test) |
 | `tests/js/exportTotals.mjs` | Script CLI para paridad Python/JS (`node tests/js/exportTotals.mjs`) |
 
@@ -126,6 +133,7 @@ Uso típico de diagnóstico cuando el matching falla en un proveedor o rubro.
 | Matching OC | `test_purchase_matching_{uom,oc,match}.py` |
 | Nueva ruta API | `test_routes_odoo_cloud.py` o test dedicado con `TestClient` |
 | Remap conversión | `test_saved_row_remap.py` |
+| Matching proveedor por CUIT (rank 0 / no cruzar empresas) | `test_partner_cuit_match.py`, `test_saved_row_remap.py` |
 
 ---
 

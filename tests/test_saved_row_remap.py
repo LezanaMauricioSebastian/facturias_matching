@@ -32,6 +32,14 @@ def _aliare_catalog():
 
 
 class TestRemapSavedRowsToCatalog(unittest.TestCase):
+    def setUp(self):
+        patcher = patch(
+            "facturia_matching.odoo.catalog.find_partner_by_cuit",
+            return_value=None,
+        )
+        self.mock_find_cuit = patcher.start()
+        self.addCleanup(patcher.stop)
+
     @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
     @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
     def test_remaps_partner_id_by_cuit_from_other_tenant(self, mock_match, mock_catalog):
@@ -218,6 +226,73 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.assertEqual(out[0]["journal_id"], "22")
         self.assertEqual(out[0]["x_studio_category"], "9")
         self.assertEqual(out[0]["invoice_line_ids/account_id"], "200")
+
+    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    def test_cuit_live_lookup_beats_fuzzy_other_supplier(self, mock_match, mock_catalog):
+        """CUIT de Demo Limpieza no puede quedar en LA MADRID aunque sea el único del catálogo."""
+        catalog = {
+            "proveedores": [
+                {"id": 27365, "name": "LA MADRID S.R.L.", "vat": "30710552602"},
+            ],
+            "partner_cuit_to_id": {"30710552602": 27365},
+            "journals": [],
+            "rubros": [],
+            "cuentas": [],
+            "document_types": [],
+            "productos": [],
+            "maps": {"document_type_labels": {}, "accounts": {}},
+        }
+        mock_catalog.return_value = (catalog, True)
+        mock_match.return_value = ("", "", "", "", 0.0)
+        self.mock_find_cuit.return_value = {
+            "id": 28509,
+            "name": "Proveedor Demo Limpieza S.R.L.",
+            "vat": "30123456781",
+        }
+        rows = [
+            {
+                "__comprobante_idx": 1,
+                "partner_id": "27365",
+                "Nombre de Proveedor": "PROVEEDOR DEMO LIMPIEZA S.R.L.",
+                "CUIT": "30123456781",
+            }
+        ]
+        out = remap_saved_rows_to_catalog(rows)
+        self.assertEqual(out[0]["partner_id"], "28509")
+        self.assertTrue(
+            any(str(p.get("id")) == "28509" for p in catalog["proveedores"])
+        )
+
+    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    def test_clears_saved_partner_when_cuit_belongs_to_other_company(
+        self, mock_match, mock_catalog
+    ):
+        catalog = {
+            "proveedores": [
+                {"id": 27365, "name": "LA MADRID S.R.L.", "vat": "30710552602"},
+            ],
+            "partner_cuit_to_id": {"30710552602": 27365},
+            "journals": [],
+            "rubros": [],
+            "cuentas": [],
+            "document_types": [],
+            "productos": [],
+            "maps": {"document_type_labels": {}, "accounts": {}},
+        }
+        mock_catalog.return_value = (catalog, True)
+        mock_match.return_value = ("", "", "", "", 0.0)
+        rows = [
+            {
+                "__comprobante_idx": 1,
+                "partner_id": "27365",
+                "Nombre de Proveedor": "PROVEEDOR DEMO LIMPIEZA S.R.L.",
+                "CUIT": "30123456781",
+            }
+        ]
+        out = remap_saved_rows_to_catalog(rows)
+        self.assertEqual(out[0]["partner_id"], "")
 
 
 if __name__ == "__main__":

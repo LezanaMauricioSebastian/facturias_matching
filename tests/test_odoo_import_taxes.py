@@ -784,6 +784,73 @@ class TestOdooImport(unittest.TestCase):
         self.assertLess(contexts.index("tax_ids"), len(contexts) - 1)
         self.assertEqual(contexts[contexts.index("tax_ids") + 1 :], ["precio"])
 
+    @patch("facturia_matching.odoo.import_.sync.apply_purchase_order_price_overwrites", return_value=([], []))
+    @patch("facturia_matching.odoo.import_.sync._apply_tax_line_amount_overwrites")
+    @patch("facturia_matching.odoo.import_.sync._batch_write_move_lines")
+    @patch("facturia_matching.odoo.import_.sync.plan_product_price_quantity_reapply")
+    @patch("facturia_matching.odoo.import_.sync.plan_purchase_line_updates", return_value=([], []))
+    @patch("facturia_matching.odoo.import_.sync.plan_line_tax_updates", return_value=([], []))
+    @patch("facturia_matching.odoo.import_.sync.plan_product_line_content_updates", return_value=([], []))
+    @patch("facturia_matching.odoo.import_.sync._get_move_product_lines")
+    @patch("facturia_matching.odoo.import_.sync._ensure_move_line_maturity")
+    @patch("facturia_matching.odoo.import_.sync._move_line_supports_purchase_link", return_value=False)
+    @patch("facturia_matching.odoo.import_.sync.odoo_execute_kw_with_config")
+    def test_sync_reapplies_price_without_purchase_link(
+        self,
+        mock_odoo,
+        _purchase_ok,
+        _maturity,
+        mock_product_lines,
+        _content_plan,
+        mock_tax_plan,
+        mock_po_plan,
+        mock_price_reapply,
+        mock_batch_write,
+        mock_apply_tax,
+        mock_po_price,
+    ):
+        """Sudata / Odoo 19: sin purchase, igual hay que restaurar el precio UI."""
+        from facturia_matching.odoo.import_.sync import sync_move_taxes_from_group
+
+        mock_odoo.return_value = [
+            {
+                "id": 1,
+                "name": "BILL/1",
+                "state": "draft",
+                "l10n_latam_document_number": "00001-00000001",
+                "invoice_origin": False,
+                "invoice_date": "2026-04-01",
+                "invoice_date_due": "2026-04-16",
+            }
+        ]
+        mock_product_lines.return_value = [
+            {"id": 10, "name": "Item", "tax_ids": [65], "price_unit": 0.0, "product_id": [7, "Prod"]}
+        ]
+        mock_price_reapply.return_value = (
+            [{"line_id": 10, "line_name": "Item", "write_vals": {"price_unit": 150.0}}],
+            [],
+        )
+        mock_batch_write.return_value = [{"line_id": 10}]
+        mock_apply_tax.return_value = ([], [], {})
+
+        group = [
+            {
+                "iva_pct": "21",
+                "invoice_line_ids/name": "Item",
+                "invoice_line_ids/price_unit": "150",
+                "invoice_line_ids/product_id": "7",
+            }
+        ]
+        sync_move_taxes_from_group({}, 1, group)
+
+        mock_po_plan.assert_not_called()
+        mock_po_price.assert_not_called()
+        self.assertEqual(mock_price_reapply.call_count, 2)
+        self.assertEqual(mock_apply_tax.call_count, 1)
+        contexts = [c.kwargs.get("context") for c in mock_batch_write.call_args_list]
+        self.assertEqual(contexts.count("precio"), 2)
+        self.assertEqual(contexts[-1], "precio")
+
     @patch("facturia_matching.odoo.import_.taxes._trigger_product_line_tax_recompute")
     @patch("facturia_matching.odoo.import_.taxes.odoo_execute_kw_with_config")
     @patch("facturia_matching.odoo.import_.taxes._get_move_tax_lines")

@@ -132,7 +132,7 @@ flowchart TB
 |---------|----------------|
 | Entender el flujo completo | [pipeline.md](pipeline.md) |
 | Arreglar IVA / IIBB en Odoo | [impuestos.md](impuestos.md), [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
-| Arreglar precio tras vincular OC o sobreescribir precio de la orden | [purchase-oc.md](purchase-oc.md), `planning.plan_product_price_quantity_reapply`, `purchase.apply_purchase_order_price_overwrites` |
+| Arreglar precio tras vincular OC, asignar producto en Odoo 19, o sobreescribir precio de la orden | [purchase-oc.md](purchase-oc.md), `planning.plan_product_price_quantity_reapply`, `purchase.apply_purchase_order_price_overwrites` |
 | OC no aparece / botón dinámico / Sin OC | [purchase-oc.md](purchase-oc.md#filtro-de-ocs-en-matching), `purchase_matching.search_oc_candidates_for_comprobante`, `rematch_comprobante_purchase` |
 | Duplicados / ref / latam doc number | `create._find_existing_move`, [modulos.md](modulos.md#createpy) |
 | Fecha límite en apuntes AP/AR | `taxes._ensure_move_line_maturity`, [impuestos.md](impuestos.md#fecha-límite-date_maturity) |

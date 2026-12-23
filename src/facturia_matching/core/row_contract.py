@@ -35,6 +35,7 @@ KEY_IVA_MONTO = "iva_monto"
 
 # Montos FacturIA
 KEY_FAC_SUBTOTAL = "__fac_subtotal"
+KEY_FAC_TOTAL = "__fac_total"
 KEY_FAC_IVA_MONTO = "__fac_iva_monto"
 KEY_FAC_IVA_MONTOS = "__fac_iva_montos"
 KEY_FAC_IVA_MONTO_MANUAL = "__fac_iva_monto_manual"

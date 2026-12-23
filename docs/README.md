@@ -83,11 +83,14 @@ Usuario ingresa process_number
   → GET /api/proceso/{n}
     → load_process_rows() [persistence/process_conversions.py]
       → ¿hay conversión guardada? → remap_saved_rows_to_catalog()
+        (CUIT de la factura; lookup live si el contacto no está en cache)
       → si no → parse_process_json() [core/process.py]
         → get_process() [MySQL]
         → get_catalog() [odoo/catalog.py]
+        → CUIT de factura → partner (live si falta en catálogo)
         → match_proveedor() [padron/postgres.py]
         → apply_padron_taxes_to_row() [padron/taxes.py]
+        → si items[] vacío (ARCA): 1 línea, precio = subtotal (A) o total (B/109)
         → enrich_rows_with_purchase_data() [odoo/purchase_matching/]
     → build_output_rows() [core/process.py]
   → UI renderiza tabla + pies de comprobante
@@ -103,6 +106,8 @@ El parámetro `odoo_profile` (query, body o `perfil`) cambia tenant, padrón y c
 | `default` / Dinner | Odoo on-prem Dinner | Postgres | No |
 | `aliare` | Tenant Aliare | Odoo → Postgres | Sí (catálogo: todos los contactos, no solo `supplier_rank`) |
 | `sudata` | Odoo Cloud Sudata (`odoo_cloud=1`) | Odoo → Postgres | Sí |
+
+Catálogo de Proveedor en Dinner/Sudata: `supplier_rank > 0` **o** contacto con CUIT. Un proveedor de factura con `supplier_rank = 0` (p. ej. Demo Limpieza) entra al listado y al matching por CUIT. El CUIT de la factura gana; un fuzzy de nombre no asigna otro CUIT. Si el CUIT no está en el cache, se busca live en Odoo.
 
 Contexto por request: `odoo/request_context.py` + `odoo/env.py`.
 

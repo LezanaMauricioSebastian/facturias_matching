@@ -14,7 +14,7 @@ No reemplaza OCR de FacturIA ni el pipeline de impuestos. Llama la API REST de e
 | `holistor` | `armar_asiento_holistor` | `POST /api/padron-excel/holistor/asientos` (arma el Excel y deja el link) |
 | `miguitas` | `import_miguitas` | `POST /api/miguitas/import` (alta por API en Miguitas Gastos). Flujo propio, ver abajo |
 
-Si `destination` viene vacío, `preview_invoice_match` no crea `preview_id` de cierre: trae una **tabla de datos reales** (`summary.tabla_markdown`: fecha, proveedor, tipo, neto, IVA, total, cuenta) más las cuatro opciones (Odoo, CSV, planilla, Holistor). Default `vista=mes` (secciones Enero/Febrero… con filas dentro de cada mes). `vista=plano` = tabla estilo CSV de todos juntos. PROHIBIDO reemplazar por un conteo por mes. Mostrá la tabla y preguntá destino. No asumas Odoo ni Holistor, tampoco en ARCA. Si el contador ya dijo el destino en el pedido, pasalo directo (igual mostrá la tabla antes de cerrar). Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
+Si `destination` viene vacío, `preview_invoice_match` no crea `preview_id` de cierre: trae una **tabla de datos reales** (`summary.tabla_markdown`: fecha, proveedor, tipo, neto, IVA, total, cuenta) más las cuatro opciones (Odoo, CSV, planilla, Holistor). Los montos de esa tabla, y las líneas Debe/Haber del asiento Holistor, usan el formato de números de la empresa (Ajustes de FacturIA; tabla `settings`). Default `vista=mes` (secciones Enero/Febrero… con filas dentro de cada mes). `vista=plano` = tabla estilo CSV de todos juntos. PROHIBIDO reemplazar por un conteo por mes. Mostrá la tabla y preguntá destino. No asumas Odoo ni Holistor, tampoco en ARCA. Si el contador ya dijo el destino en el pedido, pasalo directo (igual mostrá la tabla antes de cerrar). Miguitas no pasa por `preview_invoice_match`: se usa solo cuando el contador lo pide.
 
 ### Miguitas Gastos
 
@@ -100,7 +100,7 @@ Sin `confirmation_token` válido, los tools de cierre de Odoo/CSV/planilla **no 
 
 Holistor: el pedido ya es el OK — **no** usa `confirm_invoice_preview`. Tras `preview_invoice_match(destination=holistor)` el cierre es **una sola** `armar_asiento_holistor(preview_id=…)` **sin** `year_month`: todos los meses del preview van en un único XLSX (varios asientos / fechas / números; Holistor los separa al importar) y un solo `download_url` **corto** (`/api/holistor/asientos/d/{short_id}`). `year_month=YYYY-MM` solo si el contador pide un mes explícito. El tool acepta `preview_id` (recomendado) o `confirmation_token` legado. Devuelve las líneas, `decir` y `download_url`. El chat dice que el asiento está armado y muestra **solo** el markdown `[Descargar Excel](url_corta)` — nunca la URL cruda. Regla de lenguaje: la palabra "download" / "descargar" solo aparece al dar ese link; en cualquier otro momento se habla de "armar el asiento". Hay un solo nombre de tool, `armar_asiento_holistor`, sin alias. El click **Importar** en Holistor SaaS sigue siendo manual. Al contador no se le nombran tools ni `needs_empresa` / `needs_plan`: si falta el plan, se le pregunta cuál de la lista (`decir`).
 
-ARCA no manda al link de subida: `start_arca_process` devuelve el `process_number` enseguida (`wait_seconds=0`) y **no** pide el destino todavía. En ese momento el proceso **no** está listo: el OCR puede seguir. Orden: listo/reused → `preview_invoice_match` **sin** `destination` (resumen + menú) → el contador elige → preview con destino → cierre. Si FacturIA ya lo marcó `success`, no hay que esperar: preview sin destino (salvo que el destino ya venga en el pedido). Holistor solo si el contador lo elige; ahí sí, en el mismo turno, preview → **una** `armar_asiento_holistor(preview_id=…)` sin `year_month` (sin confirm). Si ya hay un proceso `success` con facturas para el mismo CUIT y fechas, el tool lo reutiliza y no vuelve a abrir AFIP. Un fallo reciente (login de AFIP por timeout) vuelve `ok: false` con el error: no es un período vacío y no se crea otro proceso. El preview de un proceso fallido devuelve `use_process_number` cuando existe ese success. Con destino Odoo el preview usa las filas del matching (las de la pantalla: proveedor y diario ya resueltos). Si el matching no tiene el proceso, usa el listado de FacturIA. Excel y Holistor siguen con el listado y solo caen al matching si ahí no hay facturas. En Cloud Run `FACTURIA_MATCHING_URL` es `http://127.0.0.1:8080` (el mismo proceso): lectura, conversión, import, CSV, planilla, Holistor y búsquedas van en proceso, no por HTTP, porque un request al propio worker se queda en read timeout y no es FacturIA. Con destino Holistor, el pedido ya es el OK: no se le pregunta por cuentas, CUIT ni tipo. Sin padrón el neto va a Mercaderías. Factura B con subtotal e IVA en 0 no es un error.
+ARCA no manda al link de subida: `start_arca_process` devuelve el `process_number` enseguida (`wait_seconds=0`) y **no** pide el destino todavía. En ese momento el proceso **no** está listo: el OCR puede seguir. Orden: listo/reused → `preview_invoice_match` **sin** `destination` (resumen + menú) → el contador elige → preview con destino → cierre. Si FacturIA ya lo marcó `success`, no hay que esperar: preview sin destino (salvo que el destino ya venga en el pedido). Holistor solo si el contador lo elige; ahí sí, en el mismo turno, preview → **una** `armar_asiento_holistor(preview_id=…)` sin `year_month` (sin confirm). Si ya hay un proceso `success` con facturas para el mismo CUIT y fechas, el tool lo reutiliza y no vuelve a abrir AFIP. Un fallo reciente (login de AFIP por timeout) vuelve `ok: false` con el error: no es un período vacío y no se crea otro proceso. El preview de un proceso fallido devuelve `use_process_number` cuando existe ese success. Con destino Odoo el preview usa las filas del matching (las de la pantalla: proveedor y diario ya resueltos). Si el matching no tiene el proceso, usa el listado de FacturIA. Excel y Holistor siguen con el listado y solo caen al matching si ahí no hay facturas. En Cloud Run `FACTURIA_MATCHING_URL` es `http://127.0.0.1:8080` (el mismo proceso): lectura, conversión, import, CSV, planilla, Holistor y búsquedas van en proceso, no por HTTP, porque un request al propio worker se queda en read timeout y no es FacturIA. Con destino Holistor, el pedido ya es el OK: no se le pregunta por cuentas, CUIT ni tipo. Sin padrón el neto va a Mercaderías. Factura B con subtotal e IVA en 0 no es un error. El listado FacturIA (`rows_from_facturia_record`) sigue armando una fila por factura ARCA con precio = total para la tabla de preview. El preview Odoo usa las filas del matching: si `items` viene vacío, esas filas traen cantidad 1 y precio = subtotal en A (IVA aparte) o precio = total en B, igual que la pantalla.
 
 `csv` y `planilla` son el mismo id interno `excel`, con distinto cierre: `csv` (y `excel` / `pepe`) → `export_csv`; `planilla` (y `sheet` / `sheets`) → `append_gastos_sheet`. El menú muestra las cuatro opciones. `normalize_destination` solo acepta `odoo`, `excel` y `holistor`; `csv` y `planilla` los resuelve `parse_destination_choice`.
 
@@ -187,7 +187,8 @@ Env:
 | `FACTURIA_MCP_TRANSPORT` | `stdio` | `stdio` \| `streamable-http` |
 | `FACTURIA_MCP_HTTP` | off | `1` → monta MCP en el FastAPI en `/mcp` (Claude web / ChatGPT) |
 | `FACTURIA_MCP_OAUTH` | off | `1` → OAuth 2.1 + login FacturIA (recomendado para Claude web) |
-| `FACTURIA_MCP_PUBLIC_URL` | request host | Issuer OAuth y base de `download_url` (Cloud Run: URL del servicio). Si falta, el link usa `FACTURIA_MATCHING_URL` |
+| `PUBLIC_BASE_URL` | — | Issuer OAuth / CIMD y `WWW-Authenticate` cuando el MCP se ve detrás de un proxy (p. ej. `https://facturia.sudata.co`). Sin barra final. Si falta, se usa `FACTURIA_MCP_PUBLIC_URL` y si no el host del request |
+| `FACTURIA_MCP_PUBLIC_URL` | request host | Alias legado del issuer y base de `download_url` (Cloud Run: URL del servicio). Si falta, el link usa `FACTURIA_MATCHING_URL` |
 | `FACTURIA_MCP_BEARER` | — | Bearer estático opcional; con OAuth también se acepta como escape |
 | `FACTURIA_FIREBASE_API_KEY` | cliente web de FacturIA | Botón Google en `/oauth/authorize`. `off` lo oculta. El resto (`AUTH_DOMAIN`, `PROJECT_ID`, `APP_ID`) usa el mismo proyecto `facturias` si no se setea |
 | `FACTURIA_MCP_HOST` / `PORT` / `PATH` | `0.0.0.0` / `8081` / `/mcp` | Solo transporte standalone `streamable-http` |
@@ -239,7 +240,8 @@ Deploy:
 FACTURIA_MCP_HTTP=1 FACTURIA_MCP_OAUTH=1 \
 FACTURIA_MATCHING_URL=http://127.0.0.1:8080 \
 FACTURIA_MCP_SECRET=<secreto> \
-FACTURIA_MCP_PUBLIC_URL=https://<tu-matching-ui>
+PUBLIC_BASE_URL=https://facturia.sudata.co \
+FACTURIA_MCP_PUBLIC_URL=https://<tu-cloud-run>
 ```
 
 1. Endpoint del connector: `https://facturia.sudata.co/mcp/` (Streamable HTTP; barra final). Ese host es la app PHP de FacturIA: hay que proxear al Cloud Run del matching-ui estas rutas, sin quitar el resto del sitio:
@@ -247,8 +249,8 @@ FACTURIA_MCP_PUBLIC_URL=https://<tu-matching-ui>
    - `/.well-known/oauth-protected-resource`
    - `/.well-known/oauth-authorization-server`
    - `/oauth/`
-   Hasta que ese proxy exista, Claude sigue usando la URL de Cloud Run. `deploy.sh` no pisa `FACTURIA_MCP_PUBLIC_URL` si ya viene seteada (el issuer OAuth tiene que ser el host que ve Claude).
-2. **Claude.ai** → Customize → Connectors → Add custom connector → URL `https://facturia.sudata.co/mcp/` → **OAuth** (no “sin inicio de sesión”).
+   Hasta que ese proxy exista, Claude sigue usando la URL de Cloud Run. Con `PUBLIC_BASE_URL=https://facturia.sudata.co`, `/.well-known/*`, el metadata de autorización y `WWW-Authenticate` publican ese host **sin** reescritura regex en Cloudflare. `POST /mcp` acepta el `aud` de `PUBLIC_BASE_URL/mcp` y también el de la URL directa `*.run.app/mcp`, para que ambos conectores sigan operativos. Un 401 en `/mcp` deja en el log `mcp oauth 401 reason=…` (`missing_token`, `expired`, `invalid_signature`, `audience_mismatch`, …) sin el token. `deploy.sh` no pisa `FACTURIA_MCP_PUBLIC_URL` si ya viene seteada; `PUBLIC_BASE_URL` hay que pasarla en el deploy (`--set-env-vars` reemplaza el bloque).
+2. **Claude.ai** → Customize → Connectors → Add custom connector → URL `https://facturia.sudata.co/mcp/` → **OAuth** (no “sin inicio de sesión”). El nombre publicado del conector es **FacturIA MCP** (`resource_name` en el metadata RFC 9728). Claude a veces autocompleta el campo Name a partir del host (`facturia.sudata.co` → “Sudata MCP”); si pasa, se puede renombrar al agregar o después.
 3. Al conectar, Claude abre `/oauth/authorize`. Esa pantalla copia el login de FacturIA (Google, usuario, contraseña, Mostrar, Recordarme). La contraseña se valida contra `POST /login`. Google usa el mismo cliente Firebase que el login de FacturIA y `POST /api/auth/googlePostLogin`. Recordarme manda `remember=1`. El host que abre Claude tiene que estar en los dominios autorizados de Firebase Auth: `facturia.sudata.co` ya lo está. Si el conector entra por la URL de Cloud Run (`*.run.app`), hay que agregar ese dominio en la consola de Firebase; si no, el botón de Google avisa y la contraseña sigue funcionando. Una cuenta de Google sin usuario en FacturIA no abre sesión (`REGISTER_REQUIRED`).
 
 **odoo-dev:** `./deploy.sh --dev` setea `FACTURIA_MCP_OAUTH=1` por defecto.
@@ -259,7 +261,7 @@ https://odoo-dev-5weh2lz2hq-rj.a.run.app/mcp/
 
 Metadata útiles:
 
-- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-protected-resource` (`resource_name`: **FacturIA MCP**)
 - `/.well-known/oauth-authorization-server` (`logo_uri` → `/favicon.png`, el ícono del login de FacturIA)
 - `/oauth/authorize` · `/oauth/token` · `/oauth/register`
 
@@ -302,7 +304,7 @@ facturia-mcp
 | `mcp/oauth_as.py` | AS: PKCE, DCR/CIMD, tokens firmados, login FacturIA |
 | `mcp/oauth_routes.py` | `/oauth/authorize|token|register` |
 
-Tests: `tests/test_mcp_confirm.py`, `tests/test_mcp_destinations.py`, `tests/test_mcp_edit_lines.py`, `tests/test_mcp_oauth.py`, `tests/test_mcp_upload.py`.
+Tests: `tests/test_mcp_confirm.py`, `tests/test_mcp_destinations.py`, `tests/test_mcp_edit_lines.py`, `tests/test_mcp_oauth.py` (`PUBLIC_BASE_URL`, audience dual Cloud Run / dominio público, logs 401), `tests/test_mcp_upload.py`.
 
 ## Prompt corto (contador)
 

@@ -35,7 +35,7 @@ python -m unittest discover -s tests -p 'test_*.py'
 | `test_odoo_import_grouping.py` | Agrupación, validación, `build_move_vals`, NC → `in_refund`, due date / maturity |
 | `test_odoo_import_target_state.py` | `target_state=posted` llama `action_post` solo tras sync ok; `draft` no publica |
 | `test_catalog_create.py` | Alta Aliare: partner con nombre + CUIT; UM Unidades |
-| `test_odoo_import_taxes.py` | `tax_ids`, montos esperados, IIBB, reapply de tax amounts, `ensure_missing_tax_lines` |
+| `test_odoo_import_taxes.py` | `tax_ids`, montos esperados, IIBB, reapply de tax amounts, `ensure_missing_tax_lines`, reapply de precio sin purchase (Sudata / Odoo 19) |
 | `test_odoo_import_purchase.py` | Vínculo OC, sanitize/dedupe, planes product/purchase, reapply precio/cantidad, overwrite precio OC, batch write |
 | `test_purchase_matching_uom.py` | Qty/UM, scaling, aliases, `TestUomOdoo19Model` |
 | `test_purchase_matching_oc.py` | Candidatos OC bajo demanda (**todas** las OC del partner), enrich/select/rematch, Sin OC, score soft |
@@ -163,6 +163,8 @@ assert updates[0]["new_tax_ids"] == [63, 27]
 | Perc IVA/Interno en otras líneas, Dinner (slots 1ª fila sin label) | `test_collect_expected_otros_unlabeled_slots_map_to_line_labels` | [impuestos.md](impuestos.md) |
 | Interno en 1ª fila no oculta IIBB (Dinner) | `keeps IIBB in pie when first row selects Impuesto Interno`, `test_collect_expected_interno_on_iibb_slot_does_not_steal_iibb_amount` | [iva-y-import-odoo.md](../iva-y-import-odoo.md) |
 | Precio tras OC | `test_plan_product_price_quantity_reapply_po_price_differs` | [purchase-oc.md](purchase-oc.md) |
+| Precio UI en tenant sin purchase (Sudata / Odoo 19) | `test_sync_reapplies_price_without_purchase_link` | [iva-y-import-odoo.md](../iva-y-import-odoo.md#precio-en-odoo-19-al-asignar-producto-sudata) |
+| Proveedor Coincidir con CUIT gana al nombre OCR | `test_cuit_match_uses_invoice_cuit_despite_other_razon_social`, `test_cuit_match_beats_listed_name_when_suggest_on`, `test_cuit_miss_falls_back_to_invoice_name` en `tests/test_template_entrega.py` | [api.md](../api.md#entrega-por-template) |
 | UM tras match | `test_build_line_command_includes_matched_product_uom`, `test_plan_product_price_quantity_reapply_restores_uom`, `test_apply_uom_scaling_kg_collision_uses_target_category`, `test_apply_uom_scaling_oc_custom_pack_from_kg_invoice`, `test_match_invoice_row_oc_uses_product_purchase_uom_not_po_line` | [purchase-oc.md](purchase-oc.md#unidad-de-medida-um) |
 | UM elegida a mano | `test_list_uoms_for_product_same_category`, `test_apply_product_uom_to_row_explicit_uom_id_rescales`, `test_apply_product_uom_to_row_rejects_out_of_category_uom`, `test_enrich_preserves_saved_manual_uom_on_reload`, `test_match_invoice_row_keeps_confirmed_product_and_saved_uom` | [purchase-oc.md](purchase-oc.md#unidad-de-medida-um) |
 | Remap no pisa diario/rubro/cuenta válidos | `test_keeps_valid_journal_rubro_account_despite_padron` | [arquitectura.md](../arquitectura.md) |
@@ -190,6 +192,7 @@ assert updates[0]["new_tax_ids"] == [63, 27]
 | Montos otros impuestos en multi-línea | `hides otros impuestos monto columns in multi-line` en `tests/js/solo_encabezado.test.mjs` | [guia-usuario.md](../guia-usuario.md) |
 | IVA ya elegido no se repite en Otros Impuestos | `IVA 21% and VAT 21% match pct 21` y `clears the chosen rate on every line and keeps FacturIA amounts` en `tests/js/ivaOtrosExclusion.test.mjs` | [guia-usuario.md](../guia-usuario.md) |
 | 1 línea sin pie / multi con pie; proceso puede mezclar; Vista unificada automática si todos son 1 línea; tilde global Solo encabezado aplica a todas; colapso pisa IVA FacturIA y destildar restaura líneas | `renderFooterHtml` + `proceso line mode` + `applySoloEncabezadoToAll` + `overwrites stale line IVA` + `expand restores` en `solo_encabezado.test.mjs`; `allows mixed…` en `validateRows.test.mjs`; `test_validate_allows_mixed_one_line_and_multi_line` | [guia-usuario.md](../guia-usuario.md#solo-encabezado--1-línea) |
+| ARCA `items: []`: A precio = subtotal; B/109 precio = total; no pisar ítems reales | `test_parse_factura_a_empty_items_uses_subtotal_keeps_iva`, `test_parse_factura_b_empty_items_uses_total_iva_zero`, `test_parse_invoice_with_items_keeps_item_prices` en `tests/test_arca_empty_items.py` | [iva-y-import-odoo.md](../iva-y-import-odoo.md#comprobantes-arca-sin-ítems-subtotal--0) |
 
 ---
 

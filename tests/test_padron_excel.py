@@ -244,6 +244,147 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(out["sheet_title"], "Proveedores")
         self.assertEqual(out["values"], ["Mes", "Sucursal", "Proveedores", "CUIT"])
         self.assertEqual(out["count"], 4)
+        self.assertEqual(out["header_row"], 1)
+
+    def test_fetch_first_row_banner_uses_real_headers(self):
+        """Row 1 is a title band; row 2 is the header, including a repeated name."""
+        from unittest.mock import patch
+
+        from facturia_matching.padron import google_sheets as gs
+
+        meta = {
+            "spreadsheet_id": "sid-banner",
+            "title": "Libro de gastos 2026",
+            "sheets": [
+                {"title": "Gastos", "sheet_id": 99, "gid": "99", "index": 0},
+            ],
+        }
+        values_resp = {
+            "values": [
+                ["", "JLGN S.R.L.", "Libro de gastos 2026"],
+                [
+                    "Mes",
+                    "Sucursal",
+                    "Proveedor",
+                    "Concepto",
+                    "Fecha de pago",
+                    "Monto",
+                    "Fecha de pago",
+                    "Mes de pago",
+                    "Forma de pago",
+                    "Categoría gasto",
+                    "Observaciones",
+                ],
+                [
+                    "enero",
+                    "Ambas",
+                    "AADI CAPIF",
+                    "Servicios",
+                    "2/01/2026",
+                    "$99.000,00",
+                    "15/01/2026",
+                    "enero",
+                    "Santander",
+                    "Gastos Fijos",
+                    "",
+                ],
+            ]
+        }
+        captured = {}
+
+        def fake_get(path, timeout=30):
+            captured["path"] = path
+            return values_resp
+
+        gs.clear_spreadsheet_kind_cache()
+        with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+            gs, "list_spreadsheet_sheets", return_value=meta
+        ), patch.object(gs, "_sheets_api_get", side_effect=fake_get):
+            out = gs.fetch_first_row("sid-banner", sheet_gid="99")
+        self.assertIn("1%3A15", captured["path"])
+        self.assertEqual(out["header_row"], 2)
+        self.assertEqual(
+            out["values"],
+            [
+                "Mes",
+                "Sucursal",
+                "Proveedor",
+                "Concepto",
+                "Fecha de pago",
+                "Monto",
+                "Fecha de pago (2)",
+                "Mes de pago",
+                "Forma de pago",
+                "Categoría gasto",
+                "Observaciones",
+            ],
+        )
+        self.assertEqual(out["count"], 11)
+
+    def test_office_first_row_banner_keeps_duplicate_headers(self):
+        import io
+        from unittest.mock import patch
+
+        from openpyxl import Workbook
+
+        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import sheet_client as sc
+
+        gs.clear_spreadsheet_kind_cache()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Gastos"
+        ws.append(["", "JLGN S.R.L.", "Libro de gastos 2026"])
+        ws.append(
+            [
+                "Mes",
+                "Sucursal",
+                "Proveedor",
+                "Concepto",
+                "Fecha de pago",
+                "Monto",
+                "Fecha de pago",
+                "Mes de pago",
+                "Forma de pago",
+                "Categoría gasto",
+                "Observaciones",
+            ]
+        )
+        ws.append(
+            [
+                "enero",
+                "Ambas",
+                "AADI CAPIF",
+                "Servicios",
+                "2/01/2026",
+                "$99.000,00",
+                "15/01/2026",
+                "enero",
+                "Santander",
+                "Gastos Fijos",
+                "",
+            ]
+        )
+        buf = io.BytesIO()
+        wb.save(buf)
+        sid = "banner-xlsx-sid"
+        meta = {
+            "name": "gastos.xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        try:
+            with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+                sc, "_drive_file_meta", return_value=meta
+            ), patch.object(sc, "_drive_download_bytes", return_value=buf.getvalue()):
+                gs._spreadsheet_kind[sid] = "xlsx"
+                out = gs.fetch_first_row(sid, sheet_title="Gastos")
+        finally:
+            gs.clear_spreadsheet_kind_cache()
+        self.assertEqual(out["source"], "xlsx")
+        self.assertEqual(out["header_row"], 2)
+        self.assertEqual(out["values"][4], "Fecha de pago")
+        self.assertEqual(out["values"][6], "Fecha de pago (2)")
+        self.assertEqual(out["values"][-1], "Observaciones")
 
     def test_normalize_gastos_rows_pad_trim(self):
         from facturia_matching.padron.google_sheets import normalize_gastos_rows
@@ -290,6 +431,121 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         raw.append(["x"])
         # last real data is 0-based index 4 → next 1-based row = 6
         self.assertEqual(find_next_gastos_row_1based(raw), 6)
+
+    _GASTOS_HEADER_12 = [
+        "Mes",
+        "Sucursal",
+        "Proveedor",
+        "Concepto",
+        "Fecha",
+        "Monto",
+        "Fecha de pago",
+        "Mes de pago",
+        "Forma de pago",
+        "Categoría gasto",
+        "Observaciones",
+        "Estado de Deuda",
+    ]
+
+    def test_find_next_gastos_row_ignores_prefilled_default_column(self):
+        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+
+        raw = [
+            ["", "", "JLGN S.R.L.", "Libro de gastos 2026"],
+            ["", "", "30-71756972-1"],
+            list(self._GASTOS_HEADER_12),
+        ]
+        # 5 real data rows → sheet rows 4..8
+        for k in range(5):
+            raw.append(
+                ["agosto", "San Juan", f"Prov{k}", "Insumos", "24/08/2026", "$1,00"]
+                + ["", "", "", "Varios", "", "Pagado"]
+            )
+        # 800 filler rows: only «Estado de Deuda» (col L) prefilled with «Debe»
+        for _ in range(800):
+            raw.append([""] * 11 + ["Debe"])
+        self.assertEqual(find_next_gastos_row_1based(raw, n_cols=12), 9)
+        # a narrower n_cols must not change the result (detection uses the header)
+        self.assertEqual(find_next_gastos_row_1based(raw, n_cols=11), 9)
+        # old behavior (no header → any cell) would have run through the filler
+        no_header = [r for r in raw[3:]]
+        self.assertGreater(find_next_gastos_row_1based(no_header, n_cols=12), 9)
+
+    def test_find_next_gastos_row_header_on_row_1(self):
+        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+
+        raw = [
+            list(self._GASTOS_HEADER_12),
+            ["agosto", "San Juan", "Uber", "Otros", "28/08/2026", "$2.000,00"] + [""] * 6,
+            ["agosto", "San Juan", "Verdulero", "Insumos", "24/08/2026", "$1,00"] + [""] * 6,
+        ]
+        self.assertEqual(find_next_gastos_row_1based(raw), 4)
+        # header only → row right under it
+        self.assertEqual(find_next_gastos_row_1based(raw[:1]), 2)
+
+    def test_find_next_gastos_row_fallback_without_header(self):
+        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+
+        raw = [
+            ["a", "b", "c"],
+            ["", "", "x"],
+            ["", "", ""],
+            ["", "", "", "", "", "", "", "", "", "", "", "ignored"],  # beyond n_cols=3
+            ["y", "", ""],
+        ]
+        # no Proveedor/Concepto header → any cell in first n_cols counts
+        self.assertEqual(find_next_gastos_row_1based(raw, n_cols=3), 6)
+        # cell beyond n_cols is not considered in fallback
+        self.assertEqual(find_next_gastos_row_1based(raw[:4], n_cols=3), 3)
+        self.assertEqual(find_next_gastos_row_1based([], n_cols=3), 2)
+
+    def test_append_gastos_rows_writes_12_cols_after_banner_and_filler(self):
+        from unittest.mock import patch
+
+        from facturia_matching.padron import google_sheets as gs
+
+        meta = {
+            "spreadsheet_id": "sid",
+            "title": "Gastos 2026",
+            "sheets": [
+                {"title": "Gastos 2026", "sheet_id": 541219037, "gid": "541219037", "index": 0},
+            ],
+        }
+        raw = [
+            ["", "", "JLGN S.R.L.", "Libro de gastos 2026"],
+            ["", "", "30-71756972-1"],
+            list(self._GASTOS_HEADER_12),
+        ]
+        for k in range(5):
+            raw.append(
+                ["agosto", "San Juan", f"Prov{k}", "Insumos", "24/08/2026", "$1,00"]
+                + [""] * 6
+            )
+        raw.extend([[""] * 11 + ["Debe"] for _ in range(800)])
+        captured = {}
+
+        def fake_request(path, method="GET", body=None, timeout=30):
+            captured["path"] = path
+            captured["body"] = body
+            return {"updatedRange": "'Gastos 2026'!A9:L9", "updatedRows": 1}
+
+        row = ["agosto", "San Juan", "Uber", "Otros", "28/08/2026", "$2.000,00"] + [
+            "", "", "", "", "", "Pagado"
+        ]
+        with patch.object(gs, "service_account_configured", return_value=True), patch.object(
+            gs, "list_spreadsheet_sheets", return_value=meta
+        ), patch(
+            "facturia_matching.padron.sheet_loader.fetch_sheet_raw_rows",
+            return_value=raw,
+        ), patch.object(gs, "_sheets_api_request", side_effect=fake_request):
+            out = gs.append_gastos_rows("sid", [row], sheet_gid="541219037", n_cols=12)
+        self.assertEqual(out["start_row"], 9)
+        self.assertTrue(
+            "A9%3AL9" in captured["path"] or "A9:L9" in captured["path"],
+            captured["path"],
+        )
+        self.assertEqual(len(captured["body"]["values"][0]), 12)
+        self.assertEqual(captured["body"]["values"][0][11], "Pagado")
 
     def test_append_gastos_rows_updates_under_last(self):
         from unittest.mock import patch

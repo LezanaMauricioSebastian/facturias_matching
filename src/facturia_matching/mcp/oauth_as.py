@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 SCOPE_MCP = "mcp"
 SCOPE_OFFLINE = "offline_access"
+# RFC 9728 `resource_name` / MCP `serverInfo.title`. Claude may still autofill
+# the connector from the host (facturia.sudata.co → "Sudata MCP").
+MCP_CONNECTOR_NAME = "FacturIA MCP"
 # 12 h. ChatGPT y Claude a veces no usan el refresh y vuelven a pedir login
 # cuando vence el access. El refresh sigue en 30 días para los que sí lo usan.
 DEFAULT_ACCESS_TTL = 12 * 3600
@@ -73,17 +76,80 @@ def oauth_secret() -> str:
     return secret
 
 
+def _normalize_base(url: str) -> str:
+    return str(url or "").strip().rstrip("/")
+
+
+def configured_public_bases() -> List[str]:
+    """Explicit public bases. ``PUBLIC_BASE_URL`` wins over the legacy alias."""
+    out: List[str] = []
+    for name in ("PUBLIC_BASE_URL", "FACTURIA_MCP_PUBLIC_URL"):
+        val = _normalize_base(os.environ.get(name) or "")
+        if val and val not in out:
+            out.append(val)
+    return out
+
+
 def public_base_url(request_base: str) -> str:
-    """Prefer explicit public URL (Cloud Run / proxy); else request base_url."""
-    explicit = (os.environ.get("FACTURIA_MCP_PUBLIC_URL") or "").strip().rstrip("/")
-    if explicit:
-        return explicit
-    return str(request_base).rstrip("/")
+    """Prefer explicit public URL (proxy / Cloud Run); else request base_url."""
+    configured = configured_public_bases()
+    if configured:
+        return configured[0]
+    return _normalize_base(request_base)
 
 
 def canonical_mcp_resource(base: str) -> str:
     """RFC 8707-ish canonical MCP URL (no trailing slash) — Claude's preferred form."""
-    return f"{base.rstrip('/')}/mcp"
+    return f"{_normalize_base(base)}/mcp"
+
+
+def header_public_bases(headers: Dict[str, str]) -> List[str]:
+    """Bases derived from the incoming request (Cloud Run Host and proxy headers)."""
+    proto = (headers.get("x-forwarded-proto") or "https").split(",")[0].strip() or "https"
+    out: List[str] = []
+    for raw in (headers.get("x-forwarded-host"), headers.get("host")):
+        host = (raw or "").split(",")[0].strip()
+        if not host:
+            continue
+        base = _normalize_base(f"{proto}://{host}")
+        if base not in out:
+            out.append(base)
+    return out
+
+
+def accepted_mcp_resources(*, request_bases: Optional[List[str]] = None) -> List[str]:
+    """Audiences accepted on POST /mcp: public URL(s) plus the request host(s)."""
+    bases: List[str] = []
+    for base in configured_public_bases() + list(request_bases or []):
+        norm = _normalize_base(base)
+        if norm and norm not in bases:
+            bases.append(norm)
+    return [canonical_mcp_resource(base) for base in bases]
+
+
+def _resource_key(url: str) -> str:
+    return _normalize_base(url)
+
+
+def is_cloud_run_mcp_resource(url: str) -> bool:
+    """True for this service's direct Cloud Run MCP URLs (both hostname formats)."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").rstrip("/") or "/"
+    return parsed.scheme == "https" and host.endswith(".run.app") and path == "/mcp"
+
+
+def audience_allowed(aud: str, allowed: List[str], *, allow_cloud_run: bool = False) -> bool:
+    got = _resource_key(aud)
+    if not got:
+        return False
+    for want in allowed:
+        if got == _resource_key(want):
+            return True
+    return bool(allow_cloud_run and is_cloud_run_mcp_resource(got))
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -521,19 +587,42 @@ def mint_refresh_token(
     )
 
 
-def verify_access_token(token: str, *, resource: str) -> Dict[str, Any]:
+def verify_access_token(
+    token: str,
+    *,
+    resource: str = "",
+    resources: Optional[List[str]] = None,
+    allow_cloud_run: bool = False,
+) -> Dict[str, Any]:
     payload = verify_payload(token)
     if payload.get("typ") != "access":
         raise ValueError("no es access token")
     aud = str(payload.get("aud") or "")
-    # Accept with/without trailing slash.
-    want = resource.rstrip("/")
-    got = aud.rstrip("/")
-    if got != want and got != f"{want}/" and want != f"{got}/":
-        # Also accept if user registered with trailing slash variant.
-        if not (got.endswith("/mcp") and want.endswith("/mcp") and got.rstrip("/") == want.rstrip("/")):
-            raise ValueError("audience inválida")
+    allowed: List[str] = []
+    for item in list(resources or []) + ([resource] if resource else []):
+        key = _resource_key(item)
+        if key and key not in allowed:
+            allowed.append(key)
+    if not audience_allowed(aud, allowed, allow_cloud_run=allow_cloud_run):
+        expected = ",".join(allowed) if allowed else "(none)"
+        raise ValueError(f"audience inválida aud={_resource_key(aud) or '(empty)'} expected={expected}")
     return payload
+
+
+def access_token_reject_reason(exc: BaseException) -> str:
+    """Stable 401 reason for logs. Never includes the token itself."""
+    msg = str(exc or "").strip().lower()
+    if "expirado" in msg or "demasiado viejo" in msg:
+        return "expired"
+    if "firma" in msg:
+        return "invalid_signature"
+    if "audience" in msg or "aud=" in msg:
+        return "audience_mismatch"
+    if "no es access token" in msg:
+        return "not_access_token"
+    if "payload" in msg or "inválido" in msg or "invalido" in msg:
+        return "invalid_token"
+    return "invalid_token"
 
 
 def verify_refresh_token(token: str, *, client_id: str) -> Dict[str, Any]:
@@ -579,8 +668,21 @@ def protected_resource_metadata(base: str) -> Dict[str, Any]:
         "authorization_servers": [issuer],
         "bearer_methods_supported": ["header"],
         "scopes_supported": [SCOPE_MCP],
+        "resource_name": MCP_CONNECTOR_NAME,
         "resource_documentation": f"{issuer}/docs/mcp.md",
         "logo_uri": f"{issuer}/favicon.png",
+    }
+
+
+def authless_protected_resource_metadata(base: str) -> Dict[str, Any]:
+    """RFC 9728 metadata when MCP has no OAuth (labs). Same display name as OAuth."""
+    issuer = base.rstrip("/")
+    return {
+        "resource": f"{issuer}/mcp/",
+        "authorization_servers": [],
+        "bearer_methods_supported": [],
+        "resource_name": MCP_CONNECTOR_NAME,
+        "resource_documentation": f"{issuer}/docs/mcp.md",
     }
 
 

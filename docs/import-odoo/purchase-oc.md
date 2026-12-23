@@ -229,7 +229,7 @@ Tests: `test_apply_uom_scaling_sets_empresa_id`, `test_apply_uom_scaling_kg_coll
 `_move_line_supports_purchase_link` (`_utils.py`):
 
 - Hace `fields_get` en `account.move.line` una vez por `base_url|db`
-- Si no existe `purchase_line_id` → todo el flujo OC se omite (ej. Odoo Cloud Sudata sin módulo purchase)
+- Si no existe `purchase_line_id` → el flujo OC se omite (vínculo, sanitize, overwrite de precio de la OC). El reapply de precio/cantidad/UM de la factura **sí** corre (Sudata / Odoo 19).
 
 Cache: `_MOVE_LINE_PURCHASE_LINK_CACHE` — limpiar en tests.
 
@@ -299,18 +299,18 @@ Si hubo sanitize → **segundo** refresh + re-agrupación.
 
 ### Después del vínculo
 
-1. `plan_product_price_quantity_reapply` — restaura precio/cantidad/UM UI (Odoo puede haber puesto el precio/UM de la PO)
+1. `plan_product_price_quantity_reapply` — restaura precio/cantidad/UM UI (Odoo puede haber puesto el precio/UM de la PO, o el del producto en Odoo 19). Corre también si no hubo vínculo OC.
 2. `apply_purchase_order_price_overwrites` — **opcional** (`__overwrite_oc_price`): pisa `price_unit` en la OC original
 3. `_apply_tax_line_amount_overwrites` — **último paso** sobre la factura: pisa montos IVA / IIBB del pie de FacturIA
 
-Entre el reapply de precio y los montos, el sync **re-aplica `tax_ids`** (no-IVA solo en 1ª línea) porque Odoo suele pisarlos al vincular OC.
+Entre el reapply de precio y los montos, el sync **re-aplica `tax_ids`** (no-IVA solo en 1ª línea) porque Odoo suele pisarlos al vincular OC, y después **re-aplica precio otra vez**.
 **Regresión corregida (IIBB CABA):** si los montos tax se aplicaban antes del reapply de precio, Odoo recalculaba la percepción y el primer import quedaba mal; el segundo clic “arreglaba” porque el precio ya no cambiaba.
 
 ---
 
 ## `plan_product_price_quantity_reapply`
 
-Último paso del sync de líneas de producto (si purchase soportado).
+Restore de precio, cantidad y UM de la factura. Corre **siempre** al final del sync de líneas, también si el tenant no tiene `purchase_line_id`. El vínculo OC y el overwrite de precio de la OC siguen exigiendo purchase. En Odoo 19, asignar `product_id` / `product_uom_id` recomputa `price_unit`; sin este restore Sudata dejaba el precio del producto (casi siempre 0).
 
 - Empareja por `purchase_line_id` si la fila UI tiene `__oc_line_id`
 - Fallback por índice en filas con contenido
@@ -325,6 +325,7 @@ Tests:
 - `test_plan_product_price_quantity_reapply_skips_without_po_link`
 - `test_plan_product_price_quantity_reapply_skips_unchanged`
 - `test_plan_product_price_quantity_reapply_restores_uom`
+- `test_sync_reapplies_price_without_purchase_link`
 
 ---
 
@@ -379,10 +380,11 @@ flowchart TD
 | Warning id no existe | PO borrada en Odoo | Re-matchear o quitar OC |
 | Warning OC duplicada | Dos filas mismo `__oc_line_id` | Dedupe quitó uno |
 | Precio = PO | Sync viejo sin reapply | Redeploy + re-import draft |
+| Precio 0 / precio del producto en Sudata | Odoo 19 recomputa `price_unit` al asignar producto; el reapply no corría sin purchase | Redeploy + re-import draft |
 | Precio OC no cambió | Checkbox sin marcar o sin `__oc_line_id` | Marcar «Sobreescribir precio de la OC» e importar |
 | Warning al escribir precio OC | Odoo bloqueó write en PO confirmada | Revisar permisos / estado de la OC en Odoo |
 | IIBB / CABA mal al 1.er import, bien al 2.º | Montos tax antes de reapply precio | Redeploy + re-import draft |
-| Sin purchase en Sudata | `_move_line_supports_purchase_link` false | Esperado; import sin OC |
+| Sin purchase en Sudata | `_move_line_supports_purchase_link` false | Esperado; import sin OC. El precio de la factura igual se re-aplica |
 
 ---
 

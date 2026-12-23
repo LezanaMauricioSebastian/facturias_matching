@@ -36,3 +36,9 @@ data/facturas_excel.json
 
 # Miguitas probe output
 data/miguitas_probe/
+
+# Build artifacts
+*.egg-info/
+build/
+dist/
+node_modules/

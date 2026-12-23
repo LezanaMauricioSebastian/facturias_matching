@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import List, Optional
 
 from psycopg2 import connect
@@ -70,6 +71,16 @@ def _discover_single_pg_database(
     return None
 
 
+def mysql_connection_timeout() -> int:
+    """Segundos máximos para abrir el socket. Un corte de red no debe esperar el timeout del SO."""
+    raw = (os.getenv("MYSQL_CONNECTION_TIMEOUT") or "8").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 8
+    return max(1, min(value, 30))
+
+
 def mysql_connect_kwargs(
     host: Optional[str],
     user: Optional[str],
@@ -83,6 +94,7 @@ def mysql_connect_kwargs(
         "user": user,
         "password": password,
         "port": port,
+        "connection_timeout": mysql_connection_timeout(),
     }
     db = (database or "").strip()
     if db:

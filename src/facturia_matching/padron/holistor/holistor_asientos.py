@@ -1074,6 +1074,40 @@ def line_para_chat(ln: AsientoLine) -> Dict[str, Any]:
     return row
 
 
+def apply_preview_number_format(
+    payload: Dict[str, Any],
+    fmt: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Reescribe Debe/Haber/totales del preview con el formato de la empresa.
+
+    El XLSX no usa este payload: sigue exportando números. El JWT de descarga
+    puede seguir firmando las filas en formato histórico; ``parse_money`` lee ambos.
+    """
+    from facturia_matching.core.number_format import format_money, normalize_number_format
+
+    cfg = normalize_number_format(fmt)
+    out = dict(payload or {})
+    lines = []
+    for row in out.get("lines") or []:
+        if not isinstance(row, dict):
+            lines.append(row)
+            continue
+        item = dict(row)
+        if item.get("Debe") not in (None, ""):
+            item["Debe"] = format_money(item.get("Debe"), cfg)
+        if item.get("Haber") not in (None, ""):
+            item["Haber"] = format_money(item.get("Haber"), cfg)
+        lines.append(item)
+    out["lines"] = lines
+    totals = dict(out.get("totals") or {})
+    for key in ("debe", "haber", "diferencia"):
+        if totals.get(key) not in (None, ""):
+            totals[key] = format_money(totals.get(key), cfg)
+    out["totals"] = totals
+    out["number_format"] = cfg
+    return out
+
+
 def build_preview_payload(result: BuildResult) -> Dict[str, Any]:
     return {
         "ok": result.balanced and not any("descuadrado" in w.lower() for w in result.warnings),

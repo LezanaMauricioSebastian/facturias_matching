@@ -110,9 +110,9 @@ filas UI
             2. date_maturity en apuntes AP/AR que falten
             3. contenido de líneas de producto
             4. tax_ids en líneas de producto (ver reglas abajo)
-            5. vínculos OC (purchase_line_id + product_id)
-            6. re-aplicar price_unit / quantity / product_uom_id en todas las líneas de producto
-            7. _ensure_missing_tax_lines_on_move   # crea líneas tax faltantes (IVA + IIBB)
+            5. vínculos OC (purchase_line_id + product_id) si el tenant tiene purchase
+            6. re-aplicar price_unit / quantity / product_uom_id en todas las líneas de producto (también sin purchase)
+            7. re-aplicar tax_ids; 7b. re-aplicar precio otra vez
             8. montos en líneas display_type=tax   ← último paso (pisa recálculo Odoo)
 ```
 
@@ -176,6 +176,12 @@ Cuando una fila tiene match de OC (`__oc_line_id`), el import:
 La UI y el matching OC (`odoo/purchase_matching/`) **no** pisan `invoice_line_ids/price_unit`: solo asignan `product_id`, metadata de OC y, si aplica, cantidad re-escalada por UM. La fuente de verdad del precio al importar sigue siendo la columna **Precio** de la tabla (origen FacturIA o edición manual).
 
 **Regresión corregida:** tras vincular OC, el borrador en Odoo quedaba con el precio de la línea de compra aunque FacturIA hubiera enviado otro `precio_unitario`. Tests: `test_plan_product_price_quantity_reapply_po_price_differs`, `test_plan_product_price_quantity_reapply_salta_pack_lines_ui_vs_po`, `test_plan_product_price_quantity_reapply_shared_oc_line_falls_back_to_index`, `test_plan_product_price_quantity_reapply_skips_unchanged` en `tests/test_odoo_import_purchase.py`. El empareje evita omitir filas cuando varias UI comparten el mismo `purchase_line_id` (cae a índice).
+
+### Precio en Odoo 19 al asignar producto (Sudata)
+
+- **Síntoma:** al importar a Sudata (Odoo 19, sin módulo purchase) las líneas llegan con precio 0 o con el precio del producto, no con el **Precio** de la tabla. Sin producto en la línea el precio a veces sí quedaba.
+- **Causa:** el create manda `price_unit` sin `product_id`. El sync escribe después `product_id` / `product_uom_id`. En Odoo 19, `price_unit` es computed stored y depende de esos campos: Odoo recomputa el precio del producto. El restore (`plan_product_price_quantity_reapply`) solo corría si existía `purchase_line_id`, así que en Sudata el precio stompeado no se volvía a escribir.
+- **Solución:** los pasos 6 y 7b del sync reaplican precio, cantidad y UM **siempre**, también sin purchase. Vínculo OC y overwrite de precio de OC siguen gated. Reimportar el borrador `draft`. Test: `test_sync_reapplies_price_without_purchase_link` en `tests/test_odoo_import_taxes.py`.
 
 ### Padrón fiscal y remapeo de tax ids
 
@@ -332,11 +338,17 @@ Montos tipo `350.0,00` (punto decimal + coma es-AR) se normalizan en:
 - **Causa:** (1) conversiones antiguas con separador de miles; `format_fac_amount_for_ui` usaba `parse_amount` y podía bajar `1.550`→`1,55`. (2) OCR deja `cantidad=1` aunque `subtotal_sin_iva / precio` sea otra cantidad. (3) Tras vincular OC y reaplicar precio, el write de `tax_ids` puede **restomp** `price_unit` al de la PO.
 - **Solución:** `format_fac_amount_for_ui` + `canonicalize_row_amounts` al cargar conversión (→ `1550`); `resolve_fac_item_qty_price` corrige qty cuando es ~1 y el neto de línea implica otra; `sync_move_taxes_from_group` vuelve a llamar `plan_product_price_quantity_reapply` **después** del reapply de `tax_ids`. Tests: `test_format_fac_amount_collapses_es_ar_thousands`, `test_resolve_fac_item_fixes_qty_one_vs_line_net`, `test_sync_applies_tax_amounts_after_all_line_writes`.
 
+### Comprobantes ARCA sin ítems (Subtotal $ 0)
+
+- **Síntoma (StudioSigma, proceso 23):** FacturIA/ARCA trae `items: []`. La UI mostraba Subtotal `$ 0,00`; Factura A Total = solo IVA; Factura B Total `$ 0,00`. El import a Odoo mandaba `price_unit` vacío → 0.
+- **Causa:** `parse_process_json` insertaba una línea placeholder sin cantidad ni precio y no copiaba el encabezado.
+- **Solución:** si no hay ítems usables, una línea cantidad `1`. Factura A / neto > 0: precio = subtotal (IVA en `__fac_iva_monto`). Factura B / tique 109 / neto e IVA 0: precio = total. No usar el total como precio en A. Facturas con `items[]` reales siguen `resolve_fac_item_qty_price`. Conversión guardada: backfill solo si cantidad y precio están vacíos y el JSON no tiene ítems usables. Tests: `tests/test_arca_empty_items.py`.
+
 ### Precio distinto al de la OC en Odoo
 
 - **Síntoma:** la factura importada con OC vinculada muestra en Odoo el precio de la orden de compra, no el de FacturIA / la columna Precio.
 - **Causa:** al escribir `purchase_line_id`, Odoo reemplazaba `price_unit` por el de la línea PO; no había un paso posterior que restaurara el precio enviado.
-- **Solución:** deploy con `plan_product_price_quantity_reapply` en `sync_move_taxes_from_group`; reimportar el borrador (debe estar en `draft`).
+- **Solución:** deploy con `plan_product_price_quantity_reapply` en `sync_move_taxes_from_group`; reimportar el borrador (debe estar en `draft`). Ese reapply corre también en tenants sin purchase (ver [Precio en Odoo 19 al asignar producto](#precio-en-odoo-19-al-asignar-producto-sudata)).
 
 ### Re-import de factura ya rota
 

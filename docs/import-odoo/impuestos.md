@@ -156,13 +156,15 @@ flowchart LR
   E --> F[batch write precio]
   F --> G[plan_line_tax_updates reapply]
   G --> H[batch write tax_ids]
-  H --> I[_apply_tax_line_amount_overwrites]
+  H --> H2[plan_product_price_quantity_reapply]
+  H2 --> I[_apply_tax_line_amount_overwrites]
   I --> J[ensure_missing_tax_lines]
   J --> K[plan_tax_line_amount_overwrites]
   K --> L[batch write montos tax]
 ```
 
-Si el padrón o la UI asignan `otros_impuestos` distintos por fila, `_tax_ids_for_odoo_line` respeta **cada** fila; el **reapply** (G→H) corrige el stomp de Odoo tras OC/precio. IIBB en solo-encabezado se agrega a la 1ª línea de contenido.
+Si el padrón o la UI asignan `otros_impuestos` distintos por fila, `_tax_ids_for_odoo_line` respeta **cada** fila; el **reapply** (G→H) corrige el stomp de Odoo tras OC/precio. El reapply de precio corre también sin purchase (Odoo 19 / Sudata). Tras re-aplicar `tax_ids` hay otro restore de precio (`H2`) antes de los montos. IIBB en solo-encabezado se agrega a la 1ª línea de contenido.
+
 ---
 
 ## Tests relacionados

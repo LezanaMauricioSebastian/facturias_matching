@@ -131,15 +131,9 @@ async def oauth_protected_resource_metadata(request: Request):
 
         return JSONResponse(protected_resource_metadata(_request_issuer(request)))
     # Authless MCP: tell Claude there is no authorization server (no login).
-    base = str(request.base_url).rstrip("/")
-    return JSONResponse(
-        {
-            "resource": f"{base}/mcp/",
-            "authorization_servers": [],
-            "bearer_methods_supported": [],
-            "resource_documentation": f"{base}/docs/mcp.md",
-        }
-    )
+    from facturia_matching.mcp.oauth_as import authless_protected_resource_metadata
+
+    return JSONResponse(authless_protected_resource_metadata(str(request.base_url)))
 
 
 @app.get("/.well-known/oauth-authorization-server")

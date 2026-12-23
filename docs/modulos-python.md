@@ -19,7 +19,8 @@ Servidor MCP para ChatGPT/Claude/Cursor. Doc de uso: [mcp.md](mcp.md).
 
 | Archivo | Rol |
 |---------|-----|
-| `server.py` | Registra las tools y deja ASGI/OAuth/`main`. `build_streamable_http_app` para Claude web. Entry `main` / `facturia-mcp` (`stdio` o `streamable-http`). |
+| `server.py` | Registra las tools y deja ASGI/OAuth/`main`. `POST /mcp` valida Bearer contra `PUBLIC_BASE_URL/mcp` y `*.run.app/mcp`; 401 loguea `reason=` sin el token. `build_streamable_http_app` para Claude web. Entry `main` / `facturia-mcp` (`stdio` o `streamable-http`). |
+| `oauth_as.py` | AS OAuth 2.1: PKCE, DCR/CIMD, tokens HMAC, `PUBLIC_BASE_URL` / `FACTURIA_MCP_PUBLIC_URL`. |
 | `tools_search.py` | `tool_odoo_health`, `tool_search_proveedor`, `tool_search_producto`, `tool_search_cuenta`. |
 | `tools_preview.py` | Preview, assign, fill accounts, init ERP, confirm, import draft. |
 | `tools_upload.py` | Prepare/upload/wait de factura y `start_arca_process`. |
@@ -28,7 +29,7 @@ Servidor MCP para ChatGPT/Claude/Cursor. Doc de uso: [mcp.md](mcp.md).
 | `api_client.py` | HTTP contra matching UI (`FACTURIA_MATCHING_URL`). En loopback llama las rutas en proceso (lectura, conversión, import, CSV, planilla, Holistor, búsquedas). |
 | `facturia_client.py` | HTTP FacturIA: `POST /api/process`, `POST /api/process/arca`, `GET /api/arca`, `GET /api/process/{id}/erp-import/init`. |
 | `holistor_download.py` | Link firmado: el `GET` reconstruye y descarga el Excel. |
-| `preview.py` | Resumen legible + gaps por comprobante. |
+| `preview.py` | Resumen legible + gaps por comprobante. Montos de `tabla_markdown` con el formato de números de la empresa de la sesión. |
 | `confirm.py` | Preview + HMAC `confirmation_token` portable (multi-instancia) + `import_id`/`token` erp. |
 | `__main__.py` | `python -m facturia_matching.mcp`. |
 
@@ -62,10 +63,11 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 | Archivo | Rol |
 |---------|-----|
 | `row_contract.py` | Constantes de las claves de fila (`invoice_line_ids/…`, `__fac_*`, OC, `__solo_encabezado`) y `UiRow`. `otros_impuesto_key` / `otros_impuesto_monto_key`. Espejo JS: `static/js/core/rowKeys.js`. |
-| `load_session.py` | Orquestación de la sesión (`profile` y `empresa` explícitos). Camino guardado y camino generado. El match de proveedor queda en el parse. |
-| `process.py` | **`parse_process_json`**: JSON FacturIA → filas; matching proveedor/cuenta/diario/tipo doc; aplica **memoria de cabecera** (diario/cuenta/rubro desde conversiones pasadas del mismo partner) sobre el fuzzy del padrón; aplica impuestos padrón. `apply_purchase=True` (default) enriquece OC antes de sanitizar. **`build_output_rows`**: ordena columnas para UI. **`attach_facturia_item_quantities`**, **`backfill_fac_iva_montos_from_process`**. |
+| `load_session.py` | Orquestación de la sesión (`profile` y `empresa` explícitos). Camino guardado y camino generado. El match de proveedor queda en el parse. En conversión guardada, `backfill_empty_header_line_amounts_from_process` completa cantidad/precio de líneas ARCA vacías sin pisar ediciones. |
+| `process.py` | **`parse_process_json`**: JSON FacturIA → filas; matching proveedor/cuenta/diario/tipo doc; aplica **memoria de cabecera** (diario/cuenta/rubro desde conversiones pasadas del mismo partner) sobre el fuzzy del padrón; aplica impuestos padrón. Si `items` está vacío o es un placeholder, una línea con monto de encabezado (A: subtotal; B/109: total). `apply_purchase=True` (default) enriquece OC antes de sanitizar. **`build_output_rows`**: ordena columnas para UI. **`attach_facturia_item_quantities`**, **`backfill_fac_iva_montos_from_process`**, **`backfill_empty_header_line_amounts_from_process`**. |
 | `comprobante_tax.py` | Modos `line` / `header` / `mixed`; totales por comprobante; **`fac_iva_montos`** / **`_explicit_fac_iva_montos`** (parseo es-AR del JSON del pie; en `header` con una alícuota usa `__fac_iva_monto` aunque el precio de línea no cierre con el %); `sanitize_inflated_line_amounts`; **`propagate_single_footer_iva_to_lines`** (un solo IVA en el pie → `iva_pct` en líneas vacías); **`reconcile_fac_iva_for_import`** (no recalcula desde líneas si hay pie en header/mixed). **Debe parity con JS** (`ivaBreakdown.js`, `rows/totals.js`, `migration.js`). |
-| `amounts.py` | Parseo de montos FacturIA (`parse_amount_loose`, `_sanitize_hybrid_amount_string` para híbridos tipo `350.0,00`); **`format_fac_amount_for_ui`** (coma decimal sin miles, evita que `15.175` se lea como 15175); `fac_header_amount_str`, percepciones, qty/price; **`missing_fac_otros_assignments`** (paridad JS; bloquea import si IIBB/… sin label). |
+| `number_format.py` | Separadores decimal/miles de FacturIA: **`normalize_number_format`**, **`format_amount`**, **`format_money`**, **`parse_display_amount`**. Default sin ajuste: punto decimal y sin miles. |
+| `amounts.py` | Parseo de montos FacturIA (`parse_amount_loose`, `_sanitize_hybrid_amount_string` para híbridos tipo `350.0,00`); **`format_fac_amount_for_ui`** (coma decimal sin miles, evita que `15.175` se lea como 15175); `fac_header_amount_str`, percepciones, qty/price; **`fac_empty_items_qty_price`** / **`fac_items_need_header_amount_fallback`** (ARCA sin ítems); **`missing_fac_otros_assignments`** (paridad JS; bloquea import si IIBB/… sin label). |
 | `options.py` | Opciones para comboboxes: desde Odoo catalog y/o Postgres (`get_options`, `build_metadata_payload`). **`otros_impuestos_options_from_odoo`**: **todos** los `account.tax` del tenant (orden alfabético; EN→ES para Internal/Other taxes). |
 | `constants.py` | `OUTPUT_HEADERS`, headers CSV, columnas purchase, `IVA_OPTIONS`, `append_purchase_columns`. |
 | `__init__.py` | Re-exports si aplica. |
@@ -84,9 +86,9 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 | `excel/pepe_schema.py` | Layout hardcodeado hoja Gastos Pepe (`PEPE_GASTOS_COLUMNS`, export CSV). Shim: `pepe_schema.py`. |
 | `holistor/holistor_plan.py` | Descubrimiento dinámico de planes desde `company_google_sheets_integrations` (Sheets FacturIA) con cache TTL en memoria (`HOLISTOR_PLAN_CACHE_TTL`, default 300s), invalidación por plan, fallback a `integrations.json` / CSV local, búsqueda multi-término insensible a tildes (`suggest_codes_multi`), resúmenes detallados (`capitulos`, `cuentas_frecuentes`, `cuentas_sistema_detalle`) y cuentas de sistema. Shim: `holistor_plan.py`. |
 | `holistor/holistor_asientos.py` | Asiento resumen mensual → columnas Importar asientos + XLSX/CSV. Shim: `holistor_asientos.py`. |
-| `excel/template_entrega.py` | Proyecta columnas de un `export_template` (`source_value`) sobre el match Excel. `is_dropdown` en sugerencia (`lookup_suggest`) y en proveedor, concepto, forma de pago, producto, rubro y diario. Una fila por ítem solo si hay columnas `items[]`. Coincidir con no abre filas: Gastos es una fila por comprobante. `should_repeat=0` deja vacía la cabecera cruda desde la 2ª línea de ítem; un hit de `lookup_suggest` se repite en cada ítem. Fecha en `DD/MM/YYYY` (no se cambia por otra). Mes / Mes de pago = mes en español. Monto de un origen vacío no se inventa ni se repite. Sin tilde `lookup_suggest` y sin origen, Fecha/Monto/Fecha de pago quedan vacías. |
-| `excel/column_suggest.py` | Cualquier columna con Coincidir con. Texto de factura ya listado → wire exacto. **Concepto / categoría:** sin tilde = historial Gastos + fuzzy; con tilde = IA (ajusta al más cercano si hace falta). **Otras vinculadas (Sucursal, Forma de pago, …):** sin tilde = no autocompleta (celda vacía; dropdown manual); con tilde = IA / matching / memoria. **Concepto `static` vacío:** `_raw_for` no hereda descripción de ítem/cabecera; con tilde DeepSeek igual corre con `descripciones`/proveedor como contexto. Sin proveedor ni ítems, queda vacío. Un valor de otra lista se ajusta a la de esa columna. **Forma de pago:** con tilde, tras el concepto decidido aplica `template_sheet_memory` (producto→forma). Razón social: el nombre de la factura gana sobre el historial de otro proveedor. |
-| `excel/template_lookup.py` | Listas del spreadsheet guardado en la integración (`spreadsheet_id` + pestaña). Si `lookup_return_column` viene vacía, la lista es `lookup_match_column`; si viene otra, el match es por la primera y se devuelve la segunda (CUIT → nombre). `deleted_at` en la fila no vacía la lista: reconectar el Sheet crea otro id pero el id viejo sigue apuntando al mismo archivo. `is_active = 0` sí la apaga. Forma de pago sin match (score 0) no se sugiere: no se copia el texto de la extracción. |
+| `excel/template_entrega.py` | Proyecta columnas de un `export_template` (`source_value`) sobre el match Excel. `is_dropdown` en sugerencia (`lookup_suggest`) y en proveedor, concepto, forma de pago, producto, rubro y diario. Una fila por ítem solo si hay columnas `items[]`. Coincidir con no abre filas: Gastos es una fila por comprobante. **Coincidir con CUIT/CUIL/DNI:** `_cell_value` usa el CUIT de la factura y el nombre de la lista gana aunque la razón social OCR esté en la misma lista. `should_repeat=0` deja vacía la cabecera cruda desde la 2ª línea de ítem; un hit de `lookup_suggest` se repite en cada ítem. Fecha en `DD/MM/YYYY` (no se cambia por otra). Mes / Mes de pago = mes en español. Monto de un origen vacío no se inventa ni se repite. Sin tilde `lookup_suggest` y sin origen, Fecha/Monto/Fecha de pago quedan vacías. Plantilla Holistor (Cuenta Cod + Debe + Haber): Debe/Haber con el formato de números de la empresa. |
+| `excel/column_suggest.py` | Cualquier columna con Coincidir con. Texto de factura ya listado → wire exacto. **Coincidir con CUIT/CUIL/DNI:** usa el CUIT de la factura y ese hit gana al nombre OCR, historial e IA. **Concepto / categoría:** sin tilde = historial Gastos + fuzzy; con tilde = IA (ajusta al más cercano si hace falta). **Otras vinculadas (Sucursal, Forma de pago, …):** sin tilde = no autocompleta (celda vacía; dropdown manual); con tilde = IA / matching / memoria. **Concepto `static` vacío:** `_raw_for` no hereda descripción de ítem/cabecera; con tilde DeepSeek igual corre con `descripciones`/proveedor como contexto. Sin proveedor ni ítems, queda vacío. Un valor de otra lista se ajusta a la de esa columna. **Forma de pago:** con tilde, tras el concepto decidido aplica `template_sheet_memory` (producto→forma). Razón social: el nombre de la factura gana sobre el historial de otro proveedor, salvo lookup por CUIT. |
+| `excel/template_lookup.py` | Listas del spreadsheet guardado en la integración (`spreadsheet_id` + pestaña). Si `lookup_return_column` viene vacía, la lista es `lookup_match_column`; si viene otra, el match es por la primera y se devuelve la segunda (CUIT → nombre). La clave CUIT sale de `invoice_document_id` (CUIT de la factura), no de la razón social. `deleted_at` en la fila no vacía la lista: reconectar el Sheet crea otro id pero el id viejo sigue apuntando al mismo archivo. `is_active = 0` sí la apaga. Forma de pago sin match (score 0) no se sugiere: no se copia el texto de la extracción. |
 | `excel/sheet_client.py` | Service account (`GOOGLE_SERVICE_ACCOUNT_JSON`), parseo de URL y HTTP a Sheets API / Drive API (meta, download, upload del mismo archivo). |
 | `excel/drive_xlsx.py` | `.xlsx` en Drive (Sheets API 400 «Office file»): baja el libro, lee pestañas (`gid` = índice) y, al escribir, edita esa pestaña y vuelve a subir el mismo archivo. |
 | `excel/google_sheets.py` | Operaciones de pestaña: export CSV, listar hojas, fila 1, `update_rows` / `append_rows` / Enviar al Sheet. Si el archivo es `.xlsx`, delega en `drive_xlsx`. Shim: `google_sheets.py`. |
@@ -109,8 +111,8 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 |---------|-----|
 | `env.py` | Perfiles, URLs, DB name resolution, `build_odoo_*_config`, `get_conversion_template_id`, flags `is_odoo_aliare_profile`, `uses_odoo_padron_first`, idioma RPC `resolve_odoo_lang` (env → primer idioma instalado de `ODOO_LANG_CANDIDATES` → default por perfil). |
 | `catalog_create.py` | Alta Aliare: **`create_supplier_partner`** (`name`, `supplier_rank=1`, `vat` opcional) y **`create_purchase_product`** (`purchase_ok`, UM Unidades). **`supplier_partner_vals`**, **`product_create_vals`**, **`pick_unidades_uom`**. Otro perfil → `CatalogCreateError`. |
-| `catalog.py` | **`get_catalog`** (cache TTL `ODOO_CATALOG_CACHE_TTL`, default 600s): single-flight por perfil; RPCs independientes en paralelo (partners, products, journals, accounts, docs, rubros). Partners en **páginas** (ya no tope duro 20k). `invalidate_catalog_cache`. Cache **fresco** → return sin RPC (ni probe); TTL expirado → stale + refresh background; sin cache → probe + sync. `force` no bypasea TTL. Perfil **aliare** (Central Ticket): todos los contactos; union extra de `supplier_rank > 0` **solo** si el listado se truncó. Reexporta `catalog_resolve`. |
-| `catalog_resolve.py` | Resolve fuzzy (`resolve_partner_id`, `resolve_account_id`, maps) y búsqueda live (`search_partners_by_query`, `search_products_by_query`, `search_accounts_by_query`). |
+| `catalog.py` | **`get_catalog`** (cache TTL `ODOO_CATALOG_CACHE_TTL`, default 600s): single-flight por perfil; RPCs independientes en paralelo (partners, products, journals, accounts, docs, rubros). Partners en **páginas** (ya no tope duro 20k). `invalidate_catalog_cache`. Cache **fresco** → return sin RPC (ni probe); TTL expirado → stale + refresh background; sin cache → probe + sync. `force` no bypasea TTL. Perfil **aliare** (Central Ticket): todos los contactos; union extra de `supplier_rank > 0` **solo** si el listado se truncó. Dinner/Sudata: `supplier_rank > 0` **o** `vat` cargado (proveedor de factura con rank 0). **`ensure_catalog_partners_for_cuits`**: si el CUIT de la factura no está en el cache, lookup live y merge. Reexporta `catalog_resolve`. |
+| `catalog_resolve.py` | Resolve (`resolve_partner_id`: CUIT primero; fuzzy de nombre **no** asigna un partner con otro CUIT) y búsqueda live (`search_partners_by_query`, `find_partner_by_cuit`, `search_products_by_query`, `search_accounts_by_query`). |
 | `request_context.py` | `contextvars` para `odoo_profile` / `empresa`. Catálogo de taxes Odoo: invalidar **solo** al cambiar profile/empresa (no en cada request). |
 | `api.py` | Conexión XML-RPC/JSON-RPC: `get_odoo_uid` (cache de uid si login es email), `odoo_search_read`, `get_active_odoo_config`, health checks, `odoo_model_field_names` / `odoo_available_fields` (campos existentes por tenant+modelo: pedir uno inexistente falla el `search_read` completo). |
 | `document_types_i18n.py` | Normalización de etiquetas de tipos de comprobante latam; **`is_credit_note_doc_type_name`**. |
@@ -124,13 +126,14 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 
 | Archivo | Rol |
 |---------|-----|
-| `back_check.py` | **`get_process`**: lee MySQL `process` por `process_number` (+ `empresa`); **ignora bajas lógicas** (`deleted_at IS NULL`). Cursor **buffered** y probe `id`/`company_id` antes del `SELECT *`: el mismo número en varias empresas sin filtro lanza `AmbiguousProcessError` (HTTP 409), no un 500 de `Unread result found`. Otras excepciones: `MySQLUnavailableError`, `ProcessTableError`. |
+| `back_check.py` | **`get_process`**: lee MySQL `process` por `process_number` (+ `empresa`); **ignora bajas lógicas** (`deleted_at IS NULL`). Cursor **buffered** y probe `id`/`company_id` antes del `SELECT *`: el mismo número en varias empresas sin filtro lanza `AmbiguousProcessError` (HTTP 409), no un 500 de `Unread result found`. Si no se puede conectar, `MySQLUnavailableError` (HTTP 503, «No se pudo conectar a MySQL. Probá de nuevo en unos segundos.»). Otras excepciones: `ProcessTableError`. |
 | `process_conversions.py` | CRUD: **`save_conversion`**, **`delete_conversion`**, **`get_saved_conversion`**, **`infer_otro_impuesto_indices`**, **`_strip_empty_extra_otro_impuesto_slots`**. **`load_process_rows`** lee `current_odoo_profile()` y llama `load_session`. Tabla `process_conversions` + FK `export_templates`. |
 | `export_template_store.py` | **`load_export_template`**: `export_templates` + hojas + columnas (`deleted_at` nulo, mismo `company_id` o template global). |
+| `number_format_settings.py` | Lee `settings` (`class=Facturia`, `number_decimal_sep` / `number_thousands_sep`) por `company_id`. Cache 10s. Sin fila o sin MySQL: default FacturIA. |
 | `product_label_memory.py` | Tabla `product_label_memory` en `PROCESS_SCHEMA` (staging/prod). **`MemoryChoice`**, **`ensure_product_label_memory_table`**, **`upsert_product_memory_choices`**, **`build_memory_index_for_company`** / **`lookup_in_index`**: última elección confirmada de producto + UM por `partner_id` + etiqueta. Seed / `fetch_recent_conversion_row_lists` **excluye** procesos con `deleted_at` (baja lógica). |
 | `partner_header_memory.py` | **Sin tabla nueva.** Índice diario/cuenta/rubro por `partner_id` desde las últimas ~100 `process_conversions` vía `fetch_recent_conversion_row_lists` (también excluye bajas lógicas). `apply_learned_header_ids` en `parse_process_json` (prioridad sobre padrón; ids deben existir en el catálogo del perfil). |
 | `template_sheet_memory.py` | Memoria de plantilla Excel: parsea `process_conversions.converted_data` en formato hojas FacturIA (`columns`/`rows`). Índice concepto/producto → forma de pago (primera aparición gana). Lo usa `column_suggest` en `/entrega` antes de IA/fuzzy. |
-| `saved_row_remap.py` | **`remap_saved_rows_to_catalog`**: al abrir conversión guardada, actualiza IDs de producto/tipo doc/etc. si el catálogo cambió. |
+| `saved_row_remap.py` | **`remap_saved_rows_to_catalog`**: al abrir conversión guardada, actualiza IDs de producto/tipo doc/etc. si el catálogo cambió. Partner: CUIT de la factura (incluye lookup live si no está en cache). Si el `partner_id` guardado tiene otro CUIT, se reemplaza o se limpia. |
 | `__init__.py` | Marcador. |
 
 ---
@@ -165,9 +168,10 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 
 | Archivo | Rol |
 |---------|-----|
-| `config.py` | Variables globales de BD; **`pg_connect`**, **`get_mysql_connection`**; constantes `DB_TABLE_NAME`, `PADRON_*`. |
+| `config.py` | Variables globales de BD; **`pg_connect`**, **`get_mysql_connection`** (sale del pool); constantes `DB_TABLE_NAME`, `PADRON_*`. |
+| `mysql_pool.py` | Pool de conexiones MySQL. `close()` devuelve el socket si sigue vivo. Conexión nueva: `connection_timeout` 8s, un reintento si el corte es de red, y unos segundos sin volver a intentar si el último connect falló. Una conexión idle viva se sigue usando durante ese corte. |
 | `env.py` | **`env_strip`** y helpers de lectura `.env`. |
-| `db_resolve.py` | **`resolved_pg_dbname`**, **`mysql_connect_kwargs`**: autodetect DB cuando falta nombre. |
+| `db_resolve.py` | **`resolved_pg_dbname`**, **`mysql_connect_kwargs`**: autodetect DB cuando falta nombre. Incluye `connection_timeout` (8s, `MYSQL_CONNECTION_TIMEOUT`). |
 | `paths.py` | `HTML_DIR`, `JS_DIR`, `CSS_DIR`, `ENV_FILE`. |
 | `normalization.py` | `normalize`, fechas DD/MM/YYYY, `normalize_comprobante_number`, `doc_type_label`. |
 | `__init__.py` | Marcador. |
@@ -206,10 +210,11 @@ import_rows_to_odoo (odoo/import_/create.py)
   ├── reconcile_fac_iva_for_import (core/comprobante_tax)
   └── sync_move_taxes_from_group (odoo/import_/sync.py)
         ├── plan_* (odoo/import_/planning.py)
-        ├── vínculos OC (odoo/import_/purchase.py)
+        ├── vínculos OC (odoo/import_/purchase.py) si hay purchase
+        ├── plan_product_price_quantity_reapply (también sin purchase)
+        ├── re-aplicar tax_ids; precio otra vez
         ├── _ensure_missing_tax_lines_on_move (odoo/import_/taxes.py)
-        ├── _apply_tax_line_amount_overwrites (odoo/import_/taxes.py)
-        └── plan_product_price_quantity_reapply (odoo/import_/planning.py)
+        └── _apply_tax_line_amount_overwrites (odoo/import_/taxes.py)
 ```
 
 Detalle paso a paso: [import-odoo/pipeline.md](import-odoo/pipeline.md).

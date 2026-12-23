@@ -11,7 +11,7 @@ Orden IVA, igual que antes de extraer esto:
   ``sanitize_inflated_line_amounts``, luego ``propagate_single_footer_iva_to_lines``.
 - Parse siempre sanitiza y propaga antes de volver, también con
   ``apply_purchase=False``.
-- Camino guardado: propagar, enrich OC, sanitizar.
+- Camino guardado: backfill IVA y, si hace falta, cantidad/precio de ARCA sin ítems; propagar; enrich OC; sanitizar.
 - Camino generado de esta función: parse (sanitize + propagate, sin OC) y
   después enrich OC. No se enriquece dos veces.
 """
@@ -94,6 +94,7 @@ def load_session(
     )
     from facturia_matching.core.process import (
         attach_facturia_item_quantities,
+        backfill_empty_header_line_amounts_from_process,
         backfill_fac_iva_montos_from_process,
         parse_process_json,
     )
@@ -146,6 +147,9 @@ def load_session(
             t_remap = time.perf_counter()
             filas = attach_facturia_item_quantities(filas, process_number, empresa=empresa)
             filas = backfill_fac_iva_montos_from_process(filas, process_number, empresa=empresa)
+            filas = backfill_empty_header_line_amounts_from_process(
+                filas, process_number, empresa=empresa
+            )
             filas = attach_facturia_archivo(filas, process_number, empresa=empresa)
             propagate_single_footer_iva_to_lines(filas)
             _strip_empty_extra_otro_impuesto_slots(filas)

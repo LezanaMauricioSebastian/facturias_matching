@@ -1,6 +1,36 @@
+/** Formato de números de la empresa (Ajustes FacturIA). Hasta el bootstrap, es-AR. */
+const LEGACY_NUMBER_FORMAT = Object.freeze({ decimal: ",", thousands: "." });
+const DECIMAL_OPTIONS = new Set([".", ","]);
+const THOUSANDS_OPTIONS = new Set(["", ".", ",", " "]);
+
+let currentNumberFormat = { ...LEGACY_NUMBER_FORMAT };
+
+export function normalizeNumberFormat(fmt) {
+  const decimal = DECIMAL_OPTIONS.has(fmt?.decimal) ? fmt.decimal : ".";
+  let thousands = THOUSANDS_OPTIONS.has(fmt?.thousands) ? fmt.thousands : "";
+  if (thousands === decimal) thousands = "";
+  return { decimal, thousands };
+}
+
+export function setNumberFormat(fmt) {
+  currentNumberFormat = fmt ? normalizeNumberFormat(fmt) : { ...LEGACY_NUMBER_FORMAT };
+  return currentNumberFormat;
+}
+
+export function getNumberFormat() {
+  return currentNumberFormat;
+}
+
+function stripMoneyNoise(raw) {
+  return String(raw ?? "")
+    .trim()
+    .replace(/\$/g, "")
+    .replace(/[\s\u00a0]/g, "");
+}
+
 /** Corrige híbridos tipo "350.0,00" (punto + coma) antes de parsear. */
 export function sanitizeNumericString(raw) {
-  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  let s = stripMoneyNoise(raw);
   if (!s) return s;
   const hybrid = /^([+-]?)(\d+)\.(\d{1,2}),(\d+)$/.exec(s);
   if (hybrid) {
@@ -9,39 +39,72 @@ export function sanitizeNumericString(raw) {
   return s;
 }
 
+function groupingOk(intPart, sep) {
+  const groups = String(intPart || "").split(sep);
+  return groups[0].length >= 1 && groups[0].length <= 3 && groups.slice(1).every((g) => g.length === 3);
+}
+
+function canonicalFromSeparators(s, fmt) {
+  const lastDot = s.lastIndexOf(".");
+  const lastComma = s.lastIndexOf(",");
+  if (lastDot !== -1 && lastComma !== -1) {
+    const decimal = lastComma > lastDot ? "," : ".";
+    const thousands = decimal === "," ? "." : ",";
+    const idx = s.lastIndexOf(decimal);
+    const intPart = s.slice(0, idx);
+    const decPart = s.slice(idx + 1);
+    if (intPart.includes(decimal) || (decPart && decPart.includes(thousands))) return null;
+    if (!groupingOk(intPart.replace(/^[+-]/, ""), thousands) && intPart.replace(/^[+-]/, "").includes(thousands)) {
+      return null;
+    }
+    return `${intPart.split(thousands).join("")}.${decPart}`;
+  }
+
+  const sep = lastDot !== -1 ? "." : lastComma !== -1 ? "," : "";
+  if (!sep) return s;
+
+  const groups = s.split(sep);
+  const sign = groups[0].startsWith("-") || groups[0].startsWith("+") ? groups[0][0] : "";
+  const first = groups[0].replace(/^[+-]/, "");
+  if (groups.length > 2) {
+    if (!groups.slice(1).every((g) => g.length === 3 && /^\d+$/.test(g))) return null;
+    return `${sign}${first}${groups.slice(1).join("")}`;
+  }
+
+  const frac = groups[1] || "";
+  // Separador único igual al decimal de la empresa: siempre decimal.
+  if (sep === fmt.decimal) return `${groups[0]}.${frac}`;
+  // Coma con empresa en punto: conversiones viejas ("15,175").
+  if (sep === "," && fmt.decimal === ".") return `${groups[0]}.${frac}`;
+  // Miles: el separador de la empresa, o el punto legado es-AR si la empresa usa coma decimal.
+  const thousandsSep = fmt.thousands || (fmt.decimal === "," ? "." : "");
+  if (sep === thousandsSep && frac.length === 3 && first.length >= 1 && first.length <= 3) {
+    return `${sign}${first}${frac}`;
+  }
+  return `${groups[0]}.${frac}`;
+}
+
 export function toNumberLoose(v) {
   if (v == null) return 0;
   const s = sanitizeNumericString(String(v).trim());
   if (!s) return 0;
-  const hasComma = s.includes(",");
-  const dotCount = (s.match(/\./g) || []).length;
-  const normalized = hasComma
-    ? s.replace(/\./g, "").replace(",", ".")
-    : (() => {
-        // Miles es-AR: 1.234 / 45.000 / 1.657.755.
-        // Decimal US con parte entera >3 dígitos: 1457.256 (no es agrupación válida).
-        const m = /^([+-]?)(\d+)\.(\d+)$/.exec(s);
-        if (dotCount === 1 && m) {
-          if (m[3].length !== 3 || m[2].length > 3) {
-            return `${m[1]}${m[2]}.${m[3]}`;
-          }
-        }
-        return s.replace(/\./g, "").replace(/,/g, "");
-      })();
-  const n = Number(normalized);
+  const canonical = canonicalFromSeparators(s, currentNumberFormat);
+  const n = Number(canonical);
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Parsea strings/números con convención es-AR (y "10.5" sin coma). null si no es numérico. */
+/** Parsea strings/números. null si no es numérico. */
 export function tryParseNumericString(raw) {
   if (raw == null) return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
   const s = sanitizeNumericString(String(raw).trim());
   if (!s) return null;
-  const okEsAr = /^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/.test(s);
-  const okDotDecimal = /^[+-]?\d+\.\d+$/.test(s) && !s.includes(",");
-  if (!okEsAr && !okDotDecimal) return null;
-  const num = toNumberLoose(s);
+  if (!/^[+-]?\d+(?:[.,]\d+)*$/.test(s) && !/^[+-]?\d+[.,]\d+$/.test(s)) {
+    if (!/^[+-]?[\d.,]+$/.test(s)) return null;
+  }
+  const canonical = canonicalFromSeparators(s, currentNumberFormat);
+  if (canonical == null) return null;
+  const num = Number(canonical);
   return Number.isFinite(num) ? num : null;
 }
 
@@ -53,7 +116,6 @@ function isMoneyNumericKey(key) {
   );
 }
 
-/** Opciones de formato es-AR: punto miles, coma decimal (ej. 82.000,52). */
 export function numericFormatOptions(key) {
   if (isMoneyNumericKey(key)) return { max: 2, min: 2 };
   return { max: 6, min: 0 };
@@ -67,21 +129,21 @@ export function numericMinFractionDigits(key) {
   return numericFormatOptions(key).min;
 }
 
-/** Formato manual es-AR: 82000.52 → "82.000,52" */
-function formatNumberEsARManual(n, maxFractionDigits, minFractionDigits) {
+function formatWithCompany(n, maxFractionDigits, minFractionDigits) {
   const negative = n < 0;
   const abs = Math.abs(n);
   const factor = Math.pow(10, maxFractionDigits);
   const rounded = Math.round(abs * factor) / factor;
   let [intPart, decPart = ""] = rounded.toFixed(maxFractionDigits).split(".");
-  intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const thousands = currentNumberFormat.thousands;
+  if (thousands) intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, thousands);
   if (minFractionDigits > 0) decPart = decPart.padEnd(minFractionDigits, "0");
   else decPart = decPart.replace(/0+$/, "");
-  const body = decPart ? `${intPart},${decPart}` : intPart;
+  const body = decPart ? `${intPart}${currentNumberFormat.decimal}${decPart}` : intPart;
   return negative ? `-${body}` : body;
 }
 
-/** Valor para mostrar en inputs numéricos (es-AR). Respeta texto no parseable (edición parcial). */
+/** Valor para mostrar en inputs numéricos. Respeta texto no parseable (edición parcial). */
 export function formatNumericForDisplay(raw, keyOrMax = 6, minFractionDigits = 0) {
   const opts =
     typeof keyOrMax === "string"
@@ -92,7 +154,7 @@ export function formatNumericForDisplay(raw, keyOrMax = 6, minFractionDigits = 0
   return formatNumberEsAR(num, opts.max, opts.min);
 }
 
-/** Normaliza fila/estado: string parseable → formato es-AR. */
+/** Normaliza fila/estado: string parseable → formato de la empresa. */
 export function normalizeNumericValue(raw, keyOrMax = 6, minFractionDigits = 0) {
   const opts =
     typeof keyOrMax === "string"
@@ -114,25 +176,15 @@ export function normalizeNumericFieldsInRows(state) {
   }
 }
 
-/** Punto = miles, coma = decimales (ej. 82.000,52). */
+/** Formato de la empresa (nombre histórico; ya no fuerza es-AR). */
 export function formatNumberEsAR(n, maxFractionDigits = 2, minFractionDigits = 0) {
   const num = Number(n);
   if (!Number.isFinite(num)) return "";
-  try {
-    return new Intl.NumberFormat("es-AR", {
-      minimumFractionDigits: minFractionDigits,
-      maximumFractionDigits: maxFractionDigits,
-      useGrouping: true,
-    }).format(num);
-  } catch {
-    return formatNumberEsARManual(num, maxFractionDigits, minFractionDigits);
-  }
+  return formatWithCompany(num, maxFractionDigits, minFractionDigits);
 }
 
 export function formatMoney(n) {
-  try {
-    return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
-  } catch {
-    return "$" + (Math.round(n * 100) / 100).toFixed(2);
-  }
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "";
+  return `$ ${formatWithCompany(num, 2, 2)}`;
 }

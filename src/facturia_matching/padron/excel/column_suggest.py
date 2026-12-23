@@ -1,7 +1,8 @@
 """Coincidir con / Sugerir para cualquier columna vinculada del template.
 
 Si el texto de la factura ya es un valor de la lista (mayúsculas, acentos,
-S.A./S.R.L.), gana ese (coincidencia exacta / wire).
+S.A./S.R.L.), gana ese (coincidencia exacta / wire). Si Coincidir con es
+CUIT/CUIL/DNI, el hit exacto del documento de la factura gana al nombre.
 
 Concepto / categoría: sin tilde → historial de Gastos + fuzzy (≥ 72); con
 tilde → IA primero (si no es exacto, se ajusta al más cercano).
@@ -486,6 +487,13 @@ def build_lookup_decisions(
             out[(idx, name)] = month_pick
             return
         raw = _raw_for(col, fac, items[:1][0] if items else {}, header_excel)
+        from facturia_matching.padron.excel.template_lookup import document_lookup_hit
+
+        # Coincidir con CUIT: el documento de la factura gana al nombre OCR.
+        cuit_hit = document_lookup_hit(col, fac, lookups)
+        if cuit_hit:
+            out[(idx, name)] = cuit_hit
+            return
         from facturia_matching.padron.excel.excel import wire_listed_value
 
         wired = wire_listed_value(raw, options) if str(raw or "").strip() else ""
@@ -517,9 +525,13 @@ def build_lookup_decisions(
         # Sin tilde fuera de concepto/categoría: no IA, no historial/fuzzy, no
         # memoria. Solo wire (arriba) o clave exacta del Sheet (CUIT→nombre).
         if not suggest_enabled(col) and role not in ("concepto", "categoria"):
-            from facturia_matching.padron.excel.template_lookup import suggest_for
+            from facturia_matching.padron.excel.template_lookup import (
+                lookup_raw_key,
+                suggest_for,
+            )
 
-            out[(idx, name)] = str(suggest_for(col, raw, lookups) or "").strip()
+            key = lookup_raw_key(col, fac, raw)
+            out[(idx, name)] = str(suggest_for(col, key, lookups) or "").strip()
             return
         if (
             suggest_enabled(col)
@@ -808,6 +820,9 @@ def _raw_for(
         header_excel,
         overlay=False,
     )
+    from facturia_matching.padron.excel.template_lookup import lookup_raw_key
+
+    raw = lookup_raw_key(col, fac, raw)
     if str(raw or "").strip():
         return raw
     # Plantillas tipo test_plantilla1 mapean concepto a cabecera.descripcion_linea_1

@@ -37,6 +37,8 @@ from facturia_matching.odoo.catalog_resolve import (
     build_doc_type_label_map,
     build_partner_cuit_to_id,
     resolve_partner_id,
+    partner_vat_conflicts_with_cuit,
+    find_partner_by_cuit,
     resolve_id_fuzzy,
     _split_cuenta_label,
     build_account_maps,
@@ -105,10 +107,16 @@ def _schedule_catalog_background_refresh(profile: str, config: Dict[str, Any]) -
 
 
 def _partner_catalog_domain(profile: str) -> List[Any]:
-    """Aliare: todos los contactos; otros perfiles: solo proveedores (supplier_rank > 0)."""
+    """Aliare: todos los contactos.
+
+    Otros perfiles: proveedores (`supplier_rank > 0`) **y** contactos con CUIT.
+    En Odoo un proveedor de factura puede quedar con `supplier_rank = 0` hasta
+    la primera compra; si el catálogo lo omite, el matching no ve su CUIT y el
+    fuzzy puede asignar otra empresa.
+    """
     if profile == "aliare":
         return []
-    return [("supplier_rank", ">", 0)]
+    return ["|", ("supplier_rank", ">", 0), ("vat", "!=", False)]
 
 
 _PARTNER_FETCH_PAGE = 5000
@@ -331,6 +339,76 @@ def _fetch_catalog_raw(config: Dict[str, Any], profile: str) -> Dict[str, List[D
         "rubros": _clean(rubros),
         "productos": _clean_products(products),
     }
+
+
+def merge_partners_into_catalog(
+    catalog: Optional[Dict[str, Any]],
+    partners: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Suma contactos live al catálogo en memoria (labels, CUIT, matching)."""
+    if not catalog or not partners:
+        return catalog
+    existing = {
+        str(p.get("id"))
+        for p in (catalog.get("proveedores") or [])
+        if p.get("id") is not None
+    }
+    provs = list(catalog.get("proveedores") or [])
+    added = False
+    for raw in partners:
+        if not isinstance(raw, dict) or raw.get("id") is None:
+            continue
+        pid = str(raw.get("id"))
+        if pid in existing:
+            continue
+        name = str(raw.get("name") or "").strip()
+        if not name:
+            continue
+        row: Dict[str, Any] = {"id": _catalog_id_value(raw.get("id")), "name": name}
+        vat = str(raw.get("vat") or "").strip()
+        if vat:
+            row["vat"] = vat
+        provs.append(row)
+        existing.add(pid)
+        added = True
+    if not added:
+        return catalog
+    provs.sort(key=lambda x: str(x.get("name") or "").upper())
+    catalog["proveedores"] = provs
+    catalog["partner_cuit_to_id"] = build_partner_cuit_to_id(provs)
+    cuit_map: Dict[str, str] = {}
+    for p in provs:
+        vat = str(p.get("vat") or "").strip()
+        if vat:
+            cuit_map[str(p["id"])] = vat
+    catalog["proveedores_cuit_map"] = cuit_map
+    maps = catalog.setdefault("maps", {})
+    maps["proveedores"] = build_name_to_id_map(provs)
+    return catalog
+
+
+def ensure_catalog_partners_for_cuits(
+    catalog: Optional[Dict[str, Any]],
+    cuits: List[Any],
+) -> Optional[Dict[str, Any]]:
+    """Si un CUIT de factura no está en el catálogo, lo busca live en Odoo."""
+    if not catalog:
+        return catalog
+    cuit_map = catalog.get("partner_cuit_to_id") or {}
+    missing: List[str] = []
+    seen = set()
+    for raw in cuits or []:
+        digits = _digits_only(raw)
+        if not digits or digits in cuit_map or digits in seen:
+            continue
+        seen.add(digits)
+        missing.append(digits)
+    found: List[Dict[str, Any]] = []
+    for digits in missing:
+        hit = find_partner_by_cuit(digits)
+        if hit:
+            found.append(hit)
+    return merge_partners_into_catalog(catalog, found)
 
 
 def _build_catalog_from_raw(raw: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:

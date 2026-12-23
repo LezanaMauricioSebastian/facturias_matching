@@ -117,8 +117,7 @@ def get_process(
             conn.close()
         except Exception as e:
             raise MySQLUnavailableError(
-                "No se pudo conectar a MySQL. Configurá DB_HOST_MYSQL, DB_USER_MYSQL y "
-                "DB_PASSWORD_MYSQL en .env (DB_NAME_MYSQL opcional si las queries usan schema.tabla)."
+                "No se pudo conectar a MySQL. Probá de nuevo en unos segundos."
             ) from e
         raise ProcessTableError(f"No se encontró la tabla {schema}.{table} en MySQL.")
     if PROCESS_NUMBER_COL not in cols:
@@ -147,7 +146,12 @@ def get_process(
     where_sql = " AND ".join(conditions)
     id_col = _column_named(cols, "id")
     company_col = _find_empresa_column(cols)
-    conn = get_mysql_connection()
+    try:
+        conn = get_mysql_connection()
+    except Exception as e:
+        raise MySQLUnavailableError(
+            "No se pudo conectar a MySQL. Probá de nuevo en unos segundos."
+        ) from e
     try:
         # buffered: el C-ext tira InternalError("Unread result found") en close()
         # si queda más de una fila sin consumir (process_number repetido por empresa).

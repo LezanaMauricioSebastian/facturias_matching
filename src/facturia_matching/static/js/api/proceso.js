@@ -77,7 +77,9 @@ export async function fetchProcesoPayload(state, pn, empresa, urlOverrides = {},
   } catch (e) {
     if (e?.name === "AbortError") {
       throw new Error(
-        `El proceso ${pn} tarda demasiado en cargar. Probá de nuevo o elegí empresa.`
+        emp
+          ? `El proceso ${pn} tarda demasiado en cargar. Probá de nuevo.`
+          : `El proceso ${pn} tarda demasiado en cargar. Probá de nuevo o elegí empresa.`
       );
     }
     throw e;
@@ -164,6 +166,7 @@ export async function buscarProceso(state, refs, setStatusFn, handlers, urlOverr
       rerender();
       const optQs = buildApiQuery({
         padron: "true",
+        empresa: currentEmpresa(state),
         ...apiOdooQueryParams(state),
       }).replace(/^\?/, "");
       fetch(`/api/options?${optQs}`)

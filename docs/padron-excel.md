@@ -75,12 +75,19 @@ Si el link es válido pero **no** está compartido a la SA, la UI muestra un err
 
 | Tipo | Columnas | Matching |
 |------|----------|----------|
-| Proveedores | razón social, nombre fantasía, CUIT | Nombre fuerte (sin S.A. / S.R.L. / S.A.S., umbral 90) → CUIT dígitos exactos (100) → fuzzy razón/fantasía. «LA ALEMANA S.R.L» es «La Alemana». Un CUIT de otra empresa no pisa ese nombre |
+| Proveedores | razón social, nombre fantasía, CUIT | Nombre fuerte (sin S.A. / S.R.L. / S.A.S., umbral 90) → CUIT dígitos exactos (100) → fuzzy razón/fantasía. «LA ALEMANA S.R.L» es «La Alemana». Un CUIT de otra empresa no pisa ese nombre. En la entrega por template, si **Coincidir con** es CUIT/CUIL/DNI, el lookup usa el CUIT de la factura y ese hit gana al nombre OCR; si el CUIT no está en la hoja, sigue el nombre |
 | Productos | nombre, unidad de medida | Fuzzy nombre; UoM del padrón + aliases (`kg`/`kilos`, `un`/`uds`) |
 | Conceptos | nombre, categoría opcional | Fuzzy; categoría por lookup (o columnas 8–9 del sheet de referencia) |
 | Forma de pago | nombre | Fuzzy |
 
 Si solo hay una columna de nombre (sheet de referencia), se mapea a razón social / concepto y CUIT/UoM quedan vacíos.
+
+### Coincidir con CUIT en la preview de Gastos
+
+- **Síntoma:** la columna Cuit de la preview muestra el documento de la factura, y Proveedor resuelve otra empresa (p. ej. CUIT de Demo Limpieza y nombre `LA MADRID S.R.L.`).
+- **Causa:** Proveedor suele tener origen razón social y **Coincidir con = CUIT**. El lookup usaba el texto de la columna (el nombre), y con tilde el wire por nombre corría antes del CUIT.
+- **Comportamiento actual:** la clave es el CUIT de la factura (`proveedor.cuit` / `cuit_proveedor` / `cuit`). Un hit único gana al nombre, al historial y a la IA. Si el CUIT no está en la hoja, se usa el nombre.
+- Tests: `test_cuit_match_uses_invoice_cuit_despite_other_razon_social`, `test_cuit_match_beats_listed_name_when_suggest_on`, `test_cuit_miss_falls_back_to_invoice_name` en `tests/test_template_entrega.py`. Tras el deploy, recargar la conversión.
 
 ## Endpoints
 
@@ -120,7 +127,7 @@ Generalizable a cualquier cliente Excel: **un** DeepSeek genérico + historial d
 |-------|---------|
 | Flag | `FACTURIA_CONCEPT_AI_ENABLED=1` + `DEEPSEEK_API_KEY` (mismo key que UM) |
 | Modelo | `deepseek-flash` (opcional `FACTURIA_CONCEPT_AI_MODEL`) |
-| Cuándo | Cualquier columna del template con **Coincidir con** (una lista del Sheet). Si el texto de la factura ya es un valor de esa lista (mismas letras: mayúsculas, acentos, S.A./S.R.L.), se usa ese valor. **Concepto / categoría:** sin tilde **Sugerir** → historial de Gastos + fuzzy; con tilde → IA. **Otras columnas vinculadas (Sucursal, Forma de pago, Proveedor, …):** sin tilde → **no autocompleta** (queda vacío; el dropdown sigue para elegir a mano); con tilde → IA / matching / memoria. Campo vacío + tilde (Concepto `static` `''`, Sucursal, Categoría, …) **igual** llama DeepSeek: el raw del campo queda vacío y los textos de ítem van solo como evidencia. Si la IA está apagada, falla o no deja valor, queda el más parecido de la lista aunque el score sea bajo; «Otros» no gana ese paso si hay otra opción. Sin ningún contexto de factura (sin proveedor ni ítems), la celda queda vacía. **Mes / Mes de pago** no usan IA ni historial: se derivan del `cabecera.fecha` (o fecha de pago; si falta, la misma fecha) → nombre en español minúsculas de la lista Config (`marzo`). **Estado de Deuda** con default estático `Pagado` lo conserva; sin OCR/estático no se inventa `Debe` con IA/historial. La grilla (`?excel_user=1`) no tiene la tilde. «EFECTIVO» es «Efectivo» y «Pan Frances por mayor» es «Pan Francés por mayor», aunque el historial diga otra cosa. Razón social: «La Alemana» y «LA ALEMANA S.R.L» salen «La Alemana»; «MERCADOLIBRE S.R.L» es «Mercado Libre». Si no es esa empresa, queda el nombre más parecido de la lista aunque el score sea bajo; «Otros» no gana si hay otra opción. Una factura sin razón social queda vacía. El historial de otro proveedor (p. ej. Gran Crianza) no se copia a esa factura |
+| Cuándo | Cualquier columna del template con **Coincidir con** (una lista del Sheet). Si **Coincidir con** es CUIT/CUIL/DNI, el lookup usa el CUIT de la factura y ese hit gana aunque la razón social OCR esté en la lista; si el CUIT no está en la hoja, sigue el nombre. Si el texto de la factura ya es un valor de esa lista (mismas letras: mayúsculas, acentos, S.A./S.R.L.), se usa ese valor. **Concepto / categoría:** sin tilde **Sugerir** → historial de Gastos + fuzzy; con tilde → IA. **Otras columnas vinculadas (Sucursal, Forma de pago, Proveedor, …):** sin tilde → **no autocompleta** (queda vacío; el dropdown sigue para elegir a mano); con tilde → IA / matching / memoria. Campo vacío + tilde (Concepto `static` `''`, Sucursal, Categoría, …) **igual** llama DeepSeek: el raw del campo queda vacío y los textos de ítem van solo como evidencia. Si la IA está apagada, falla o no deja valor, queda el más parecido de la lista aunque el score sea bajo; «Otros» no gana ese paso si hay otra opción. Sin ningún contexto de factura (sin proveedor ni ítems), la celda queda vacía. **Mes / Mes de pago** no usan IA ni historial: se derivan del `cabecera.fecha` (o fecha de pago; si falta, la misma fecha) → nombre en español minúsculas de la lista Config (`marzo`). **Estado de Deuda** con default estático `Pagado` lo conserva; sin OCR/estático no se inventa `Debe` con IA/historial. La grilla (`?excel_user=1`) no tiene la tilde. «EFECTIVO» es «Efectivo» y «Pan Frances por mayor» es «Pan Francés por mayor», aunque el historial diga otra cosa. Razón social: «La Alemana» y «LA ALEMANA S.R.L» salen «La Alemana»; «MERCADOLIBRE S.R.L» es «Mercado Libre». Si no es esa empresa, queda el nombre más parecido de la lista aunque el score sea bajo; «Otros» no gana si hay otra opción. Una factura sin razón social queda vacía. El historial de otro proveedor (p. ej. Gran Crianza) no se copia a esa factura |
 | Memoria | Pestaña Gastos (`gastos_sheet_gid`, default Pepe `541219037`): concepto mayoritario del proveedor + top-K ejemplos |
 | Listas | Conceptos de Config; categorías = únicos de «Categoría gasto» en Gastos (no solo Fijos/Var) |
 | Categoría sin map Config | Si fuzzy acierta concepto pero no hay categoría → se **infiere** del historial Gastos (mismo concepto/proveedor) |
@@ -153,7 +160,7 @@ Código: `padron/excel_concepts.py`, `padron/gastos_history.py`, `padron/concept
 
 ## Holistor (asiento resumen)
 
-Tras clasificar gastos (proveedor → cuenta del plan Holistor), `POST /api/padron-excel/holistor/asientos` agrega el mes y genera el Excel de **Útiles → Importar → Asiento**.
+Tras clasificar gastos (proveedor → cuenta del plan Holistor), `POST /api/padron-excel/holistor/asientos` agrega el mes y genera el Excel de **Útiles → Importar → Asiento**. La preview de FacturIA (`/entrega`) muestra Debe/Haber con el formato de números de la empresa; el usuario lo cambia en Ajustes → Formato de números.
 
 Detalle de columnas, tipos (`HIVC`), plan Tambo y padrón `proveedor→cuenta`: [holistor-asientos.md](holistor-asientos.md).
 

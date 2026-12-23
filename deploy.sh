@@ -620,8 +620,12 @@ default_mcp_env_pairs() {
   )
   if [[ "${DEPLOY_MCP_OAUTH}" != "off" ]]; then
     pairs+=("FACTURIA_MCP_OAUTH=1")
-    # Issuer OAuth. Si ya viene FACTURIA_MCP_PUBLIC_URL (p. ej. https://facturia.sudata.co
-    # detrás del proxy), no la pises con la URL de Cloud Run.
+    # Issuer OAuth. PUBLIC_BASE_URL (p. ej. https://facturia.sudata.co detrás de
+    # Cloudflare) gana. FACTURIA_MCP_PUBLIC_URL sigue siendo el alias / URL Cloud Run.
+    local public_base="${PUBLIC_BASE_URL:-}"
+    if [[ -n "${public_base}" ]]; then
+      pairs+=("PUBLIC_BASE_URL=${public_base}")
+    fi
     local pub="${FACTURIA_MCP_PUBLIC_URL:-}"
     if [[ -z "${pub}" ]]; then
       pub="$(gcloud run services describe "${SERVICE_NAME}" \

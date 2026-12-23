@@ -179,6 +179,24 @@ def build_partner_cuit_to_id(proveedores: List[Dict[str, Any]]) -> Dict[str, int
     return out
 
 
+def partner_vat_conflicts_with_cuit(
+    partner_id: Any,
+    cuit: str,
+    proveedores: List[Dict[str, Any]],
+) -> bool:
+    """True si la factura trae CUIT y el partner tiene otro CUIT distinto."""
+    cuit_n = _digits_only(cuit)
+    pid = str(partner_id or "").strip()
+    if not cuit_n or not pid:
+        return False
+    for p in proveedores or []:
+        if str(p.get("id") or "").strip() != pid:
+            continue
+        vat = _digits_only(p.get("vat"))
+        return bool(vat and vat != cuit_n)
+    return False
+
+
 def resolve_partner_id(
     nombre: str,
     cuit: str,
@@ -187,7 +205,12 @@ def resolve_partner_id(
     *,
     min_score: float = 72.0,
 ) -> Tuple[str, float]:
-    """Resuelve partner_id en Odoo por CUIT y/o fuzzy sobre nombre."""
+    """Resuelve partner_id en Odoo por CUIT y/o fuzzy sobre nombre.
+
+    Si la factura trae CUIT, un fuzzy de nombre no puede asignar un partner
+    con otro CUIT (p. ej. Demo Limpieza → LA MADRID cuando el catálogo está
+    incompleto).
+    """
     cuit_n = _digits_only(cuit)
     if cuit_n and cuit_n in partner_cuit_to_id:
         return str(partner_cuit_to_id[cuit_n]), 100.0
@@ -211,7 +234,21 @@ def resolve_partner_id(
     best_name, score, _idx = best[0], float(best[1]), int(best[2])
     if score < min_score:
         return "", score
-    return str(id_by_name.get(best_name, "")), score
+    partner_id = str(id_by_name.get(best_name, ""))
+    if partner_vat_conflicts_with_cuit(partner_id, cuit, proveedores):
+        return "", score
+    return partner_id, score
+
+
+def find_partner_by_cuit(cuit: str, *, limit: int = 20) -> Optional[Dict[str, Any]]:
+    """Busca en Odoo (live) un contacto activo cuyo VAT coincida en dígitos."""
+    cuit_n = _digits_only(cuit)
+    if len(cuit_n) < 8:
+        return None
+    for row in search_partners_by_query(cuit_n, limit=limit):
+        if _digits_only(row.get("vat")) == cuit_n:
+            return row
+    return None
 
 
 def resolve_id_fuzzy(

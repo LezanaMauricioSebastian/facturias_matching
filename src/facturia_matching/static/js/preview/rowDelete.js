@@ -22,7 +22,7 @@ export function createRowDeleteButton(onClick) {
   btn.type = "button";
   btn.className = "rowDeleteBtn";
   btn.textContent = "Borrar";
-  btn.title = "Borrar esta línea del preview";
+  btn.title = "Borrar esta línea del preview. Si es la última, el comprobante sale de la lista.";
   btn.addEventListener("click", onClick);
   return btn;
 }

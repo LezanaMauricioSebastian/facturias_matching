@@ -9,7 +9,9 @@ from facturia_matching.infra.config import (
 )
 from facturia_matching.odoo.catalog import (
     build_partner_cuit_to_id,
+    ensure_catalog_partners_for_cuits,
     get_catalog,
+    partner_vat_conflicts_with_cuit,
     resolve_account_id,
     resolve_doc_type_id,
     resolve_id_fuzzy,
@@ -107,6 +109,14 @@ def remap_saved_rows_to_catalog(rows: List[Dict[str, Any]]) -> List[Dict[str, An
     if not from_odoo or not catalog:
         return rows
 
+    catalog = (
+        ensure_catalog_partners_for_cuits(
+            catalog,
+            [row.get("CUIT") for row in rows if isinstance(row, dict)],
+        )
+        or catalog
+    )
+
     proveedores = catalog.get("proveedores") or []
     partner_cuit_to_id = catalog.get("partner_cuit_to_id") or build_partner_cuit_to_id(proveedores)
     valid_partners = _catalog_id_set(proveedores)
@@ -140,18 +150,32 @@ def remap_saved_rows_to_catalog(rows: List[Dict[str, Any]]) -> List[Dict[str, An
                 matched_name, _, _, _, _ = match_proveedor(nombre, cuit)
                 if matched_name:
                     new_partner = resolve_id_fuzzy(matched_name, proveedores, min_score=72.0)
+                    if new_partner and partner_vat_conflicts_with_cuit(
+                        new_partner, cuit, proveedores
+                    ):
+                        new_partner = ""
 
         partner_changed = bool(new_partner and new_partner != old_partner)
         partner_invalid = bool(old_partner and old_partner not in valid_partners)
-        if new_partner and (partner_changed or partner_invalid):
+        partner_cuit_mismatch = bool(
+            old_partner
+            and partner_vat_conflicts_with_cuit(old_partner, cuit, proveedores)
+        )
+        if new_partner and (partner_changed or partner_invalid or partner_cuit_mismatch):
             for row in comp_rows:
                 cur = _str_id(row.get("partner_id"))
-                if partner_changed or row is header or not cur or cur not in valid_partners:
+                if (
+                    partner_changed
+                    or partner_cuit_mismatch
+                    or row is header
+                    or not cur
+                    or cur not in valid_partners
+                ):
                     row["partner_id"] = new_partner
-            if partner_changed or partner_invalid:
+            if partner_changed or partner_invalid or partner_cuit_mismatch:
                 clear_comprobante_purchase_fields(comp_rows)
-        elif partner_invalid and not new_partner:
-            # Id de otro tenant / borrado: no dejar huérfano seleccionable.
+        elif (partner_invalid or partner_cuit_mismatch) and not new_partner:
+            # Id de otro tenant / borrado / CUIT distinto: no dejar un partner incorrecto.
             for row in comp_rows:
                 row["partner_id"] = ""
             clear_comprobante_purchase_fields(comp_rows)
