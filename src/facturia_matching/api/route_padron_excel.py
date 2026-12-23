@@ -904,11 +904,11 @@ def _holistor_plan_or_error(
     plan: str = "",
     company_id: Optional[int] = None,
 ):
-    from facturia_matching.padron.holistor.holistor_plan import (
-        materialize_plan,
+    from facturia_matching.padron.holistor.plan_selection import (
         needs_empresa_payload,
         resolve_plan_selection,
     )
+    from facturia_matching.padron.holistor.plan_source import materialize_plan
 
     rec, err = resolve_plan_selection(
         empresa=(empresa or "").strip(),
@@ -930,11 +930,9 @@ def holistor_planes(
     include_summary: bool = Query(True),
 ):
     """Lista planes de cuentas disponibles (Sheets FacturIA o fallback local)."""
-    from facturia_matching.padron.holistor.holistor_plan import (
-        configure_plan_guidance,
-        list_planes,
-        summarize_plan,
-    )
+    from facturia_matching.padron.holistor.plan_integrations import list_planes
+    from facturia_matching.padron.holistor.plan_selection import configure_plan_guidance
+    from facturia_matching.padron.holistor.plan_summary import summarize_plan
 
     who = (empresa or "").strip()
     items = list_planes(company_id=company_id, empresa=who or None)
@@ -996,13 +994,9 @@ def holistor_plan_cuentas(
     company_id: Optional[int] = Query(None),
 ):
     """Busca cuentas del plan de esa empresa/plan (uno o varios términos en una llamada)."""
-    from facturia_matching.padron.holistor.holistor_plan import (
-        imputable_accounts,
-        list_planes,
-        plan_as_dicts,
-        suggest_codes,
-        suggest_codes_multi,
-    )
+    from facturia_matching.padron.holistor.plan_integrations import list_planes
+    from facturia_matching.padron.holistor.plan_rows import imputable_accounts, plan_as_dicts
+    from facturia_matching.padron.holistor.plan_search import suggest_codes, suggest_codes_multi
 
     who = (empresa or "").strip()
     want_plan = (plan or "").strip()
@@ -1082,11 +1076,13 @@ def export_holistor_asiento_parts(
     """
     import base64
 
-    from facturia_matching.padron.holistor.holistor_asientos import (
-        build_asiento_resumen_compras,
+    from facturia_matching.padron.holistor.asientos_export import (
         build_preview_payload,
         lines_to_csv_string,
         lines_to_xlsx_bytes,
+    )
+    from facturia_matching.padron.holistor.holistor_asientos import (
+        build_asiento_resumen_compras,
         resolve_padron,
     )
 
@@ -1123,7 +1119,7 @@ def export_holistor_asiento_parts(
         company_id=body.company_id,
     )
     balanced = "1" if result.balanced else "0"
-    from facturia_matching.padron.holistor.holistor_asientos import holistor_asiento_filename
+    from facturia_matching.padron.holistor.asientos_export import holistor_asiento_filename
 
     meses_raw = str((result.totals or {}).get("meses") or "")
     meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
@@ -1144,7 +1140,7 @@ def export_holistor_asiento_parts(
         payload = build_preview_payload(result)
         payload["padron_size"] = len(padron)
         if body.company_id:
-            from facturia_matching.padron.holistor.holistor_asientos import apply_preview_number_format
+            from facturia_matching.padron.holistor.asientos_export import apply_preview_number_format
             from facturia_matching.persistence.number_format_settings import (
                 load_company_number_format,
             )

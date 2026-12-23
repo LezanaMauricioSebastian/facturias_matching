@@ -722,9 +722,7 @@ def _line_gaps_for_destination(
             line_gaps.append("sin concepto")
     elif destination == DESTINATION_HOLISTOR and not account_id:
         # Sin padrón no se frena: el asiento imputa el neto a Mercaderías.
-        from facturia_matching.padron.holistor.holistor_asientos import (
-            default_mercaderia_cuenta,
-        )
+        from facturia_matching.padron.holistor.holistor_asientos import default_mercaderia_cuenta
 
         account_id = default_mercaderia_cuenta()
         account = account_id
@@ -1057,11 +1055,7 @@ def build_match_preview(
         "Nunca llames un tool de cierre sin confirmation_token."
     )
     if dest == DESTINATION_HOLISTOR and not all_gaps:
-        from facturia_matching.padron.holistor.holistor_asientos import (
-            default_iva_cuenta,
-            default_mercaderia_cuenta,
-            default_proveedores_cuenta,
-        )
+        from facturia_matching.padron.holistor.holistor_asientos import default_iva_cuenta, default_mercaderia_cuenta, default_proveedores_cuenta
 
         ask = (
             "PRIMERO mostrá summary.tabla_markdown al contador "

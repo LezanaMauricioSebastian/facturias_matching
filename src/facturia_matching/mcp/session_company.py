@@ -94,7 +94,7 @@ def _session_plan_scope(company_id: Optional[str] = None) -> str:
 
 
 def _norm_empresa_key(empresa: str) -> str:
-    from facturia_matching.padron.holistor.holistor_plan import slugify
+    from facturia_matching.padron.holistor.plan_integrations import slugify
 
     return slugify(empresa or "")
 
@@ -116,7 +116,7 @@ def set_active_holistor_plan(
 
 
 def _is_excluded_active_plan(empresa_key: str, plan_name: str) -> bool:
-    from facturia_matching.padron.holistor.holistor_plan import (
+    from facturia_matching.padron.holistor.plan_integrations import (
         _parse_plan_name_parts,
         is_plan_excluded,
     )

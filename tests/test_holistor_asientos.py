@@ -6,15 +6,15 @@ import io
 from decimal import Decimal
 from pathlib import Path
 
+from facturia_matching.padron.holistor.asientos_export import lines_to_xlsx_bytes
 from facturia_matching.padron.holistor.holistor_asientos import (
-    HOLISTOR_ASIENTO_COLUMNS,
     build_asiento_resumen_compras,
-    lines_to_xlsx_bytes,
+    HOLISTOR_ASIENTO_COLUMNS,
     load_padron_proveedores_cuentas,
     parse_money,
     resolve_padron,
 )
-from facturia_matching.padron.holistor.holistor_plan import (
+from facturia_matching.padron.holistor.plan_rows import (
     default_plan_path,
     imputable_accounts,
     is_imputable,
@@ -96,7 +96,7 @@ def test_download_rows_roundtrip_uses_lines_to_xlsx_bytes():
 
     from openpyxl import load_workbook
 
-    from facturia_matching.padron.holistor.holistor_asientos import (
+    from facturia_matching.padron.holistor.asientos_export import (
         lines_from_export_dicts,
         lines_to_xlsx_bytes,
     )
@@ -432,7 +432,7 @@ def test_chat_muestra_nombre_y_excel_no_lleva_parentesis():
 
     from openpyxl import load_workbook
 
-    from facturia_matching.padron.holistor.holistor_asientos import (
+    from facturia_matching.padron.holistor.asientos_export import (
         asiento_line_from_dict,
         build_preview_payload,
         lines_to_xlsx_bytes,
@@ -556,7 +556,7 @@ def test_mcp_export_includes_xlsx_with_inline_padron(monkeypatch):
 def test_holistor_asiento_filename_mes():
     from datetime import date
 
-    from facturia_matching.padron.holistor.holistor_asientos import holistor_asiento_filename
+    from facturia_matching.padron.holistor.asientos_export import holistor_asiento_filename
 
     assert holistor_asiento_filename(fecha=date(2026, 2, 28)) == "holistor_asiento_febrero.xlsx"
     assert holistor_asiento_filename(year_month="2026-03") == "holistor_asiento_marzo.xlsx"
@@ -706,7 +706,7 @@ def test_arca_shape_factura_b_y_nc_b():
 
 
 def test_catalogo_tambo_y_gruca_sin_demo():
-    from facturia_matching.padron.holistor.holistor_plan import list_empresas, resolve_integration
+    from facturia_matching.padron.holistor.plan_integrations import list_empresas, resolve_integration
 
     slugs = {item["slug"] for item in list_empresas()}
     assert "tambo" in slugs
@@ -720,7 +720,7 @@ def test_catalogo_tambo_y_gruca_sin_demo():
 
 
 def test_asiento_gruca_usa_su_plan():
-    from facturia_matching.padron.holistor.holistor_plan import role_code
+    from facturia_matching.padron.holistor.plan_rows import role_code
 
     plan = _FIXTURE / "plan_cuentas_gruca.csv"
     assert role_code("iva", plan) == "1.1.4.02.001"
@@ -792,11 +792,12 @@ def test_empresa_desconocida_no_cae_al_demo():
 
 def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tmp_path):
     """Descubre planes desde integraciones Sheets FacturIA sin tocar integrations.json."""
-    from facturia_matching.padron.holistor import holistor_plan as hp
+    from facturia_matching.padron.holistor import plan_integrations, plan_selection, plan_source, plan_summary
 
     monkeypatch.delenv("HOLISTOR_PLAN_SKIP_DRIVE", raising=False)
     monkeypatch.delenv("HOLISTOR_PLAN_SKIP_SHEETS", raising=False)
-    monkeypatch.setattr(hp, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(plan_integrations, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(plan_source, "_CACHE_DIR", tmp_path / "cache")
 
     fake_integrations = [
         {
@@ -863,10 +864,10 @@ def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tm
         ],
     }
 
-    monkeypatch.setattr(hp, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations))
-    monkeypatch.setattr(hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows_by_sid[sid])
+    monkeypatch.setattr(plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations))
+    monkeypatch.setattr(plan_source, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows_by_sid[sid])
 
-    planes = hp.list_planes(company_id=37)
+    planes = plan_integrations.list_planes(company_id=37)
     names = [p["name"] for p in planes]
     assert "plan_cuentas_tambo" in names
     assert "plan_cuentas_tambo_inversiones" in names
@@ -874,18 +875,18 @@ def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tm
     assert "Asiento_tipo" not in names
 
     # Ambiguo para empresa="tambo" (hay 2 planes) → needs_plan
-    rec, err = hp.resolve_plan_selection(empresa="tambo", company_id=37)
+    rec, err = plan_selection.resolve_plan_selection(empresa="tambo", company_id=37)
     assert rec is None
     assert err and err.get("needs_plan") is True
     assert len(err["planes"]) == 2
 
     # Elegir plan explícito resuelve sin ambigüedad
-    rec_inv, err_inv = hp.resolve_plan_selection(
+    rec_inv, err_inv = plan_selection.resolve_plan_selection(
         empresa="tambo", plan="plan_cuentas_tambo_inversiones", company_id=37
     )
     assert err_inv is None
     assert rec_inv is not None
-    summary = hp.summarize_plan(rec_inv, company_id=37)
+    summary = plan_summary.summarize_plan(rec_inv, company_id=37)
     assert summary["cuentas_imputables"] == 3
     assert summary["cuentas_sistema"]["mercaderia"] == "1.2.5.01.000"
 
@@ -904,10 +905,10 @@ def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tm
             "deleted_at": None,
         }
     )
-    rec_imp, err_imp = hp.resolve_plan_selection(plan="plan_cuentas_espanol", company_id=37)
+    rec_imp, err_imp = plan_selection.resolve_plan_selection(plan="plan_cuentas_espanol", company_id=37)
     assert err_imp is None
     assert rec_imp is not None
-    sum_imp = hp.summarize_plan(rec_imp, company_id=37)
+    sum_imp = plan_summary.summarize_plan(rec_imp, company_id=37)
     assert sum_imp["cuentas_imputables"] == 3
     assert sum_imp["cuentas_sistema"]["iva"] == "1.1.4.02.001"
 
@@ -930,7 +931,7 @@ def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tm
         {"codigo": "9.1.5.000", "descripcion": "Mercaderías", "nivel": "4", "imputable": "1", "alias": "MERC", "capitulo": "Activo"},
         {"codigo": "9.2.1.001", "descripcion": "Proveedor 1", "nivel": "4", "imputable": "1", "alias": "", "capitulo": "Pasivo"},
     ]
-    acme_planes = hp.list_planes(company_id=37, empresa="acme")
+    acme_planes = plan_integrations.list_planes(company_id=37, empresa="acme")
     assert len(acme_planes) == 1
     assert acme_planes[0]["name"] == "plan_cuentas_acme"
     res_acme = build_asiento_resumen_compras(
@@ -945,13 +946,14 @@ def test_dynamic_sheets_discovery_and_multiple_plans_per_empresa(monkeypatch, tm
 
 def test_plan_cache_ttl_invalidation_and_multi_query(monkeypatch, tmp_path):
     """Cache TTL evita re-leer Sheets en cada búsqueda; invalidate_plan_cache refresca."""
-    from facturia_matching.padron.holistor import holistor_plan as hp
+    from facturia_matching.padron.holistor import plan_integrations, plan_search, plan_source
 
-    hp.clear_plan_cache()
+    plan_source.clear_plan_cache()
     monkeypatch.delenv("HOLISTOR_PLAN_SKIP_DRIVE", raising=False)
     monkeypatch.delenv("HOLISTOR_PLAN_SKIP_SHEETS", raising=False)
     monkeypatch.setenv("HOLISTOR_PLAN_CACHE_TTL", "300")
-    monkeypatch.setattr(hp, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(plan_integrations, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(plan_source, "_CACHE_DIR", tmp_path / "cache")
 
     fetch_calls = {"count": 0}
     fake_integrations = [
@@ -978,25 +980,25 @@ def test_plan_cache_ttl_invalidation_and_multi_query(monkeypatch, tmp_path):
         fetch_calls["count"] += 1
         return list(rows_v1)
 
-    monkeypatch.setattr(hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations))
-    monkeypatch.setattr(hp, "_fetch_sheet_rows", _fake_fetch)
+    monkeypatch.setattr(plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations))
+    monkeypatch.setattr(plan_source, "_fetch_sheet_rows", _fake_fetch)
 
-    p1 = hp.materialize_plan("gruca", company_id=37)
-    p2 = hp.materialize_plan("gruca", company_id=37)
-    p3 = hp.materialize_plan("gruca", company_id=37)
+    p1 = plan_source.materialize_plan("gruca", company_id=37)
+    p2 = plan_source.materialize_plan("gruca", company_id=37)
+    p3 = plan_source.materialize_plan("gruca", company_id=37)
     assert p1 == p2 == p3
     assert fetch_calls["count"] == 1
 
     # Búsqueda insensible a tildes y mayúsculas + multi-query en una sola lectura
-    assert hp.suggest_codes("credito", path=p1)[0]["codigo"] == "1.1.4.02.001"
-    assert hp.suggest_codes("IVA", path=p1)[0]["codigo"] == "1.1.4.02.001"
-    grouped = hp.suggest_codes_multi(["caja", "IVA", "mercader"], path=p1)
+    assert plan_search.suggest_codes("credito", path=p1)[0]["codigo"] == "1.1.4.02.001"
+    assert plan_search.suggest_codes("IVA", path=p1)[0]["codigo"] == "1.1.4.02.001"
+    grouped = plan_search.suggest_codes_multi(["caja", "IVA", "mercader"], path=p1)
     assert set(grouped.keys()) == {"caja", "IVA", "mercader"}
     assert grouped["IVA"][0]["codigo"] == "1.1.4.02.001"
     assert grouped["caja"][0]["codigo"] == "1.1.1.01.000"
 
     # Invalidar cache fuerza nueva lectura de la hoja
-    hp.invalidate_plan_cache("gruca")
-    hp.materialize_plan("gruca", company_id=37)
+    plan_source.invalidate_plan_cache("gruca")
+    plan_source.materialize_plan("gruca", company_id=37)
     assert fetch_calls["count"] == 2
-    hp.clear_plan_cache()
+    plan_source.clear_plan_cache()

@@ -164,4 +164,4 @@ Tras clasificar gastos (proveedor → cuenta del plan Holistor), `POST /api/padr
 
 Detalle de columnas, tipos (`HIVC`), plan Tambo y padrón `proveedor→cuenta`: [holistor-asientos.md](holistor-asientos.md).
 
-Código: `padron/holistor/holistor_asientos.py`, `padron/holistor/holistor_plan.py`. Tests: `tests/test_holistor_asientos.py`.
+Código: `padron/holistor/holistor_asientos.py`, `padron/holistor/plan_*.py`, `padron/holistor/asientos_export.py`. Tests: `tests/test_holistor_asientos.py`.

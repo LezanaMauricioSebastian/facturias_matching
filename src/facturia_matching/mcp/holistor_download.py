@@ -23,10 +23,12 @@ from fastapi.responses import Response
 
 from facturia_matching.infra.settings import mcp_settings
 from facturia_matching.mcp.oauth_as import sign_payload, verify_payload
-from facturia_matching.padron.holistor.holistor_asientos import (
-    HOLISTOR_ASIENTO_COLUMNS,
+from facturia_matching.padron.holistor.asientos_export import (
     lines_from_export_dicts,
     lines_to_xlsx_bytes,
+)
+from facturia_matching.padron.holistor.holistor_asientos import (
+    HOLISTOR_ASIENTO_COLUMNS,
     parse_date,
 )
 
