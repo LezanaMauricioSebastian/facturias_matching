@@ -160,12 +160,12 @@ Solo si `_move_line_supports_purchase_link`:
 
 ### Paso 6 — Re-aplicar precio, cantidad y UM
 
-Solo si purchase soportado:
+Siempre, también si el tenant **no** tiene `purchase_line_id` (Sudata / Odoo 19):
 
 - `plan_product_price_quantity_reapply` (empareja por OC o orden; incluye `product_uom_id` si hay `__um_empresa_id`)
 - `_batch_write_move_lines`
 
-**Por qué antes de montos tax:** Odoo puede resetear `price_unit` / UM al vincular OC; el precio y la UM UI deben quedar fijos antes de pisar IVA/IIBB.
+**Por qué antes de montos tax:** Odoo puede resetear `price_unit` / UM al vincular OC. En **Odoo 19**, `price_unit` es computed stored y depende de `product_id` y `product_uom_id`: al asignar producto en el paso 3, Odoo pisa el precio con el del producto (casi siempre 0 en compras). Sin producto ese compute no corre. El restore tiene que ocurrir aunque no haya módulo purchase; si no, Sudata deja el precio del producto.
 
 ### Paso 6b — Sobreescribir precio en la OC (opcional)
 
@@ -185,13 +185,13 @@ Odoo puede volver a pisar `tax_ids` al vincular `purchase_line_id` o al tocar pr
 
 ### Paso 7b — Re-aplicar precio otra vez (post tax_ids)
 
-Escribir `tax_ids` en una línea vinculada a OC puede **restomp** `price_unit` al de la PO (CT 121). Tras el paso 7:
+Siempre, también sin purchase. Escribir `tax_ids` en una línea vinculada a OC puede **restomp** `price_unit` al de la PO (CT 121). En Odoo 19 el compute de producto también puede volver a pisar el precio. Tras el paso 7:
 
 1. Releer líneas de producto
 2. `plan_product_price_quantity_reapply` otra vez
 3. Batch write (`context=precio`) si hace falta
 
-El primer reapply (paso 6) sigue siendo necesario para que el recálculo de impuestos no parta del precio PO.
+El primer reapply (paso 6) sigue siendo necesario para que el recálculo de impuestos no parta del precio PO ni del precio del producto.
 
 ### Paso 8 — Montos en líneas tax (último paso)
 
@@ -242,12 +242,12 @@ No filtra por `l10n_latam_document_number` en domain (campo computed sin store e
 |---|-----------|--------|
 | 1 | Contenido + tax_ids en producto | Base antes de tax lines |
 | 2 | Vínculo OC | Odoo recalcula taxes y precio |
-| 3 | Price/qty reapply | Pisa precio PO post-OC |
+| 3 | Price/qty reapply | Pisa precio PO post-OC y precio de producto en Odoo 19 (también sin purchase) |
 | 4 | Re-aplicar tax_ids | Pisa stomp de impuestos post-OC/precio (otros **por línea** + header-only → 1ª) |
-| 5 | Price/qty reapply otra vez | Pisa restomp de precio PO tras write `tax_ids` |
+| 5 | Price/qty reapply otra vez | Pisa restomp de precio PO / producto tras write `tax_ids` |
 | 6 | Montos líneas tax | Pisa recálculo de Odoo (IVA + IIBB); **último paso** |
 
-Tests de regresión: `test_plan_product_price_quantity_reapply_*` en `tests/test_odoo_import_purchase.py`; `test_tax_ids_otros_respected_per_line`, `test_plan_line_tax_updates_salta_stomped_restores_otros_per_line`, `test_sync_applies_tax_amounts_after_all_line_writes` en `tests/test_odoo_import_taxes.py`.
+Tests de regresión: `test_plan_product_price_quantity_reapply_*` en `tests/test_odoo_import_purchase.py`; `test_tax_ids_otros_respected_per_line`, `test_plan_line_tax_updates_salta_stomped_restores_otros_per_line`, `test_sync_applies_tax_amounts_after_all_line_writes`, `test_sync_reapplies_price_without_purchase_link` en `tests/test_odoo_import_taxes.py`.
 
 ---
 
@@ -262,5 +262,6 @@ Tests de regresión: `test_plan_product_price_quantity_reapply_*` en `tests/test
 | IVA distinto al pie | `collect_expected_*`, [impuestos.md](impuestos.md) |
 | IIBB / CABA no se sobreescribe al primer import | Orden sync: montos tax deben ir **después** de re-aplicar precio; ver paso 8 |
 | Precio = precio PO | Falta paso 6 / 7b o `plan_product_price_quantity_reapply` (también tras reapply `tax_ids`) |
+| Precio 0 o precio del producto (Sudata / Odoo 19) | Al escribir `product_id` / UM, Odoo 19 recomputa `price_unit`. El reapply de los pasos 6 y 7b tiene que correr **también sin** `purchase_line_id`. Reimportar el borrador `draft` |
 | Otros impuestos mal en Odoo (stomp post-OC o no respetan fila) | Paso 7 (reapply tax_ids); otros van **por línea** |
 | Fecha límite AP/AR | `_ensure_move_line_maturity`, [impuestos.md](impuestos.md#fecha-límite-date_maturity) |

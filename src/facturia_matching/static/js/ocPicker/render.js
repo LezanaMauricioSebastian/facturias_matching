@@ -1,4 +1,4 @@
-import { escapeHtml } from "../utils/index.js";
+import { escapeHtml, formatNumberEsAR } from "../utils/index.js";
 
 function formatDate(raw) {
   const s = String(raw || "").trim();
@@ -16,7 +16,7 @@ function formatQty(v) {
 function formatMoney(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return String(v ?? "");
-  return n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatNumberEsAR(n, 2, 2);
 }
 
 function comprobanteLabel(rows, compIdx) {

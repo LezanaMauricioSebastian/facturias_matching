@@ -22,6 +22,7 @@ export const KEY_IVA_PCT = "iva_pct";
 export const KEY_IVA_MONTO = "iva_monto";
 
 export const KEY_FAC_SUBTOTAL = "__fac_subtotal";
+export const KEY_FAC_TOTAL = "__fac_total";
 export const KEY_FAC_IVA_MONTO = "__fac_iva_monto";
 export const KEY_FAC_IVA_MONTOS = "__fac_iva_montos";
 export const KEY_FAC_IVA_MONTO_MANUAL = "__fac_iva_monto_manual";

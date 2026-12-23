@@ -21,6 +21,14 @@ from facturia_matching.padron.postgres import detect_padron_fields, get_table_co
 
 logger = logging.getLogger(__name__)
 
+
+def _company_number_format(empresa: Optional[str]):
+    from facturia_matching.persistence.number_format_settings import (
+        load_company_number_format,
+    )
+
+    return load_company_number_format(empresa)
+
 router = APIRouter()
 
 
@@ -84,6 +92,7 @@ def get_bootstrap(
             "ui_env": "dev" if is_dev_ui() else "prod",
             "empresa_odoo_profiles": empresa_odoo_profile_map(),
             "empresa_odoo_labels": empresa_odoo_display_labels(),
+            "number_format": _company_number_format(empresa),
         }
         logger.debug(
             "timing /api/bootstrap profile=%s force=%s meta=%.0fms options=%.0fms total=%.0fms",

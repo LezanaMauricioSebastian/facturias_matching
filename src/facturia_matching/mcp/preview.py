@@ -82,12 +82,22 @@ def _parse_money(raw: Any) -> Optional[float]:
         return None
 
 
+def _preview_number_format() -> dict:
+    from facturia_matching.persistence.number_format_settings import (
+        session_company_number_format,
+    )
+
+    return session_company_number_format()
+
+
 def _fmt_money(raw: Any) -> str:
+    from facturia_matching.core.number_format import format_amount
+
     num = _parse_money(raw)
     if num is None:
         text = str(raw or "").strip()
         return text or "—"
-    return f"{num:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return format_amount(num, _preview_number_format())
 
 
 def _comprobante_cuenta(first: Mapping[str, Any]) -> str:

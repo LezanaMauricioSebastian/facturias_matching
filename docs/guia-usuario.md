@@ -57,7 +57,7 @@ En modo **line** sin override de pie, al cambiar precio/cantidad se puede realin
 
 ### Formato de números
 
-La UI acepta formato argentino: `53.515,40`, `350.000,00`, etc. Al importar, el servidor interpreta esos formatos en el pie y en otros impuestos.
+Los montos de la grilla, el pie y los totales se muestran con el formato de la empresa (Ajustes de FacturIA → Formato de números: separador decimal y de miles). El usuario lo cambia ahí; al recargar el matching se lee el valor nuevo. La UI sigue aceptando montos escritos en formato argentino (`53.515,40`) y en el formato elegido. Al importar, el servidor interpreta esos formatos en el pie y en otros impuestos.
 
 ## Otros impuestos (IIBB / percepciones)
 
@@ -79,6 +79,14 @@ La UI acepta formato argentino: `53.515,40`, `350.000,00`, etc. Al importar, el 
 - El tilde global **Solo encabezado** (barra superior del proceso) colapsa **todas** las facturas multi-línea a una (precio = subtotal FacturIA; IVA y otros del encabezado van a la fila). **Destildar** restaura las líneas originales de cada comprobante; **Restaurar original** sigue siendo el reset completo del proceso. Al quedar 1 línea se oculta el pie (y, con ≥2 facturas, entra la vista unificada). Ya no hay tilde por factura.
 
 La columna **Subtotal** (cantidad × precio, sin impuestos) está **siempre** visible, justo antes de **Total**.
+
+Comprobantes **ARCA** suelen llegar sin ítems (`items: []`). En ese caso la carga arma **una** línea con cantidad `1`:
+
+- **Factura A** (subtotal/neto > 0): Precio = subtotal. El IVA queda en la fila (comprobante de 1 línea). Subtotal = neto; Total ≈ neto + IVA.
+- **Factura B** o tique **109** (subtotal e IVA en 0, solo total): Precio = total (IVA no discriminado). Subtotal y Total muestran el total; Monto IVA queda 0.
+- **Factura C**: Precio = subtotal (en ARCA/OCR suele coincidir con el total). Impuesto IVA = `IVA No Corresponde`.
+
+No se usa el total como precio en Factura A: la UI sumaría el IVA otra vez. Si el proceso ya tenía conversión guardada con precio vacío, al recargar se completa solo si cantidad y precio siguen vacíos; un precio que hayas editado no se pisa. **Restaurar original** regenera desde FacturIA.
 
 ## Aprendizaje (diario, cuenta y rubro)
 
@@ -143,7 +151,7 @@ Al confirmar **Importar a Odoo**:
 1. Se crean comprobantes en el estado elegido en [Cargar en Estado](#cargar-en-estado): factura (`in_invoice`) o **nota de crédito** (`in_refund`) según el **Tipo de Documento**, o se actualizan si ya existen (mismo proveedor + número). Con **Borrador** no se publican.
 2. Se sincronizan líneas de producto, `tax_ids`, vínculos OC y **montos de impuesto** en las líneas `display_type=tax`.
 3. Los montos del **pie** (IVA y otros) **sobreescriben** lo que Odoo calculó por línea — siempre **al final** del sync, después de vincular OC **y** de re-aplicar el precio de la tabla.
-4. Si hay **Orden de Compra** vinculada, el **Precio** de la tabla (FacturIA o edición manual) se re-aplica en Odoo después del vínculo OC — no se usa el precio de la línea de compra. Luego se aplican los montos de impuesto del pie.
+4. El **Precio** de la tabla (FacturIA o edición manual) se re-aplica en Odoo después de asignar producto / UM y, si hay **Orden de Compra** vinculada, después del vínculo OC. No se usa el precio de la línea de compra ni el del producto. Luego se aplican los montos de impuesto del pie. En Sudata (Odoo 19, sin purchase) ese restore también corre.
 5. En el header de cada factura, **«Buscar OCs similares»** abre las OCs del proveedor. Luego queda «OC: {nombre} ▾»; si elegís no vincular, queda «OC: Sin OC ▾». Al cambiar proveedor, el botón se recalcula dinámicamente.
 6. Con producto asignado, la columna **UM** permite elegir otra unidad de la misma categoría del producto (p. ej. Unidades ↔ pack). Al cambiarla se re-escala la cantidad; al importar se envía esa UM a Odoo.
 7. Opcional: con OC seleccionada, el checkbox **«Sobreescribir precio de la OC»** (texto arriba, tilde debajo) hace que al importar también se actualice el precio unitario en la orden de compra de Odoo. Sin OC seleccionada, la tilde queda deshabilitada; si el proveedor no tiene OCs, el checkbox no se muestra.
@@ -245,6 +253,10 @@ Completar **fecha de vencimiento** en FacturIA. El import propaga `invoice_date_
 
 Tras importar con OC vinculada, Odoo puede mostrar el precio negociado en la orden de compra. El import debe restaurar el **Precio** de la tabla (FacturIA). Si ves el precio viejo de la OC: confirmá que el borrador está en `draft`, que la columna Precio en la UI es la correcta, y reimportá con la versión actual del servidor.
 
+### En Sudata el precio llega en 0 o el del producto
+
+Al importar a Sudata (Odoo 19 Enterprise), si la línea tiene producto Odoo puede reemplazar el precio por el del producto (casi siempre 0 en compras). El import actual vuelve a escribir el **Precio** de la tabla después de asignar el producto. Reimportá el borrador `draft`. Sin producto en la línea ese recálculo de Odoo no corre. Detalle: [iva-y-import-odoo.md](iva-y-import-odoo.md#precio-en-odoo-19-al-asignar-producto-sudata).
+
 Si además necesitás que la **orden de compra** quede con el precio de la factura, marcá **«Sobreescribir precio de la OC»** en el header del comprobante e importá de nuevo. El texto está arriba y la tilde debajo; solo aparece si el proveedor tiene OCs y solo se habilita con una OC seleccionada.
 
 Si elegís **Sin OC**, el selector no desaparece: queda **«OC: Sin OC ▾»** para poder abrirlo y elegir otra. Al cambiar proveedor, **«Buscar OCs similares»** y el checkbox **«Sobreescribir precio de la OC»** aparecen o desaparecen según las OCs del nuevo proveedor.
@@ -257,7 +269,13 @@ Se listan **todas** las órdenes de compra **confirmadas** del proveedor (`purch
 
 Al **abrir** un proceso, si el catálogo Odoo ya está en memoria (acabás de abrir otro), se reutiliza al instante sin volver a pegarle a Odoo. Solo el primer proceso en frío espera el catálogo completo. Proveedores recién creados: buscá en vivo en el campo Proveedor (≥2 caracteres).
 
-Además, al escribir en Proveedor (≥2 caracteres) la UI **busca en vivo en Odoo**. Usá palabras sueltas o CUIT: `gordo dan alan` / `dan alan` / `20413168091`. El listado del bootstrap sigue cacheado; `?refresh=1` fuerza el listado completo en la UI. En Dinner/Sudata el contacto tiene que estar marcado como proveedor; en **Central Ticket (Aliare)** se listan todos los contactos.
+Además, al escribir en Proveedor (≥2 caracteres) la UI **busca en vivo en Odoo**. Usá palabras sueltas o CUIT: `gordo dan alan` / `dan alan` / `20413168091`. El listado del bootstrap sigue cacheado; `?refresh=1` fuerza el listado completo en la UI. En Dinner/Sudata el desplegable lista proveedores (`supplier_rank > 0`) y también contactos con CUIT, aunque Odoo todavía no los haya marcado como proveedor. En **Central Ticket (Aliare)** se listan todos los contactos.
+
+### El CUIT es de un proveedor y la grilla muestra otro
+
+- **Síntoma:** la columna Cuit muestra el documento de la factura (p. ej. `30123456781`) y Proveedor queda en otra empresa (p. ej. `LA MADRID S.R.L.`). Al abrir Proveedor no aparece el proveedor de la factura.
+- **Causa:** el contacto existía en Odoo con ese CUIT, pero `supplier_rank = 0`, así que no entraba al catálogo. El matching no encontraba el CUIT y el fuzzy del nombre caía en el único proveedor listado.
+- **Qué hacer:** recargá el proceso con el deploy actual. El CUIT de la factura resuelve ese contacto, entra al desplegable y pisa un `partner_id` guardado con otro CUIT. Si el contacto no está en Odoo, Proveedor queda vacío para elegirlo a mano; no se asigna otra empresa.
 
 ### Proveedor con id que Odoo rechaza (`res.partner(…)` no existe)
 
@@ -270,6 +288,16 @@ Bug corregido. Sudata corre **Odoo 19**, que eliminó campos que la app pedía (
 ### Proceso devuelve error 400 al cargar
 
 Algunos procesos tienen `json_data` vacío o corrupto en MySQL. Probar otro número de proceso o pedir corrección del dato en FacturIA.
+
+### Comprobantes ARCA con Subtotal $ 0,00
+
+Si un proceso ARCA muestra Subtotal `$ 0,00` y Total igual solo al IVA (Factura A) o `$ 0,00` (Factura B), recargá el proceso. La carga actual arma una línea con el monto de encabezado. Si había conversión guardada con precios vacíos, recargar completa cantidad/precio solo cuando siguen vacíos. Si ya editaste el precio, no se pisa. **Restaurar original** vuelve a generar desde `json_data`.
+
+### El proceso tarda demasiado en cargar, o dice que no se pudo conectar a MySQL
+
+La carga lee el proceso en MySQL. Si producción no puede abrir una conexión nueva, la pantalla puede quedar vacía. Cuando el servidor alcanza a responder, el mensaje es **«No se pudo conectar a MySQL. Probá de nuevo en unos segundos.»** Si la espera llega a 90 segundos, el mensaje es **«El proceso N tarda demasiado en cargar.»** Con la empresa ya en la URL, ese aviso pide reintentar y no pide elegir empresa.
+
+El servicio reutiliza conexiones MySQL que siguen abiertas, corta un intento de conexión a los 8 segundos y reintenta una vez. Reintentar la carga unos segundos después suele alcanzar cuando el corte es intermitente. Si el error se repite, el bloqueo está entre Cloud Run y el servidor MySQL, no en los datos de la factura.
 
 ## Más detalle técnico
 

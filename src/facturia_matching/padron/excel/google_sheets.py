@@ -24,6 +24,7 @@ from facturia_matching.padron.excel.drive_xlsx import (
     _spreadsheet_kind,
     clear_spreadsheet_kind_cache,
 )
+from facturia_matching.padron.excel.header_row import SCAN_ROWS, headers_from_rows
 from facturia_matching.padron.excel.sheet_client import (
     _a1_sheet_range,
     _bearer_token,
@@ -196,8 +197,10 @@ def fetch_first_row(
     skip_empty: bool = True,
     timeout: int = 30,
 ) -> Dict[str, Any]:
-    """Return values of row 1 (headers) for a tab (by title or gid).
+    """Return header labels for a tab (by title or gid).
 
+    Reads the first ``SCAN_ROWS`` rows and picks the header row. Row 1 wins
+    when it already looks like headers. ``header_row`` is 1-based.
     Resolves ``sheet_gid`` → title via ``list_spreadsheet_sheets`` when needed.
     """
     sid = (spreadsheet_id or "").strip()
@@ -218,7 +221,7 @@ def fetch_first_row(
             timeout=timeout,
         )
 
-    a1 = _a1_sheet_range(title, "1:1")
+    a1 = _a1_sheet_range(title, f"1:{SCAN_ROWS}")
     path = f"spreadsheets/{sid}/values/{quote(a1, safe='')}?majorDimension=ROWS"
     try:
         data = _sheets_api_get(path, timeout=timeout)
@@ -233,20 +236,15 @@ def fetch_first_row(
             )
         raise
     rows = data.get("values") or []
-    raw_vals: List[Any] = rows[0] if rows else []
-    values: List[str] = []
-    for v in raw_vals:
-        s = str(v).strip() if v is not None else ""
-        if skip_empty and not s:
-            continue
-        values.append(s)
+    picked = headers_from_rows(rows, skip_empty=skip_empty, scan=SCAN_ROWS)
 
     return {
         "spreadsheet_id": sid,
         "sheet_title": title,
         "sheet_gid": resolved_gid or "",
-        "values": values,
-        "count": len(values),
+        "values": picked["values"],
+        "count": picked["count"],
+        "header_row": picked["header_row"],
         "source": "google",
     }
 
@@ -276,6 +274,68 @@ def normalize_gastos_rows(
     return out
 
 
+def _gastos_next_row_info(
+    raw_rows: List[List[str]],
+    *,
+    n_cols: int = 12,
+    max_empty_streak: int = 25,
+) -> Dict[str, Any]:
+    """Core of the next-row logic (single source of truth for append and next-row).
+
+    Returns ``header_row`` (1-based or None), ``reference_cols`` (name →
+    0-based index for Proveedor/Concepto; empty when the header is not detected),
+    ``last_data_row`` (1-based; equals the header row, or 1, when there is no
+    data) and ``next_row`` (1-based).
+
+    When the header is detected, a row counts as data only if its Proveedor or
+    Concepto cell is non-empty (columns found by ``detect_gastos_header``, which
+    may sit beyond ``n_cols``). This ignores prefilled/default columns such as
+    «Estado de Deuda» = «Debe» filled down far below the real data. If the
+    header is not detected, falls back to «any cell in the first ``n_cols``».
+    """
+    from facturia_matching.padron.excel.gastos_history import detect_gastos_header
+
+    rows = raw_rows or []
+    detected = detect_gastos_header(rows)
+    start = 0
+    ref_cols: List[int] = []
+    cols_map: Dict[str, int] = {}
+    if detected:
+        start = int(detected[0])
+        cols_map = detected[1] or {}
+        ref_cols = [
+            int(cols_map[k]) for k in ("proveedor", "concepto") if k in cols_map
+        ]
+    last = start
+    empty = 0
+    for i in range(start + 1, len(rows)):
+        row = rows[i] or []
+        if ref_cols:
+            is_data = any(
+                j < len(row) and str(row[j] or "").strip() for j in ref_cols
+            )
+        else:
+            is_data = any(str(c or "").strip() for c in row[:n_cols])
+        if is_data:
+            last = i
+            empty = 0
+        else:
+            empty += 1
+            if empty >= max_empty_streak:
+                break
+    # 0-based ``last`` → 1-based
+    return {
+        "header_row": (start + 1) if detected else None,
+        "reference_cols": {
+            k: int(cols_map[k]) for k in ("proveedor", "concepto") if k in cols_map
+        }
+        if detected
+        else {},
+        "last_data_row": last + 1,
+        "next_row": last + 2,
+    }
+
+
 def find_next_gastos_row_1based(
     raw_rows: List[List[str]],
     *,
@@ -286,28 +346,50 @@ def find_next_gastos_row_1based(
 
     Finds the Gastos header, walks down until a long empty streak (stray cells
     far below the table are ignored), and returns ``last_data + 1``.
+    See ``_gastos_next_row_info`` for how a row counts as data.
     """
-    from facturia_matching.padron.excel.gastos_history import detect_gastos_header
+    return int(
+        _gastos_next_row_info(
+            raw_rows, n_cols=n_cols, max_empty_streak=max_empty_streak
+        )["next_row"]
+    )
 
-    rows = raw_rows or []
-    detected = detect_gastos_header(rows)
-    start = 0
-    if detected:
-        start = int(detected[0])
-    last = start
-    empty = 0
-    for i in range(start + 1, len(rows)):
-        row = rows[i] or []
-        cells = [str(c or "").strip() for c in row[:n_cols]]
-        if any(cells):
-            last = i
-            empty = 0
-        else:
-            empty += 1
-            if empty >= max_empty_streak:
-                break
-    # 0-based ``last`` → 1-based next empty line
-    return last + 2
+
+def compute_gastos_next_row(
+    spreadsheet_id: str,
+    *,
+    sheet_gid: Optional[str] = None,
+    sheet_title: Optional[str] = None,
+    n_cols: int = 12,
+    timeout: int = 30,
+) -> Dict[str, Any]:
+    """READ-ONLY: resolve the tab, fetch fresh rows and compute the next row.
+
+    Shared by ``append_gastos_rows`` (which then writes at ``next_row``) and the
+    ``/sheets/next-row`` endpoint, so both always agree. Never writes.
+    """
+    title, gid = _resolve_sheet_tab(
+        spreadsheet_id,
+        sheet_title=sheet_title,
+        sheet_gid=sheet_gid,
+        timeout=timeout,
+    )
+    from facturia_matching.padron.excel.sheet_loader import fetch_sheet_raw_rows
+
+    raw = fetch_sheet_raw_rows(
+        spreadsheet_id=spreadsheet_id,
+        gid=gid or None,
+        force=True,
+        timeout=timeout,
+    )
+    info = _gastos_next_row_info(raw, n_cols=n_cols)
+    return {
+        "sheet_title": title,
+        "sheet_gid": gid,
+        "n_cols": n_cols,
+        "source": "xlsx" if _spreadsheet_kind.get(spreadsheet_id) == "xlsx" else "google",
+        **info,
+    }
 
 
 def update_rows(
@@ -457,25 +539,17 @@ def append_gastos_rows(
     normalized = normalize_gastos_rows(rows, n_cols=n_cols)
     if not normalized:
         raise ValueError("No hay filas con datos para enviar")
-    title, gid = _resolve_sheet_tab(
+    nxt = compute_gastos_next_row(
         spreadsheet_id,
-        sheet_title=sheet_title,
         sheet_gid=sheet_gid,
+        sheet_title=sheet_title,
+        n_cols=n_cols,
         timeout=timeout,
     )
-    from facturia_matching.padron.excel.sheet_loader import fetch_sheet_raw_rows
-
-    raw = fetch_sheet_raw_rows(
-        spreadsheet_id=spreadsheet_id,
-        gid=gid or None,
-        force=True,
-        timeout=timeout,
-    )
-    start_row = find_next_gastos_row_1based(raw, n_cols=n_cols)
     return update_rows(
         spreadsheet_id,
-        title,
-        start_row,
+        nxt["sheet_title"],
+        int(nxt["next_row"]),
         normalized,
         timeout=timeout,
     )

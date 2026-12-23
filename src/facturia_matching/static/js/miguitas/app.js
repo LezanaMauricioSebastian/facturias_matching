@@ -5,6 +5,11 @@ import {
 } from "../comprobanteView/archivoViewer.js";
 import { loadViewMode, persistViewMode } from "../core/state.js";
 import { confirmDeleteRow, createRowDeleteButton } from "../preview/rowDelete.js";
+import {
+  hideComprobanteIfNoItems,
+  preserveRemovedFromPreview,
+  visiblePreviewComps,
+} from "./previewRemove.js";
 import { escapeAttr } from "../utils/html.js";
 import { filterOptions, optionLabel, optionValue } from "../utils/options.js";
 
@@ -432,7 +437,7 @@ function syncViewModeButtons() {
 
 function syncCarouselNav() {
   var nav = $("carouselNav");
-  var n = state.comps.length;
+  var n = visiblePreviewComps(state.comps).length;
   var carrusel = state.viewMode === "carrusel" && n > 0;
   nav.hidden = !carrusel;
   if (!carrusel) return;
@@ -573,7 +578,8 @@ function updateProcessTotal() {
   var total = 0;
   var okN = 0;
   var inMiguitasN = 0;
-  state.comps.forEach(function (comp) {
+  var visible = visiblePreviewComps(state.comps);
+  visible.forEach(function (comp) {
     if (comp.excluded || comp.importedFacturaId) {
       if (comp.importedFacturaId || comp.duplicate) inMiguitasN += 1;
       return;
@@ -587,9 +593,9 @@ function updateProcessTotal() {
     if (tot != null) total += Number(tot) || 0;
   });
   $("totalGeneral").textContent = "$" + money(total);
-  var bits = [state.comps.length + " comprobante(s)", okN + " listo(s) para importar"];
+  var bits = [visible.length + " comprobante(s)", okN + " listo(s) para importar"];
   if (inMiguitasN) bits.push(inMiguitasN + " ya en Miguitas");
-  if (state.comps.some(function (c) { return c.excluded && !c.importedFacturaId; })) {
+  if (visible.some(function (c) { return c.excluded && !c.importedFacturaId; })) {
     bits.push("excluidos no se envían");
   }
   $("summary").textContent = bits.join(" · ");
@@ -658,7 +664,10 @@ function deleteItem(comp, itemIdx) {
   syncRefsToState();
   comp.draft.items.splice(itemIdx, 1);
   comp.itemsDirty = true;
-  recalc();
+  // Última línea: sacar el comprobante de la lista (queda el siguiente).
+  hideComprobanteIfNoItems(comp);
+  render();
+  recalc({ silent: true }).catch(function () {});
 }
 
 /** Acciones = borrar ítem (misma semántica/look que Odoo `rowDeleteBtn`). */
@@ -799,9 +808,10 @@ function setViewMode(mode) {
 }
 
 function shiftCarousel(delta) {
-  if (state.viewMode !== "carrusel" || !state.comps.length) return;
+  var visible = visiblePreviewComps(state.comps);
+  if (state.viewMode !== "carrusel" || !visible.length) return;
   syncRefsToState();
-  var n = state.comps.length;
+  var n = visible.length;
   state.carouselIndex = (state.carouselIndex + delta + n) % n;
   render();
 }
@@ -811,10 +821,14 @@ function render() {
   syncViewModeButtons();
   var box = $("cards");
   box.textContent = "";
-  if (!state.comps.length) {
-    box.appendChild(el("div", { className: "miguitasEmpty", text: "Sin comprobantes todavía." }));
+  var visible = visiblePreviewComps(state.comps);
+  if (!visible.length) {
+    box.appendChild(el("div", {
+      className: "miguitasEmpty",
+      text: state.comps.length ? "No quedan comprobantes en el preview." : "Sin comprobantes todavía."
+    }));
     $("totalGeneral").textContent = "$0,00";
-    $("btnRecalc").disabled = true;
+    $("btnRecalc").disabled = !state.comps.length;
     $("btnImport").disabled = true;
     syncCarouselNav();
     return;
@@ -824,11 +838,11 @@ function render() {
   var mode = state.viewMode === "carrusel" ? "carrusel" : "lista";
   if (mode === "carrusel") {
     if (state.carouselIndex < 0) state.carouselIndex = 0;
-    if (state.carouselIndex >= state.comps.length) state.carouselIndex = state.comps.length - 1;
-    box.appendChild(renderCarruselCard(state.comps[state.carouselIndex], catalog));
+    if (state.carouselIndex >= visible.length) state.carouselIndex = visible.length - 1;
+    box.appendChild(renderCarruselCard(visible[state.carouselIndex], catalog));
   } else {
     var stack = el("div", { className: "comprobantesStack" });
-    state.comps.forEach(function (comp) {
+    visible.forEach(function (comp) {
       stack.appendChild(renderListaCard(comp, catalog));
     });
     box.appendChild(stack);
@@ -866,6 +880,7 @@ function applyComps(list, keepFlags) {
   var prevExcluded = {};
   var prevDirty = {};
   var prevImported = {};
+  var prevComps = state.comps;
   if (keepFlags) {
     state.comps.forEach(function (c) {
       if (c.excluded) prevExcluded[c.index] = true;
@@ -882,6 +897,7 @@ function applyComps(list, keepFlags) {
     }
     return c;
   });
+  if (keepFlags) preserveRemovedFromPreview(prevComps, state.comps);
 }
 
 async function load() {
@@ -927,7 +943,7 @@ async function recalc(opts) {
 }
 
 async function doImport() {
-  var toSend = state.comps.filter(function (x) {
+  var toSend = visiblePreviewComps(state.comps).filter(function (x) {
     return x.importable && !x.excluded && !x.importedFacturaId && !x.duplicate;
   });
   var n = toSend.length;

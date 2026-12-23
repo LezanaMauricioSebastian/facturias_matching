@@ -429,6 +429,137 @@ class TestLookupSuggestion(unittest.TestCase):
         self.assertEqual(missed[0]["Proveedor"], "")
         self.assertEqual(missed[1]["Proveedor"], "")
 
+    def test_cuit_match_uses_invoice_cuit_despite_other_razon_social(self):
+        """Coincidir con CUIT: el documento gana aunque el nombre OCR sea otro."""
+        template = {
+            "sheets": [
+                {
+                    "name": "hoja1",
+                    "columns": [
+                        {
+                            "header_label": "Cuit",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.proveedor.cuit",
+                            "should_repeat": 1,
+                        },
+                        {
+                            "header_label": "Proveedor",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.proveedor.razon_social",
+                            "should_repeat": 1,
+                            "lookup_suggest": 0,
+                            "lookup_integration_id": 1,
+                            "lookup_sheet_title": "Proveedores",
+                            "lookup_match_column": "cuit",
+                            "lookup_return_column": "nombre",
+                        },
+                    ],
+                }
+            ]
+        }
+        lookups = {
+            (1, "proveedores", "cuit", "nombre"): {
+                "by_key": {"30123456781": "Proveedor Demo Limpieza S.R.L."},
+                "options": [
+                    "LA MADRID S.R.L.",
+                    "Proveedor Demo Limpieza S.R.L.",
+                ],
+            },
+        }
+        facturas = [
+            {
+                "proveedor": {
+                    "cuit": "30-12345678-1",
+                    "razon_social": "LA MADRID S.R.L.",
+                },
+            }
+        ]
+        rows = project_template(template, facturas, [], {}, lookups)[0]["rows"]
+        self.assertEqual(rows[0]["Cuit"], "30-12345678-1")
+        self.assertEqual(rows[0]["Proveedor"], "Proveedor Demo Limpieza S.R.L.")
+
+    def test_cuit_match_beats_listed_name_when_suggest_on(self):
+        template = {
+            "sheets": [
+                {
+                    "name": "hoja1",
+                    "columns": [
+                        {
+                            "header_label": "Proveedor",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.proveedor.razon_social",
+                            "should_repeat": 1,
+                            "lookup_suggest": 1,
+                            "lookup_integration_id": 1,
+                            "lookup_sheet_title": "Proveedores",
+                            "lookup_match_column": "CUIT",
+                            "lookup_return_column": "nombre",
+                        },
+                    ],
+                }
+            ]
+        }
+        lookups = {
+            (1, "proveedores", "cuit", "nombre"): {
+                "by_key": {"30123456781": "Proveedor Demo Limpieza S.R.L."},
+                "options": [
+                    "LA MADRID S.R.L.",
+                    "Proveedor Demo Limpieza S.R.L.",
+                ],
+            },
+        }
+        facturas = [
+            {
+                "proveedor": {
+                    "cuit": "30123456781",
+                    "razon_social": "LA MADRID S.R.L.",
+                },
+            }
+        ]
+        rows = project_template(template, facturas, [], {}, lookups)[0]["rows"]
+        self.assertEqual(rows[0]["Proveedor"], "Proveedor Demo Limpieza S.R.L.")
+
+    def test_cuit_miss_falls_back_to_invoice_name(self):
+        template = {
+            "sheets": [
+                {
+                    "name": "hoja1",
+                    "columns": [
+                        {
+                            "header_label": "Proveedor",
+                            "source_type": "canonical",
+                            "source_value": "cabecera.proveedor.razon_social",
+                            "should_repeat": 1,
+                            "lookup_suggest": 1,
+                            "lookup_integration_id": 1,
+                            "lookup_sheet_title": "Proveedores",
+                            "lookup_match_column": "cuit",
+                            "lookup_return_column": "nombre",
+                        },
+                    ],
+                }
+            ]
+        }
+        lookups = {
+            (1, "proveedores", "cuit", "nombre"): {
+                "by_key": {"30123456781": "Proveedor Demo Limpieza S.R.L."},
+                "options": [
+                    "LA MADRID S.R.L.",
+                    "Proveedor Demo Limpieza S.R.L.",
+                ],
+            },
+        }
+        facturas = [
+            {
+                "proveedor": {
+                    "cuit": "30999999999",
+                    "razon_social": "LA MADRID S.R.L.",
+                },
+            }
+        ]
+        rows = project_template(template, facturas, [], {}, lookups)[0]["rows"]
+        self.assertEqual(rows[0]["Proveedor"], "LA MADRID S.R.L.")
+
     def test_razon_social_suggest_repeats_without_item_columns(self):
         template = {
             "sheets": [
@@ -1411,17 +1542,58 @@ class TestHolistorAsientoEntrega(unittest.TestCase):
         self.assertEqual(
             [(r["Cuenta Cod"], r["Debe"], r["Haber"]) for r in mayo],
             [
-                ("1.1.5.01.000", "50,00", ""),
-                ("1.1.4.02.001", "21,00", ""),
-                ("2.1.1.01.001", "", "71,00"),
+                ("1.1.5.01.000", "50.00", ""),
+                ("1.1.4.02.001", "21.00", ""),
+                ("2.1.1.01.001", "", "71.00"),
             ],
         )
         self.assertTrue(all(r["Tipo Cod"] == "HIVC" and r["Fecha"] == "31/05/2026" for r in mayo))
         self.assertEqual(
             [(r["Cuenta Cod"], r["Debe"], r["Haber"], r["Fecha"]) for r in junio],
             [
-                ("1.1.5.01.000", "80,00", "", "30/06/2026"),
-                ("2.1.1.01.001", "", "80,00", "30/06/2026"),
+                ("1.1.5.01.000", "80.00", "", "30/06/2026"),
+                ("2.1.1.01.001", "", "80.00", "30/06/2026"),
+            ],
+        )
+
+    def test_asiento_usa_formato_de_numeros_de_la_empresa(self):
+        columns = [
+            _asiento_col("Fecha"),
+            _asiento_col("Orden"),
+            _asiento_col("Leyenda"),
+            _asiento_col("Numero Asiento"),
+            _asiento_col("Tipo Cod", static="HIVC"),
+            _asiento_col("Cuenta Cod"),
+            _asiento_col("Debe"),
+            _asiento_col("Haber"),
+            _asiento_col("Concepto"),
+        ]
+        template = {"id": 132, "name": "", "sheets": [{"name": "hoja1", "columns": columns}]}
+        facturas = [
+            {
+                "fecha": "29/05/2026",
+                "tipo_comprobante": "A",
+                "subtotal": 1000,
+                "iva": 210,
+                "total": 1210,
+                "proveedor": {"razon_social": "MERCADOLIBRE S.R.L.", "cuit": "30703088534"},
+            }
+        ]
+        with patch(
+            "facturia_matching.padron.holistor.holistor_asientos.resolve_padron",
+            return_value=[],
+        ), patch(
+            "facturia_matching.persistence.number_format_settings.load_company_number_format",
+            return_value={"decimal": ",", "thousands": "."},
+        ):
+            sheets = project_template(template, facturas, [], company_id=37)
+        rows = sheets[0]["rows"]
+        self.assertEqual(
+            [(r["Cuenta Cod"], r["Debe"], r["Haber"]) for r in rows],
+            [
+                ("1.1.5.01.000", "1.000,00", ""),
+                ("1.1.4.02.001", "210,00", ""),
+                ("2.1.1.01.001", "", "1.210,00"),
             ],
         )
 

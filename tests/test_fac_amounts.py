@@ -44,6 +44,9 @@ class TestFacAmounts(unittest.TestCase):
         # Con coma decimal (UI / ingest FacturIA) no hay ambigüedad.
         self.assertAlmostEqual(parse_amount_loose("15,175"), 15.175)
         self.assertAlmostEqual(parse_amount_loose("1457,256"), 1457.256)
+        # Miles con espacio (Ajustes → Formato de números).
+        self.assertAlmostEqual(parse_amount_loose("1 234 567.89"), 1234567.89)
+        self.assertAlmostEqual(parse_amount_loose("$ 126 018.98"), 126018.98)
 
     def test_format_fac_amount_for_ui_uses_comma_decimal(self):
         from facturia_matching.core.amounts import format_fac_amount_for_ui

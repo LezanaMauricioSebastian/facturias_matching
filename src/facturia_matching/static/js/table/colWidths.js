@@ -8,6 +8,8 @@ const CELL_PAD_PX = 28;
 const CELL_PAD_NUMERIC_PX = 24;
 const HEADER_EXTRA_PX = 8;
 const SAFETY_PX = 6;
+const FONT_TABLE = '11px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const FONT_NUMERIC = '13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** Spec por columna: piso/techo + si se “ajusta” al contenido o es flexible. */
 const COL_SPEC = {
@@ -24,16 +26,17 @@ const COL_SPEC = {
   Proveedor: { min: 120, max: 280, flex: true },
   partner_id: { min: 120, max: 280, flex: true },
   "invoice_line_ids/account_id": { min: 130, max: 280, flex: true },
-  "invoice_line_ids/quantity": { min: 44, max: 88, fit: true, ignoreHeader: true },
-  "invoice_line_ids/price_unit": { min: 52, max: 150, fit: true, ignoreHeader: true },
+  "invoice_line_ids/quantity": { min: 48, max: 96, fit: true, ignoreHeader: true, numeric: true },
+  "invoice_line_ids/price_unit": { min: 56, max: 168, fit: true, ignoreHeader: true, numeric: true },
   // Select nativo necesita espacio para valor + flecha; min 48 dejaba solo el chevron.
-  iva_pct: { min: 88, max: 168, fit: true },
-  iva_monto: { min: 88, max: 150, fit: true, ignoreHeader: true, money: true },
+  iva_pct: { min: 88, max: 176, fit: true, numeric: true },
+  iva_monto: { min: 92, max: 168, fit: true, ignoreHeader: true, money: true, numeric: true },
   otros_impuestos: { min: 120, max: 240, flex: true },
-  otros_impuestos_monto: { min: 88, max: 150, fit: true, ignoreHeader: true, money: true },
+  otros_impuestos_monto: { min: 92, max: 168, fit: true, ignoreHeader: true, money: true, numeric: true },
   "invoice_line_ids/tax_ids": { min: 120, max: 240, flex: true },
-  __subtotal: { min: 100, max: 170, fit: true, ignoreHeader: true, money: true },
-  __total_linea: { min: 100, max: 170, fit: true, ignoreHeader: true, money: true },
+  __subtotal: { min: 108, max: 188, fit: true, ignoreHeader: true, money: true, numeric: true },
+  __total_linea: { min: 108, max: 188, fit: true, ignoreHeader: true, money: true, numeric: true },
+  __pepe_monto: { min: 88, max: 168, fit: true, ignoreHeader: true, money: true, numeric: true },
   __um_empresa: { min: 56, max: 100, fit: true },
   __oc_match_note: { min: 100, max: 260, flex: true },
   [ADD_OTRO_IMPUESTO_KEY]: { min: 36, max: 40, fit: true },
@@ -43,18 +46,19 @@ const DEFAULT_SPEC = { min: 90, max: 240, flex: true };
 
 let _measureCtx = null;
 
-function measureTextPx(text) {
+function measureTextPx(text, numeric = false) {
   const s = String(text ?? "");
   if (!s) return 0;
+  const fallback = numeric ? 8.4 : 7.2;
   if (typeof document === "undefined") {
-    return Math.ceil(s.length * 7.2);
+    return Math.ceil(s.length * fallback);
   }
   if (!_measureCtx) {
     const canvas = document.createElement("canvas");
     _measureCtx = canvas.getContext("2d");
   }
-  if (!_measureCtx) return Math.ceil(s.length * 7.2);
-  _measureCtx.font = '11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  if (!_measureCtx) return Math.ceil(s.length * fallback);
+  _measureCtx.font = numeric ? FONT_NUMERIC : FONT_TABLE;
   return Math.ceil(_measureCtx.measureText(s).width);
 }
 
@@ -65,7 +69,7 @@ function specFor(key, label) {
     return { min: 120, max: 240, flex: true };
   }
   if (key === "otros_impuestos_monto" || /^otros_impuestos_\d+_monto$/.test(key)) {
-    return { min: 88, max: 150, fit: true, ignoreHeader: true, money: true };
+    return { min: 92, max: 168, fit: true, ignoreHeader: true, money: true, numeric: true };
   }
   return DEFAULT_SPEC;
 }
@@ -112,10 +116,11 @@ export function buildColWidths(cols, state, rowIndices) {
   for (const c of cols) {
     const spec = specFor(c.key, c.label);
     // Cantidad / Precio / montos: el título no manda; manda el valor.
+    const numeric = !!spec.numeric || c.type === "numeric";
     let contentPx = spec.ignoreHeader ? 0 : measureTextPx(c.label) + HEADER_EXTRA_PX;
     for (const rIdx of rowIndices) {
       const row = state.rows?.[rIdx];
-      contentPx = Math.max(contentPx, measureTextPx(displayForCell(state, c, row)));
+      contentPx = Math.max(contentPx, measureTextPx(displayForCell(state, c, row), numeric));
     }
     out[c.key] = {
       width: clampWidth(spec, contentPx),
@@ -123,6 +128,7 @@ export function buildColWidths(cols, state, rowIndices) {
       flex: !!spec.flex,
       ignoreHeader: !!spec.ignoreHeader,
       money: !!spec.money,
+      numeric,
     };
   }
   return out;
@@ -180,12 +186,13 @@ export function refreshFitColWidths(rootEl) {
         key = sampleTd?.hasAttribute("data-total-r") ? "__total_linea" : "__subtotal";
       }
       const spec = key ? specFor(key) : { min: 72, max: 160, ignoreHeader: true };
+      const numeric = !!spec.numeric;
       let contentPx = th.classList.contains("colHeaderClip")
         ? 0
         : measureTextPx(th.textContent) + HEADER_EXTRA_PX;
       table.querySelectorAll("tbody tr").forEach((tr) => {
         const td = tr.children[colIdx];
-        contentPx = Math.max(contentPx, measureTextPx(cellMeasureText(td)));
+        contentPx = Math.max(contentPx, measureTextPx(cellMeasureText(td), numeric));
       });
       const width = clampWidth(spec, contentPx);
       applyColWidthStyles(th, width);
@@ -202,6 +209,7 @@ export function colCellAttrs(colWidths, key, label, extraClass = "") {
   if (info?.flex) classes.push("colFlex");
   if (info?.ignoreHeader) classes.push("colHeaderClip");
   if (info?.money) classes.push("colMoney");
+  if (info?.numeric) classes.push("colNumeric");
   if (key === "invoice_line_ids/quantity") classes.push("colQty");
   if (key === "invoice_line_ids/price_unit") classes.push("colPrice");
   if (key === "iva_pct") classes.push("colIvaPct");

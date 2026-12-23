@@ -125,7 +125,7 @@ def project_template(
             sheet_memory=sheet_memory,
         )
         if _is_holistor_asiento_sheet(columns):
-            rows = _holistor_asiento_rows(columns, facturas)
+            rows = _holistor_asiento_rows(columns, facturas, company_id=company_id)
         else:
             rows = _sheet_rows(
                 columns, facturas, by_idx, lookups, decisions, options
@@ -202,17 +202,24 @@ def _factura_to_asiento_row(fac: Dict[str, Any]) -> Dict[str, Any]:
 def _holistor_asiento_rows(
     columns: Sequence[Dict[str, Any]],
     facturas: Sequence[Dict[str, Any]],
+    company_id: int = 0,
 ) -> List[Dict[str, str]]:
     """Asiento resumen por mes: Debe gasto + IVA, Haber proveedores.
 
     La preview de FacturIA muestra estas filas tal cual. Una fila por factura
     dejaba Cuenta, Debe y Haber vacíos porque el template no mapea esos campos.
+    Debe/Haber salen con el formato de números de la empresa (tabla settings).
     """
+    from facturia_matching.core.number_format import format_amount
     from facturia_matching.padron.holistor.holistor_asientos import (
         build_asiento_resumen_compras,
-        format_holistor_money,
         resolve_padron,
     )
+    from facturia_matching.persistence.number_format_settings import (
+        load_company_number_format,
+    )
+
+    number_fmt = load_company_number_format(company_id)
 
     source = [_factura_to_asiento_row(fac if isinstance(fac, dict) else {}) for fac in facturas or []]
     tipo = _static_value(columns, "tipo cod") or None
@@ -237,8 +244,8 @@ def _holistor_asiento_rows(
             "numero asiento": str(ln.numero_asiento),
             "tipo cod": ln.tipo_cod,
             "cuenta cod": ln.cuenta_cod,
-            "debe": format_holistor_money(ln.debe) if ln.debe else "",
-            "haber": format_holistor_money(ln.haber) if ln.haber else "",
+            "debe": format_amount(ln.debe, number_fmt) if ln.debe else "",
+            "haber": format_amount(ln.haber, number_fmt) if ln.haber else "",
             "fecha alternativa": ln.fecha_alternativa,
             "cc cod": ln.cc_cod,
             "anticuacion": ln.anticuacion,
@@ -337,7 +344,9 @@ def _cell_value(
     from facturia_matching.padron.excel.template_lookup import (
         column_role,
         concept_choice,
+        document_lookup_hit,
         lookup_key,
+        lookup_raw_key,
         pipeline_suggestion,
         suggest_enabled,
         suggest_for,
@@ -350,6 +359,10 @@ def _cell_value(
             fac, item, source_key, header_excel, line_excel, overlay=False
         )
         raw = _raw_source_value(fac, item, source_key, header_excel, line_excel)
+    # Coincidir con CUIT: el documento gana aunque la razón social esté en la lista.
+    cuit_hit = document_lookup_hit(col, fac, lookups)
+    if cuit_hit and (line_index == 0 or _repeats(col) or is_item):
+        return cuit_hit
     # El texto de la factura gana si ya es un valor de la lista (mayúsculas,
     # acentos, S.A./S.R.L.). No lo pisa un CUIT de otra empresa ni el historial.
     from facturia_matching.padron.excel.excel import wire_listed_value
@@ -384,7 +397,7 @@ def _cell_value(
     suggested = ""
     if suggest_enabled(col):
         suggested = pipeline_suggestion(col, header_excel, line_excel) or suggest_for(
-            col, raw, lookups
+            col, lookup_raw_key(col, fac, raw), lookups
         )
     # should_repeat=0 deja vacía la cabecera cruda desde la 2ª línea.
     # Un hit de lookup/Excel se conserva: si no, la UI muestra el CUIT.

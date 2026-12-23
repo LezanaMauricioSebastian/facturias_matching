@@ -2,7 +2,6 @@ import os
 from typing import Optional
 
 import dotenv
-from mysql.connector import connect as connect_mysql
 from mysql.connector.errors import Error
 from psycopg2 import connect
 
@@ -13,7 +12,7 @@ dotenv.load_dotenv(ENV_FILE)
 
 from facturia_matching.infra.env import env_strip as _env_strip
 
-from facturia_matching.infra.db_resolve import mysql_connect_kwargs, resolved_pg_dbname
+from facturia_matching.infra.db_resolve import resolved_pg_dbname
 
 DB_HOST = os.getenv("DB_HOST")
 DB_PORT = os.getenv("DB_PORT", "5432")
@@ -112,15 +111,9 @@ def pg_connect():
 
 
 def get_mysql_connection():
-    return connect_mysql(
-        **mysql_connect_kwargs(
-            DB_HOST_MYSQL,
-            DB_USER_MYSQL,
-            DB_PASSWORD_MYSQL,
-            DB_PORT_MYSQL,
-            DB_NAME_MYSQL,
-        )
-    )
+    from facturia_matching.infra.mysql_pool import checkout_mysql_connection
+
+    return checkout_mysql_connection()
 
 
 def _mysql_table_ref(schema: str, table: str) -> str:

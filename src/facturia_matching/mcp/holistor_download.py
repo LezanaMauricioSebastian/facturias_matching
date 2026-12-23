@@ -143,11 +143,10 @@ def aviso_no_loop_por_mes(
 
 
 def _public_base() -> str:
-    explicit = (os.environ.get("FACTURIA_MCP_PUBLIC_URL") or "").strip().rstrip("/")
-    if explicit:
-        return explicit
+    from facturia_matching.mcp.oauth_as import public_base_url
+
     matching = (os.environ.get("FACTURIA_MATCHING_URL") or "").strip().rstrip("/")
-    return matching or "http://127.0.0.1:8080"
+    return public_base_url(matching or "http://127.0.0.1:8080")
 
 
 def _sheet_rows(rows: Optional[List[Any]]) -> List[Dict[str, Any]]:

@@ -15,11 +15,17 @@ class TestPartnerCatalogDomain(unittest.TestCase):
     def test_aliare_loads_all_contacts(self):
         self.assertEqual(_partner_catalog_domain("aliare"), [])
 
-    def test_default_filters_suppliers(self):
-        self.assertEqual(_partner_catalog_domain("default"), [("supplier_rank", ">", 0)])
+    def test_default_filters_suppliers_or_vat(self):
+        self.assertEqual(
+            _partner_catalog_domain("default"),
+            ["|", ("supplier_rank", ">", 0), ("vat", "!=", False)],
+        )
 
-    def test_sudata_filters_suppliers(self):
-        self.assertEqual(_partner_catalog_domain("sudata"), [("supplier_rank", ">", 0)])
+    def test_sudata_filters_suppliers_or_vat(self):
+        self.assertEqual(
+            _partner_catalog_domain("sudata"),
+            ["|", ("supplier_rank", ">", 0), ("vat", "!=", False)],
+        )
 
 
 class TestPartnerCatalogPagination(unittest.TestCase):

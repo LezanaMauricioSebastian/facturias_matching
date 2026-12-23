@@ -28,6 +28,18 @@ _FAC_IVA_MONTO_KEYS = [
 ]
 _FAC_IVA_RATE_KEYS = ["iva_21", "iva_10_5", "iva_27", "iva_2_5", "iva_5"]
 _FAC_PERCEPCION_AMOUNT_KEYS = ["percepcion_iibb", "percepcion_iva", "otros_tributos"]
+_FAC_TOTAL_KEYS = [
+    "total",
+    "importe_total",
+    "monto_total",
+    "total_factura",
+    "monto",
+    "importe",
+]
+_FAC_ITEM_DESC_KEYS = ("descripcion", "nombre", "detalle", "producto")
+_FAC_ITEM_QTY_KEYS = ("cantidad", "cant")
+_FAC_ITEM_PRICE_KEYS = ("precio_unitario", "precio", "unitario")
+_FAC_ITEM_NET_KEYS = ("subtotal_sin_iva", "subtotal", "importe")
 
 _RE_OTROS_TRIBUTOS = re.compile(
     r"impuesto\s*interno|impuestos\s*internos|internal\s*tax", re.I
@@ -162,6 +174,9 @@ def _maybe_collapse_dot_thousands(s: str) -> str:
 def parse_amount_loose(raw: Any) -> Optional[float]:
     s = normalize(raw)
     if not s or s.lower() == "nan":
+        return None
+    s = s.replace("$", "").replace(" ", "").replace("\u00a0", "")
+    if not s:
         return None
     s = _sanitize_hybrid_amount_string(s)
     if "," in s:
@@ -352,6 +367,102 @@ def resolve_fac_item_qty_price(item: Dict[str, Any]) -> tuple[str, str]:
             "" if price_raw is None else format_fac_amount_for_ui(price_raw)
         )
     return "", "" if price_raw is None else format_fac_amount_for_ui(price_raw)
+
+
+def _fac_first_positive_amount(fac: Dict[str, Any], keys: List[str]) -> Optional[float]:
+    """Primer monto > 0 entre claves de encabezado (0 / vacío no cuentan)."""
+    if not isinstance(fac, dict):
+        return None
+    lower_map = {str(k).lower(): k for k in fac.keys()}
+    for cand in keys:
+        key = lower_map.get(str(cand).lower())
+        if key is None:
+            continue
+        amount = parse_amount_loose(fac.get(key))
+        if amount is not None and amount > 0:
+            return float(amount)
+    return None
+
+
+def _item_field_present_nonzero(item: Dict[str, Any], keys: tuple) -> bool:
+    for key in keys:
+        raw = item.get(key)
+        if raw is None:
+            continue
+        text = str(raw).strip()
+        if not text:
+            continue
+        amount = parse_amount_loose(raw)
+        if amount is None:
+            return True
+        if abs(amount) > 1e-12:
+            return True
+    return False
+
+
+def fac_item_is_usable(item: Any) -> bool:
+    """True si el ítem trae descripción, cantidad, precio o neto de línea."""
+    if not isinstance(item, dict) or not item:
+        return False
+    for key in _FAC_ITEM_DESC_KEYS:
+        if normalize(item.get(key)):
+            return True
+    if _item_field_present_nonzero(item, _FAC_ITEM_QTY_KEYS):
+        return True
+    if _item_field_present_nonzero(item, _FAC_ITEM_PRICE_KEYS):
+        return True
+    if _item_field_present_nonzero(item, _FAC_ITEM_NET_KEYS):
+        return True
+    return False
+
+
+def fac_items_need_header_amount_fallback(items: Any) -> bool:
+    """
+    Solo cuando no hay líneas usables: lista vacía/ausente, o un único
+    placeholder sin qty/precio/neto/descripción. Varias líneas vacías no
+    reciben el encabezado (duplicaría el monto).
+    """
+    if not isinstance(items, list) or not items:
+        return True
+    if len(items) != 1:
+        return False
+    return not fac_item_is_usable(items[0])
+
+
+def fac_empty_items_qty_price(fac: Dict[str, Any]) -> tuple[str, str]:
+    """
+    Cantidad/precio de la única línea cuando ARCA/FacturIA no trae ítems.
+
+    - Neto/subtotal > 0 (Factura A, C con subtotal): precio = neto. El IVA
+      queda en el encabezado; no usar el total (la UI sumaría IVA otra vez).
+    - Neto e IVA en 0 y total > 0 (Factura B, tique 109, C sin subtotal):
+      precio = total (IVA incluido, no discriminado).
+    - Neto ausente, IVA > 0 y total > IVA: precio = total − IVA − percepciones,
+      para no inflar la base.
+    """
+    if not isinstance(fac, dict):
+        return "", ""
+
+    neto = _fac_first_positive_amount(fac, _FAC_SUBTOTAL_KEYS)
+    if neto is not None:
+        return "1", format_fac_amount_for_ui(neto)
+
+    total = _fac_first_positive_amount(fac, _FAC_TOTAL_KEYS)
+    if total is None:
+        return "", ""
+
+    iva = parse_amount_loose(fac_iva_monto_str(fac)) or 0.0
+    if iva > 0:
+        derived = float(total) - float(iva)
+        for key in _FAC_PERCEPCION_AMOUNT_KEYS:
+            extra = _fac_first_positive_amount(fac, [key])
+            if extra:
+                derived -= extra
+        if derived > 0:
+            return "1", format_fac_amount_for_ui(derived)
+        return "", ""
+
+    return "1", format_fac_amount_for_ui(total)
 
 
 def fac_header_amount_str(fac: Dict[str, Any], candidates: List[str]) -> str:

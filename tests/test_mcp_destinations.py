@@ -194,6 +194,25 @@ class TestPreviewTablaVistas(unittest.TestCase):
         self.assertEqual(normalize_vista("csv"), VISTA_PLANO)
         self.assertEqual(normalize_vista("por_mes"), VISTA_MES)
 
+    def test_tabla_usa_formato_de_numeros_de_la_empresa(self):
+        rows = [
+            {
+                "__comprobante_idx": 0,
+                "partner_id": "A SA",
+                "invoice_date": "2026-01-10",
+                "__fac_total": "1210.5",
+                "__fac_subtotal": "1000.5",
+                "__fac_iva_monto": "210",
+            }
+        ]
+        with mock.patch(
+            "facturia_matching.persistence.number_format_settings.session_company_number_format",
+            return_value={"decimal": ",", "thousands": "."},
+        ):
+            overview = browse_process_overview(rows, process_number="20")
+        self.assertIn("1.000,50", overview["tabla_markdown"])
+        self.assertIn("1.210,50", overview["tabla_markdown"])
+
     def test_tabla_por_mes_default(self):
         overview = browse_process_overview(self._rows(), process_number="20")
         self.assertEqual(overview["vista"], VISTA_MES)

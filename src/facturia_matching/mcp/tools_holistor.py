@@ -345,6 +345,19 @@ def tool_export_holistor_asientos(
         company_id=cid,
     )
     payload = build_preview_payload(result)
+    from facturia_matching.padron.holistor_asientos import apply_preview_number_format
+    from facturia_matching.persistence.number_format_settings import (
+        load_company_number_format,
+        session_company_number_format,
+    )
+
+    company_for_fmt = cid or _optional_session_company_int()
+    number_fmt = (
+        load_company_number_format(company_for_fmt)
+        if company_for_fmt
+        else session_company_number_format()
+    )
+    payload = apply_preview_number_format(payload, number_fmt)
     payload["empresa"] = chosen_empresa
     payload["plan"] = chosen_plan
     payload["process_number"] = process_number

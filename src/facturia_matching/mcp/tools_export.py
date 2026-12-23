@@ -371,7 +371,24 @@ def tool_download_holistor_asientos(
         months_from_rows,
         publish_xlsx,
     )
-    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
+    from facturia_matching.padron.holistor_asientos import (
+        apply_preview_number_format,
+        holistor_asiento_filename,
+    )
+    from facturia_matching.persistence.number_format_settings import (
+        load_company_number_format,
+        session_company_number_format,
+    )
+
+    download_lines = (preview or {}).get("lines") if isinstance(preview, dict) else None
+    company_for_fmt = cid
+    number_fmt = (
+        load_company_number_format(company_for_fmt)
+        if company_for_fmt
+        else session_company_number_format()
+    )
+    if isinstance(preview, dict):
+        preview = apply_preview_number_format(preview, number_fmt)
 
     totals = (preview or {}).get("totals") if isinstance(preview, dict) else None
     meses_raw = ""
@@ -394,7 +411,7 @@ def tool_download_holistor_asientos(
     link = publish_xlsx(
         raw,
         fname,
-        sheet_rows=(preview or {}).get("lines") if isinstance(preview, dict) else None,
+        sheet_rows=download_lines,
     )
 
     message = (

@@ -127,7 +127,7 @@ Funciones `plan_*`: calculan qué escribir sin ejecutar RPC (salvo que el caller
 | `plan_line_tax_updates` | Diff `tax_ids` por orden de líneas |
 | `plan_product_line_content_updates` | Diff producto, qty, price, name, account |
 | `_pair_product_line_for_row` | Empareja por `purchase_line_id` o índice |
-| `plan_product_price_quantity_reapply` | Re-aplica price/qty/`product_uom_id` al **final** del sync |
+| `plan_product_price_quantity_reapply` | Re-aplica price/qty/`product_uom_id` al **final** del sync (también sin purchase; Odoo 19 recomputa precio al asignar producto) |
 | `_po_link_write_vals` | Write vals para vincular OC + precio/qty/UM UI |
 | `_po_link_write_vals` | Write vals para vínculo OC + price + qty + product |
 
@@ -156,7 +156,7 @@ Sincroniza una factura en borrador ya existente con las filas UI del comprobante
 | `sync_move_taxes_from_group` | Pipeline completo post-create (ver [pipeline.md](pipeline.md)) |
 | `update_move_taxes_from_group` | Alias retrocompatible |
 
-**Orden interno:** encabezado → maturity → contenido + tax_ids (batch) → maturity → vínculo OC → re-aplicar price/qty en factura → sobreescribir precio de OC si opt-in → **re-aplicar tax_ids** → montos tax.
+**Orden interno:** encabezado → maturity → contenido + tax_ids (batch) → maturity → vínculo OC (si purchase) → re-aplicar price/qty en factura (**siempre**, también sin purchase) → sobreescribir precio de OC si opt-in → **re-aplicar tax_ids** → re-aplicar price/qty otra vez → montos tax.
 
 ---
 

@@ -69,6 +69,8 @@ class TestPkceAndTokens(unittest.TestCase):
         self.assertEqual(verified["sub"], "contador")
         with self.assertRaises(ValueError):
             oa.verify_access_token(access, resource="https://other/mcp")
+        slash = oa.verify_access_token(access, resource="https://example.run.app/mcp/")
+        self.assertEqual(slash["aud"], resource)
 
     def test_refresh_keeps_facturia_session(self):
         resource = "https://example.run.app/mcp"
@@ -305,6 +307,7 @@ class TestOAuthHttpFlow(unittest.TestCase):
         pr = client.get("/.well-known/oauth-protected-resource").json()
         self.assertEqual(pr["resource"], "https://odoo-dev.example/mcp")
         self.assertEqual(pr["authorization_servers"], ["https://odoo-dev.example"])
+        self.assertEqual(pr["resource_name"], "FacturIA MCP")
 
         reg = client.post(
             "/oauth/register",
@@ -478,6 +481,290 @@ class TestOAuthHttpFlow(unittest.TestCase):
         ):
             hidden = client.get("/oauth/authorize", params=params)
         self.assertNotIn("Ingresar con Google", hidden.text)
+
+
+class TestPublicBaseUrlAndAudience(unittest.TestCase):
+    def test_public_base_url_prefers_public_base_url(self):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PUBLIC_BASE_URL": "https://facturia.sudata.co/",
+                "FACTURIA_MCP_PUBLIC_URL": "https://matching-ui-odoo-5weh2lz2hq-rj.a.run.app",
+            },
+        ):
+            self.assertEqual(
+                oa.public_base_url("https://fallback.example/"),
+                "https://facturia.sudata.co",
+            )
+            meta = oa.protected_resource_metadata(oa.public_base_url("https://fallback.example/"))
+            self.assertEqual(meta["resource"], "https://facturia.sudata.co/mcp")
+            self.assertEqual(meta["authorization_servers"], ["https://facturia.sudata.co"])
+            self.assertEqual(meta["resource_name"], "FacturIA MCP")
+            as_meta = oa.authorization_server_metadata("https://facturia.sudata.co")
+            self.assertEqual(as_meta["issuer"], "https://facturia.sudata.co")
+            self.assertEqual(as_meta["token_endpoint"], "https://facturia.sudata.co/oauth/token")
+            self.assertNotIn("resource_name", as_meta)
+            self.assertNotIn("service_name", as_meta)
+
+    def test_public_base_url_falls_back_to_legacy_then_request(self):
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("PUBLIC_BASE_URL", "FACTURIA_MCP_PUBLIC_URL")
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                oa.public_base_url("https://matching.example/"),
+                "https://matching.example",
+            )
+        with mock.patch.dict(
+            os.environ,
+            {"FACTURIA_MCP_PUBLIC_URL": "https://legacy.example"},
+        ):
+            os.environ.pop("PUBLIC_BASE_URL", None)
+            self.assertEqual(oa.public_base_url("https://fallback.example/"), "https://legacy.example")
+
+    def test_accepts_public_and_cloud_run_audiences(self):
+        public = "https://facturia.sudata.co/mcp"
+        run_app = "https://matching-ui-odoo-1082816529926.southamerica-east1.run.app/mcp"
+        public_tok, _ = oa.mint_access_token(
+            username="contador",
+            resource=public,
+            scope="mcp",
+            client_id="client-1",
+        )
+        run_tok, _ = oa.mint_access_token(
+            username="contador",
+            resource=run_app,
+            scope="mcp",
+            client_id="client-1",
+        )
+        allowed = [public]
+        self.assertEqual(
+            oa.verify_access_token(public_tok, resources=allowed, allow_cloud_run=True)["aud"],
+            public,
+        )
+        self.assertEqual(
+            oa.verify_access_token(run_tok, resources=allowed, allow_cloud_run=True)["aud"],
+            run_app,
+        )
+        with self.assertRaises(ValueError) as ctx:
+            oa.verify_access_token(run_tok, resources=allowed, allow_cloud_run=False)
+        self.assertIn("audience inválida", str(ctx.exception))
+        with self.assertRaises(ValueError):
+            oa.verify_access_token(
+                public_tok, resources=["https://other.example/mcp"], allow_cloud_run=True
+            )
+
+    def test_reject_reason_codes(self):
+        self.assertEqual(oa.access_token_reject_reason(ValueError("token expirado")), "expired")
+        self.assertEqual(oa.access_token_reject_reason(ValueError("firma inválida")), "invalid_signature")
+        self.assertEqual(
+            oa.access_token_reject_reason(ValueError("audience inválida aud=a expected=b")),
+            "audience_mismatch",
+        )
+
+
+class TestMcpOauth401Logs(unittest.IsolatedAsyncioTestCase):
+    async def _call(self, headers):
+        from facturia_matching.mcp.server import _oauth_resource_asgi
+
+        captured = {"status": None, "headers": []}
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                captured["status"] = message["status"]
+                captured["headers"] = message.get("headers") or []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        mw = _oauth_resource_asgi(app)
+        scope = {
+            "type": "http",
+            "path": "/mcp/",
+            "headers": [(k.encode("latin1"), v.encode("latin1")) for k, v in headers],
+        }
+        with self.assertLogs("facturia_matching.mcp.server", level="INFO") as cm:
+            await mw(scope, receive, send)
+        captured["logs"] = cm.output
+        return captured
+
+    async def test_missing_token_logs_reason_and_public_www_authenticate(self):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PUBLIC_BASE_URL": "https://facturia.sudata.co",
+                "FACTURIA_MCP_OAUTH": "1",
+                "FACTURIA_MCP_BEARER": "off",
+            },
+        ):
+            result = await self._call(
+                [
+                    ("host", "matching-ui-odoo-1082816529926.southamerica-east1.run.app"),
+                    ("x-forwarded-proto", "https"),
+                ]
+            )
+        self.assertEqual(result["status"], 401)
+        www = dict(result["headers"]).get(b"www-authenticate", b"").decode("latin1")
+        self.assertIn(
+            "https://facturia.sudata.co/.well-known/oauth-protected-resource",
+            www,
+        )
+        joined = "\n".join(result["logs"])
+        self.assertIn("reason=missing_token", joined)
+        self.assertNotIn("Bearer ", joined)
+
+    async def test_audience_mismatch_logs_aud_without_token(self):
+        token, _ = oa.mint_access_token(
+            username="contador",
+            resource="https://evil.example/mcp",
+            scope="mcp",
+            client_id="client-1",
+        )
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PUBLIC_BASE_URL": "https://facturia.sudata.co",
+                "FACTURIA_MCP_OAUTH": "1",
+                "FACTURIA_MCP_BEARER": "off",
+            },
+        ):
+            result = await self._call(
+                [
+                    ("host", "facturia.sudata.co"),
+                    ("authorization", f"Bearer {token}"),
+                ]
+            )
+        self.assertEqual(result["status"], 401)
+        joined = "\n".join(result["logs"])
+        self.assertIn("reason=audience_mismatch", joined)
+        self.assertIn("aud=https://evil.example/mcp", joined)
+        self.assertNotIn(token, joined)
+
+    async def test_cloud_run_token_accepted_behind_public_base(self):
+        token, _ = oa.mint_access_token(
+            username="contador",
+            resource="https://matching-ui-odoo-5weh2lz2hq-rj.a.run.app/mcp",
+            scope="mcp",
+            client_id="client-1",
+        )
+        from facturia_matching.mcp.server import _oauth_resource_asgi
+
+        status = {"code": None}
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        mw = _oauth_resource_asgi(app)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PUBLIC_BASE_URL": "https://facturia.sudata.co",
+                "FACTURIA_MCP_OAUTH": "1",
+                "FACTURIA_MCP_BEARER": "off",
+            },
+        ):
+            await mw(
+                {
+                    "type": "http",
+                    "path": "/mcp/",
+                    "headers": [
+                        (b"host", b"facturia.sudata.co"),
+                        (b"authorization", f"Bearer {token}".encode("latin1")),
+                    ],
+                },
+                receive,
+                send,
+            )
+        self.assertEqual(status["code"], 204)
+
+    async def test_public_aud_accepted_when_host_is_cloud_run(self):
+        token, _ = oa.mint_access_token(
+            username="contador",
+            resource="https://facturia.sudata.co/mcp",
+            scope="mcp",
+            client_id="client-1",
+        )
+        from facturia_matching.mcp.server import _oauth_resource_asgi
+
+        status = {"code": None}
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        mw = _oauth_resource_asgi(app)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PUBLIC_BASE_URL": "https://facturia.sudata.co",
+                "FACTURIA_MCP_PUBLIC_URL": "https://matching-ui-odoo-5weh2lz2hq-rj.a.run.app",
+                "FACTURIA_MCP_OAUTH": "1",
+                "FACTURIA_MCP_BEARER": "off",
+            },
+        ):
+            await mw(
+                {
+                    "type": "http",
+                    "path": "/mcp/",
+                    "headers": [
+                        (
+                            b"host",
+                            b"matching-ui-odoo-1082816529926.southamerica-east1.run.app",
+                        ),
+                        (b"authorization", f"Bearer {token}".encode("latin1")),
+                    ],
+                },
+                receive,
+                send,
+            )
+        self.assertEqual(status["code"], 204)
+
+
+class TestConnectorDisplayName(unittest.TestCase):
+    def test_oauth_and_authless_protected_resource_name(self):
+        oauth_meta = oa.protected_resource_metadata("https://facturia.sudata.co")
+        self.assertEqual(oauth_meta["resource_name"], oa.MCP_CONNECTOR_NAME)
+        self.assertEqual(oauth_meta["resource_name"], "FacturIA MCP")
+
+        authless = oa.authless_protected_resource_metadata("https://labs.example/")
+        self.assertEqual(authless["resource_name"], "FacturIA MCP")
+        self.assertEqual(authless["resource"], "https://labs.example/mcp/")
+        self.assertEqual(authless["authorization_servers"], [])
+
+    def test_mcp_server_title_when_sdk_supports_it(self):
+        try:
+            from facturia_matching.mcp.server import create_mcp_server
+        except SystemExit:
+            self.skipTest("mcp package not installed")
+        try:
+            mcp = create_mcp_server()
+        except SystemExit:
+            self.skipTest("mcp package not installed")
+        self.assertEqual(getattr(mcp, "name", None), "facturia-matching")
+        title = getattr(mcp, "title", None)
+        if title is not None:
+            self.assertEqual(title, "FacturIA MCP")
 
 
 if __name__ == "__main__":

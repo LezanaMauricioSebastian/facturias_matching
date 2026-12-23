@@ -6,6 +6,7 @@ import {
   activeOdooProfile,
   dropInvalidCatalogIds,
   isDebugMode,
+  setNumberFormat,
 } from "../utils/index.js";
 import {
   ensureOtroImpuestoColumns,
@@ -100,6 +101,7 @@ export async function loadMetaAndOptions(state, urlParams = {}) {
   state.empresaOdooLabels = boot?.empresa_odoo_labels || {};
   state.processSchema = boot?.process_schema || "";
   state.uiEnv = boot?.ui_env === "dev" ? "dev" : "prod";
+  state.numberFormat = setNumberFormat(boot?.number_format);
   if (empresa) state.empresa = empresa;
   syncOdooProfileState(state, urlParams);
   if (!state.odooProfileLocked) {

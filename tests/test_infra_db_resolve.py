@@ -45,10 +45,13 @@ class TestResolvedPgDbname(unittest.TestCase):
 
 class TestMysqlConnectKwargs(unittest.TestCase):
     def test_without_database(self):
-        self.assertEqual(
-            mysql_connect_kwargs("h", "u", "p", 3306, None),
-            {"host": "h", "user": "u", "password": "p", "port": 3306},
-        )
+        kwargs = mysql_connect_kwargs("h", "u", "p", 3306, None)
+        self.assertEqual(kwargs["host"], "h")
+        self.assertEqual(kwargs["user"], "u")
+        self.assertEqual(kwargs["password"], "p")
+        self.assertEqual(kwargs["port"], 3306)
+        self.assertEqual(kwargs["connection_timeout"], 8)
+        self.assertNotIn("database", kwargs)
 
     def test_with_database(self):
         self.assertEqual(

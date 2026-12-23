@@ -12,6 +12,7 @@ Or after ``pip install 'facturia-matching[mcp]'``:
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import time
 from typing import Any, Dict, Optional, Tuple
@@ -28,7 +29,10 @@ from facturia_matching.mcp.facturia_client import (
     extract_init_callback,
     extract_process_number,
 )
+from facturia_matching.mcp.oauth_as import MCP_CONNECTOR_NAME
 from facturia_matching.mcp.preview import build_label_indexes, build_match_preview
+
+logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = """
 Sos el asistente de FacturIA Matching para contadores.
@@ -365,10 +369,19 @@ def _make_mcp_server():
                 "Falta el paquete MCP. Instalá con: pip install 'mcp>=1.2.0'\n"
                 f"Detalle: {exc}"
             ) from exc
-    return _Server(
-        "facturia-matching",
-        instructions=INSTRUCTIONS,
-    )
+    # Internal id stays `facturia-matching`. MCP 2.x `title` is the display name
+    # (`serverInfo.title`); FastMCP 1.x has no title kwarg.
+    try:
+        return _Server(
+            "facturia-matching",
+            title=MCP_CONNECTOR_NAME,
+            instructions=INSTRUCTIONS,
+        )
+    except TypeError:
+        return _Server(
+            "facturia-matching",
+            instructions=INSTRUCTIONS,
+        )
 
 
 def create_mcp_server():
@@ -470,9 +483,12 @@ def _bearer_auth_asgi(app, expected: str):
 def _oauth_resource_asgi(app):
     """Require OAuth access token issued by our AS (FacturIA login bridge)."""
     from facturia_matching.mcp.oauth_as import (
-        canonical_mcp_resource,
+        accepted_mcp_resources,
+        access_token_reject_reason,
+        header_public_bases,
         public_base_url,
         verify_access_token,
+        verify_payload,
     )
 
     static_bearer = (os.environ.get("FACTURIA_MCP_BEARER") or "").strip()
@@ -487,16 +503,29 @@ def _oauth_resource_asgi(app):
             k.decode("latin1").lower(): v.decode("latin1")
             for k, v in scope.get("headers") or []
         }
-        # Build issuer/resource from Host / X-Forwarded-* when possible.
-        host = headers.get("x-forwarded-host") or headers.get("host") or "localhost"
-        proto = (headers.get("x-forwarded-proto") or "https").split(",")[0].strip()
-        issuer = public_base_url(f"{proto}://{host}/")
-        resource = canonical_mcp_resource(issuer)
+        # Issuer/WWW-Authenticate follow PUBLIC_BASE_URL when set; Host is fallback.
+        request_bases = header_public_bases(headers)
+        fallback_base = request_bases[0] if request_bases else "https://localhost"
+        issuer = public_base_url(f"{fallback_base}/")
+        allowed = accepted_mcp_resources(request_bases=request_bases)
         meta_url = f"{issuer}/.well-known/oauth-protected-resource"
         www = (
             f'Bearer FAKESECRET_k3l4m5n6o7p8q9r0s1t2="{meta_url}", '
             f'scope="mcp", realm="facturia-mcp"'
         )
+        req_host = (headers.get("x-forwarded-host") or headers.get("host") or "").split(",")[0].strip()
+        req_path = str(scope.get("path") or "")
+
+        def _log_401(reason: str, **extra: str) -> None:
+            bits = " ".join(f"{k}={v}" for k, v in extra.items() if v)
+            logger.info(
+                "mcp oauth 401 reason=%s host=%s path=%s allowed=%s%s",
+                reason,
+                req_host or "-",
+                req_path or "-",
+                ",".join(allowed) or "-",
+                f" {bits}" if bits else "",
+            )
 
         auth = headers.get("authorization") or ""
         token = ""
@@ -508,11 +537,23 @@ def _oauth_resource_asgi(app):
             await app(scope, receive, send)
             return
         if not token:
+            _log_401("missing_token")
             await _send_401(send, www_authenticate=www)
             return
         try:
-            claims = verify_access_token(token, resource=resource)
-        except Exception:
+            claims = verify_access_token(token, resources=allowed, allow_cloud_run=True)
+        except Exception as exc:
+            reason = access_token_reject_reason(exc)
+            extra: Dict[str, str] = {"detail": str(exc)[:240]}
+            # Peek aud/typ only when the HMAC already verified (expiry / wrong typ).
+            if reason != "invalid_signature":
+                try:
+                    peeked = verify_payload(token)
+                    extra["aud"] = str(peeked.get("aud") or "")[:200]
+                    extra["typ"] = str(peeked.get("typ") or "")[:40]
+                except Exception:
+                    pass
+            _log_401(reason, **extra)
             await _send_401(send, www_authenticate=www)
             return
         from facturia_matching.mcp.auth_context import reset_auth_context, set_auth_context

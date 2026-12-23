@@ -179,6 +179,47 @@ def normalize_match_key(raw: Any, match_column: str) -> str:
     return s.casefold()
 
 
+def is_document_match_column(col: Dict[str, Any]) -> bool:
+    """True si Coincidir con es CUIT / CUIL / DNI / documento."""
+    return str(col.get("lookup_match_column") or "").strip().casefold() in _CUIT_MATCH_COLS
+
+
+def invoice_document_id(fac: Optional[Dict[str, Any]]) -> str:
+    """CUIT/documento del comprobante, no la razón social de la columna."""
+    if not isinstance(fac, dict):
+        return ""
+    prov = fac.get("proveedor")
+    if isinstance(prov, dict):
+        cuit = str(prov.get("cuit") or "").strip()
+        if cuit:
+            return cuit
+    return str(fac.get("cuit_proveedor") or fac.get("cuit") or "").strip()
+
+
+def lookup_raw_key(
+    col: Dict[str, Any],
+    fac: Optional[Dict[str, Any]],
+    raw: str,
+) -> str:
+    """Clave de lookup: CUIT de la factura si Coincidir con es documento."""
+    if is_document_match_column(col):
+        cuit = invoice_document_id(fac)
+        if cuit:
+            return cuit
+    return str(raw or "")
+
+
+def document_lookup_hit(
+    col: Dict[str, Any],
+    fac: Optional[Dict[str, Any]],
+    index: Optional[LookupIndex],
+) -> str:
+    """Nombre de la lista si el CUIT de la factura está en el Sheet. Vacío si no."""
+    if not is_document_match_column(col):
+        return ""
+    return str(suggest_for(col, invoice_document_id(fac), index) or "").strip()
+
+
 def build_lookup_index(template: Dict[str, Any]) -> LookupIndex:
     """Lee las hojas de las integraciones marcadas en las columnas del template."""
     columns: List[Dict[str, Any]] = []

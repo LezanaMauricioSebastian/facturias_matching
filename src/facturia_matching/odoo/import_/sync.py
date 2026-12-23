@@ -47,9 +47,9 @@ def sync_move_taxes_from_group(
     2. product_id, cantidad, precio, etiqueta y cuenta en líneas de producto.
     3. tax_ids en líneas de producto.
     4. Vínculos OC (purchase_line_id + product_id).
-    5. Re-aplicar price_unit / quantity / product_uom_id (Odoo puede pisar precio/UM al vincular OC).
+    5. Re-aplicar price_unit / quantity / product_uom_id (Odoo puede pisar precio/UM al vincular OC o al asignar product_id / UM, también en Odoo 19 sin purchase).
     6. Re-aplicar tax_ids (Odoo puede pisar impuestos al vincular OC / tocar precio).
-    7. Re-aplicar precio/qty/UM otra vez (escribir tax_ids puede restomp price_unit al de la PO).
+    7. Re-aplicar precio/qty/UM otra vez (escribir tax_ids puede restomp price_unit; en Odoo 19 el compute de producto también).
     8. Montos en líneas display_type=tax — último paso (IVA / IIBB del pie de FacturIA).
     """
     move_rows = odoo_execute_kw_with_config(
@@ -194,19 +194,18 @@ def sync_move_taxes_from_group(
         if purchase_line_updates:
             product_lines = _get_move_product_lines(config, move_id)
 
+    # Siempre: Odoo 19 recomputa price_unit al escribir product_id / product_uom_id
+    # aunque el tenant no tenga purchase (Sudata). El restore no depende de la OC.
     price_qty_reapply_updates: List[Dict[str, Any]] = []
-    if _move_line_supports_purchase_link(config):
-        # Siempre necesitamos leer product_lines para plan_product_price_quantity_reapply
-        # aunque ya se haya leído antes (el costo es menor que el riesgo de NameError)
-        product_lines = _get_move_product_lines(config, move_id)
-        planned_reapply, warnings_reapply = plan_product_price_quantity_reapply(
-            product_lines, group
+    product_lines = _get_move_product_lines(config, move_id)
+    planned_reapply, warnings_reapply = plan_product_price_quantity_reapply(
+        product_lines, group
+    )
+    warnings.extend(warnings_reapply)
+    if planned_reapply:
+        price_qty_reapply_updates = _batch_write_move_lines(
+            config, move_id, planned_reapply, warnings, context="precio"
         )
-        warnings.extend(warnings_reapply)
-        if planned_reapply:
-            price_qty_reapply_updates = _batch_write_move_lines(
-                config, move_id, planned_reapply, warnings, context="precio"
-            )
 
     po_price_overwrite_updates: List[Dict[str, Any]] = []
     if _move_line_supports_purchase_link(config):
@@ -237,20 +236,20 @@ def sync_move_taxes_from_group(
         product_updates = list(planned_tax_reapply)
 
     # CT 121: al reescribir tax_ids Odoo puede volver a poner el price_unit de la PO.
-    # Restaurar UI otra vez antes de pisar montos tax.
-    if _move_line_supports_purchase_link(config):
-        product_lines = _get_move_product_lines(config, move_id)
-        planned_reapply2, warnings_reapply2 = plan_product_price_quantity_reapply(
-            product_lines, group
+    # Odoo 19 también puede recomputar precio tras tax_ids si la línea tiene producto.
+    # Restaurar UI otra vez antes de pisar montos tax (con o sin purchase).
+    product_lines = _get_move_product_lines(config, move_id)
+    planned_reapply2, warnings_reapply2 = plan_product_price_quantity_reapply(
+        product_lines, group
+    )
+    warnings.extend(warnings_reapply2)
+    if planned_reapply2:
+        more = _batch_write_move_lines(
+            config, move_id, planned_reapply2, warnings, context="precio"
         )
-        warnings.extend(warnings_reapply2)
-        if planned_reapply2:
-            more = _batch_write_move_lines(
-                config, move_id, planned_reapply2, warnings, context="precio"
-            )
-            price_qty_reapply_updates = list(price_qty_reapply_updates or []) + list(
-                more or []
-            )
+        price_qty_reapply_updates = list(price_qty_reapply_updates or []) + list(
+            more or []
+        )
 
     # Último paso: pisar montos IVA / IIBB tras cualquier recálculo de Odoo (OC, precio, tax_ids).
     tax_line_updates, warnings_amt, expected_amounts = _apply_tax_line_amount_overwrites(

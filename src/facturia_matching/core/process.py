@@ -6,8 +6,11 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from facturia_matching.core.amounts import (
+    _FAC_TOTAL_KEYS,
     apply_fac_percepciones_to_row,
+    fac_empty_items_qty_price,
     fac_header_amount_str,
+    fac_items_need_header_amount_fallback,
     fac_iva_montos_dict,
     fac_iva_monto_str,
     format_fac_amount_for_ui,
@@ -22,7 +25,9 @@ from facturia_matching.infra.config import (
 )
 from facturia_matching.core.constants import IVA_SPECIAL_OPTIONS
 from facturia_matching.odoo.catalog import (
+    ensure_catalog_partners_for_cuits,
     get_catalog,
+    partner_vat_conflicts_with_cuit,
     resolve_account_id,
     resolve_doc_type_id,
     resolve_id_fuzzy,
@@ -150,6 +155,20 @@ def parse_process_json(
         raise ProcessParseError("json_data del proceso debe ser un objeto JSON.")
 
     facturas = obj.get("facturas") or []
+    if odoo_ok and catalog:
+        invoice_cuits: List[str] = []
+        for fac_wrap in facturas:
+            j = fac_wrap.get("json") if isinstance(fac_wrap, dict) else None
+            if not isinstance(j, dict):
+                continue
+            fac = j.get("factura") if isinstance(j.get("factura"), dict) else {}
+            prov = fac.get("proveedor") if isinstance(fac.get("proveedor"), dict) else {}
+            cuit = normalize(prov.get("cuit") or fac.get("cuit") or "")
+            if cuit:
+                invoice_cuits.append(cuit)
+        catalog = ensure_catalog_partners_for_cuits(catalog, invoice_cuits) or catalog
+        proveedores_odoo = (catalog or {}).get("proveedores") or []
+        partner_cuit_to_id = (catalog or {}).get("partner_cuit_to_id") or {}
     out_rows: List[Dict[str, Any]] = []
     etiqueta_opts: List[str] = []
     comprobante_idx = -1
@@ -249,6 +268,7 @@ def parse_process_json(
         comprobante_idx += 1
 
         fac_subtotal_hdr = fac_header_amount_str(fac, _FAC_SUBTOTAL_KEYS)
+        fac_total_hdr = fac_header_amount_str(fac, _FAC_TOTAL_KEYS)
         fac_iva_monto_hdr = fac_iva_monto_str(fac)
         fac_iva_montos_hdr = fac_iva_montos_dict(fac)
         fac_iva_montos_json = (
@@ -331,6 +351,10 @@ def parse_process_json(
             )
             if not partner_id and matched_name:
                 partner_id = resolve_id_fuzzy(matched_name, proveedores_odoo, min_score=72.0)
+                if partner_id and partner_vat_conflicts_with_cuit(
+                    partner_id, prov_cuit, proveedores_odoo
+                ):
+                    partner_id = ""
                 score_odoo = score if not score_odoo else score_odoo
             score = max(score, score_odoo)
             journal_id = resolve_id_fuzzy(
@@ -382,8 +406,17 @@ def parse_process_json(
             partner_id = matched_name
 
         items = fac.get("items") if isinstance(fac.get("items"), list) else []
-        if not items:
-            items = [{"descripcion": "", "cantidad": "", "precio_unitario": ""}]
+        # ARCA suele mandar items=[]: una línea con monto de encabezado.
+        # Factura A: precio = subtotal (IVA en header). B / 109: precio = total.
+        if fac_items_need_header_amount_fallback(items):
+            qty_fb, price_fb = fac_empty_items_qty_price(fac)
+            items = [
+                {
+                    "descripcion": "",
+                    "cantidad": qty_fb,
+                    "precio_unitario": price_fb,
+                }
+            ]
 
         if excel_user:
             comprobante_tax_match = (None, None, None, None)
@@ -505,6 +538,7 @@ def parse_process_json(
                 "_match_score_proveedor": score,
                 "__comprobante_idx": comprobante_idx,
                 "__fac_subtotal": fac_subtotal_hdr if i == 0 else "",
+                "__fac_total": fac_total_hdr if i == 0 else "",
                 "__fac_iva_monto": fac_iva_monto_hdr if i == 0 else "",
                 "__fac_iva_montos": fac_iva_montos_json if i == 0 else "",
                 "__fac_referencia": fac_referencia if i == 0 else "",
@@ -632,6 +666,98 @@ def attach_facturia_item_quantities(
         qtys = by_comprobante.get(comp, [])
         if idx < len(qtys) and qtys[idx]:
             ui_row["__fac_item_cantidad"] = qtys[idx]
+
+    return rows
+
+
+def _row_amount_empty(raw: Any) -> bool:
+    if raw is None:
+        return True
+    return not str(raw).strip()
+
+
+def backfill_empty_header_line_amounts_from_process(
+    rows: List[Dict[str, Any]],
+    process_number: str,
+    empresa: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Conversiones guardadas de comprobantes ARCA sin ítems: si la única línea
+    sigue sin cantidad ni precio, completa desde el encabezado FacturIA.
+    No pisa un precio o cantidad que el usuario ya haya cargado.
+    """
+    if not rows:
+        return rows
+
+    process_row = get_process(process_number, empresa=empresa)
+    if not process_row or not process_row.get("json_data"):
+        return rows
+
+    try:
+        obj = json.loads(process_row["json_data"])
+    except Exception:
+        return rows
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except Exception:
+            return rows
+    if not isinstance(obj, dict):
+        return rows
+
+    fac_by_idx: Dict[Any, Dict[str, Any]] = {}
+    comprobante_idx = -1
+    for fac_wrap in obj.get("facturas") or []:
+        j = fac_wrap.get("json") if isinstance(fac_wrap, dict) else None
+        if not isinstance(j, dict):
+            continue
+        fac = j.get("factura") if isinstance(j.get("factura"), dict) else {}
+        comprobante_idx += 1
+        fac_by_idx[comprobante_idx] = fac
+
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    order: List[Any] = []
+    for ui_row in rows:
+        if not isinstance(ui_row, dict):
+            continue
+        idx = ui_row.get("__comprobante_idx", 0)
+        if idx not in groups:
+            groups[idx] = []
+            order.append(idx)
+        groups[idx].append(ui_row)
+
+    for idx in order:
+        group = groups[idx]
+        if len(group) != 1:
+            continue
+        row = group[0]
+        if not (
+            _row_amount_empty(row.get("invoice_line_ids/quantity"))
+            and _row_amount_empty(row.get("invoice_line_ids/price_unit"))
+        ):
+            continue
+        fac = fac_by_idx.get(idx)
+        if fac is None:
+            try:
+                fac = fac_by_idx.get(int(idx))
+            except (TypeError, ValueError):
+                fac = None
+        if not isinstance(fac, dict):
+            continue
+        items = fac.get("items") if isinstance(fac.get("items"), list) else []
+        if not fac_items_need_header_amount_fallback(items):
+            continue
+        qty_fb, price_fb = fac_empty_items_qty_price(fac)
+        if not qty_fb or not price_fb:
+            continue
+        row["invoice_line_ids/quantity"] = qty_fb
+        row["invoice_line_ids/price_unit"] = price_fb
+        if not str(row.get("__fac_item_cantidad") or "").strip():
+            row["__fac_item_cantidad"] = qty_fb
+        if not str(row.get("__fac_total") or "").strip():
+            total_hdr = fac_header_amount_str(fac, _FAC_TOTAL_KEYS)
+            if total_hdr:
+                row["__fac_total"] = total_hdr
 
     return rows
 

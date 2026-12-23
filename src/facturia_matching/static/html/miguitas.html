@@ -109,7 +109,15 @@
       top: 0;
       z-index: 1;
     }
-    .miguitasLineTable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .miguitasLineTable td.num,
+    .miguitasLineTable td.num input,
+    .miguitasItemsMount td.num,
+    .miguitasItemsMount td.num input {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-size: var(--num-size, 13px);
+    }
     .miguitasLineTable td.chromeHeaderBlank { background: #fafafa; }
     .miguitasLineTable td.miguitasHeadCell { min-width: 140px; max-width: 220px; }
     .miguitasLineTable td.miguitasHeadCell--wide { min-width: 200px; max-width: 280px; }
@@ -136,7 +144,7 @@
       color: #334155;
       white-space: nowrap;
     }
-    .miguitasItemsMount td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .miguitasItemsMount td.num { text-align: right; font-variant-numeric: tabular-nums; font-size: var(--num-size, 13px); }
     .miguitasEmpty {
       padding: 28px 16px;
       text-align: center;
@@ -216,7 +224,7 @@
         </div>
         <div class="contextRow">
           <div class="contextRowTop">
-            <div class="hint actionHint" id="actionHint">Borrar quita una línea; No importar saca el comprobante. Si está Duplicada, cambiá PV/Número y volvé a Importar.</div>
+            <div class="hint actionHint" id="actionHint">Borrar quita una línea; si era la última, el comprobante sale del preview. No importar lo deja en la lista pero no lo envía. Si está Duplicada, cambiá PV/Número y volvé a Importar.</div>
             <span id="tenantBadge" class="odooTenantBadge" data-profile="excel">Miguitas</span>
           </div>
           <div id="status" class="status"></div>

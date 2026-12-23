@@ -10,7 +10,7 @@ Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) 
 |------|--------|
 | Padre (shell) | `styles.css`, `core/state.js` (`loadViewMode` / `persistViewMode` → `facturia.viewMode`), `comprobanteView/archivoViewer.js`, `preview/rowDelete.js` |
 | Hijo Odoo | `state.rows` + columnas Odoo; Acciones Borrar → `splice` fila |
-| Hijo Miguitas | `comps[].draft.items` + payload Miguitas; Acciones Borrar → `splice` ítem + override `items`; header **No importar/Incluir** → `only` |
+| Hijo Miguitas | `comps[].draft.items` + payload Miguitas; Acciones Borrar → `splice` ítem + override `items`; si no quedan ítems, el comprobante sale del preview (`removedFromPreview`, se conserva al recalcular); header **No importar/Incluir** → `only` (la tarjeta sigue visible) |
 
 ---
 
@@ -34,8 +34,8 @@ Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) 
 | Archivo | Rol |
 |---------|-----|
 | `index.js` | Re-export de submódulos. |
-| `bootstrap.js` | **`loadMetaAndOptions`**: GET `/api/bootstrap`; llena `state.options`, `state.columns`, perfil Odoo. |
-| `proceso.js` | **`fetchProcesoPayload`** (GET + `AbortController` 90s), **`buscarProceso`** (acepta `prefetched`; cierra Ver factura al buscar), **`revertirOriginal`**. |
+| `bootstrap.js` | **`loadMetaAndOptions`**: GET `/api/bootstrap`; llena `state.options`, `state.columns`, perfil Odoo y **`setNumberFormat(boot.number_format)`**. |
+| `proceso.js` | **`fetchProcesoPayload`** (GET + `AbortController` 90s), **`buscarProceso`** (acepta `prefetched`; cierra Ver factura al buscar), **`revertirOriginal`**. Tras cargar filas pide `GET /api/options?padron=true` **con `empresa`**, para no pisar el catálogo del bootstrap. Si la API responde 503 por MySQL, muestra ese mensaje. El abort a 90s pide elegir empresa solo cuando la URL no trae `empresa`. |
 | `procesoShared.js` | Reexporta el apply/chrome y deja handlers de fallback. **`purchaseStatusPart`**. |
 | `procesoApply.js` | **`applyProcesoPayload`**, **`applyExcelUserChrome`**, **`syncPurchaseColumns`**, columnas Excel. Lee `state.capabilities` si está y si no, los flags viejos. |
 | `sheetAppend.js` | **`loadSheetTabsForAppend`**, **`usesPepeGastosExport`**, **`selectedSheetTab`**. `export.js` los reexporta. |
@@ -81,7 +81,7 @@ Todas las llamadas deben propagar `odoo_profile` / `empresa` según `utils/url.j
 - Preferencia en `localStorage` clave `facturia.viewMode` (`lista` \| `carrusel`). Estado: `state.viewMode`, `state.carouselIndex` (se resetea al cargar proceso).
 - **Solo encabezado** (checkbox `#chkSoloEncabezado` en `processViewActions`): visible con filas cargadas; al tildar aplica `__solo_encabezado` a **todas** las facturas (`applySoloEncabezadoToAll`); al destildar restaura backups. Ya no hay columna de tilde en la tabla.
 - **Vista unificada** (default, sin checkbox): en Lista, si hay **≥2 comprobantes** y **todos son de 1 línea** (`classifyProcesoLineMode === "encabezado"` / `canUseUnifiedOneLine`), colapsa el stack en **una sola tabla** (1 `thead` + scroll-x en `.comprobanteTableMount--unified`, tabla `width: max-content` para no encoger columnas). OC / Ver factura pasan a la columna Acciones de cada fila.
-- Botón **Ampliar** (`▢` / `▣`): en `view-expanded` queda **solo la factura + el botón** (oculta summary, Lista/Carrusel, Solo encabezado, nav, OC, total del proceso); `Esc` reduce. El layout usa `flex: 1 1 0` en `.tableScroll` para que `#tableHScroll` no quede empujado fuera del clip; tras toggle se llama `syncTableHScroll`.
+- Botón **Ampliar** (`▢` / `▣`): en `view-expanded` queda **solo la factura + el botón** (oculta summary, Lista/Carrusel, Solo encabezado, nav, OC, total del proceso); `Esc` reduce. El layout usa `flex: 1 1 0` en `.tableScroll` para que `#tableHScroll` no quede empujado fuera del clip; tras toggle se llama `syncTableHScroll`. En Ampliar, `.tableScroll` / `.comprobantesStack` / `#tableWrap` llevan padding-bottom extra para que el pie del comprobante no quede cortado al max scroll (sobre todo en embed).
 - Botón **Ver factura**: abre el PDF/foto original en un **panel lateral** (no modal): la grilla queda a la izquierda y el archivo a la derecha (~50%, arrastrable; doble clic en el divisor = 50%). Con el split abierto, el chrome AFIP se apila en 1 columna (el `@media` del viewport no alcanza: el pane es angosto aunque la ventana sea ancha). Scroll-x de la grilla en `.comprobanteTableMount` / `#tableHScroll`, no en `.tableScroll`. `Esc` / × cierran el panel. Ruta desde `__fac_archivo` (`archivo_original` / `file_name`); bytes desde GCS `gs://facturias-sudata` (`conversion-staging/…` en odoo-dev). El botón va a la **derecha** de la barra de acciones/toolbar (`facturaArchivoBtn--pushRight`, OC a la izquierda) con **SVG** de documento (no un carácter unicode).
 - **Solo encabezado**: el checkbox no debe heredar `min-width: 260px` de `input` (regla global `input[type=checkbox]`).
 - **Carrusel:** `hideChromeKeys: true` oculta encabezado, **Notas OC/UM**, **Cant. pedida/recibida**, **Rubros**, **Diario** y **Cuenta** (`CAROUSEL_HIDE_KEYS`); se editan en el chrome AFIP.
@@ -124,7 +124,7 @@ Ver también [iva-y-import-odoo.md](iva-y-import-odoo.md).
 
 ### `combobox/`
 
-Dropdown searchable para proveedor, producto, cuenta, etc. Filtro por **tokens** (todos deben aparecer, orden libre) + CUIT/VAT: p. ej. `gordo dan alan` encuentra `GORDON DAN ALAN`. En **Proveedor**, con ≥2 caracteres consulta `GET /api/partners/search` (Odoo live): la lista abierta usa **solo** el resultado remoto (autoridad); mergea hits al catálogo en memoria y, si el remote no está truncado (`length < limit`), poda locales que matchean el query y ya no vienen de Odoo (evita fantasmas tras borrar el contacto).
+Dropdown searchable para proveedor, producto, cuenta, etc. Filtro por **tokens** (todos deben aparecer, orden libre) + CUIT/VAT: p. ej. `gordo dan alan` encuentra `GORDON DAN ALAN`. El listado inicial de Proveedor sale del bootstrap: en Dinner/Sudata incluye proveedores y contactos con CUIT. En **Proveedor**, con ≥2 caracteres consulta `GET /api/partners/search` (Odoo live): la lista abierta usa **solo** el resultado remoto (autoridad); mergea hits al catálogo en memoria y, si el remote no está truncado (`length < limit`), poda locales que matchean el query y ya no vienen de Odoo (evita fantasmas tras borrar el contacto).
 
 En perfil **Aliare**, si el texto (≥2 caracteres) no coincide exactamente con un nombre del catálogo, la lista agrega **Crear «nombre»** (`api/catalogCreate.js` → `POST /api/partners` o `POST /api/products`). En Proveedor esa fila aparece recién cuando termina la búsqueda remota. El CUIT de la fila viaja como `vat`. El id creado queda en `partner_id` o `invoice_line_ids/product_id`.
 
@@ -180,7 +180,7 @@ Handler: `onToggleSoloEncabezadoAll` en `core/handlers.js`. Con **1 línea** por
 |---------|-----|
 | `index.js` | Re-exports. |
 | `url.js` | **`getUrlParams`**, `isEmbedMode`, `isDebugMode` (`?debug=1` para timing en consola), query `proceso`, `empresa`, `odoo_profile`. |
-| `numbers.js` | Parse/format montos AR (`2.500,50`); **`sanitizeNumericString`** para híbridos (`350.0,00`); **`toNumberLoose`** no colapsa decimales US con parte entera >3 dígitos (`1457.256`); usado en pie IVA y otros impuestos. |
+| `numbers.js` | Parse/format montos con el formato de la empresa (`setNumberFormat` desde bootstrap `number_format`); **`sanitizeNumericString`** para híbridos (`350.0,00`) y miles con espacio; **`toNumberLoose`** no colapsa decimales US con parte entera >3 dígitos (`1457.256`); usado en pie IVA, grilla y totales. |
 | `dates.js` | Parse/format fechas. |
 | `html.js` | Escape HTML, helpers DOM. |
 | `options.js` | Buscar en listas de opciones por id/label. |
@@ -215,7 +215,7 @@ flowchart LR
 | `static/html/padron_excel.html` | UI padrón Excel/Sheets (clientes sin Odoo). `?embed=1&proceso=` para iframe FacturIA. Deep link UI principal: `/?excel_user=1&proceso=` (ver [padron-excel.md](padron-excel.md)). |
 | `static/js/padronExcel/app.js` | Config fuentes (pub / spreadsheet_id+SA / upload), CRUD facturas, deep-link proceso → match. |
 | `static/js/facturiaRaw/tab.js` | Pestaña **FacturIA** (solo `ui_env=dev`): `GET .../facturia-raw`. |
-| `static/css/styles.css` | Layout tabla, modos embed, comprobante footer, combobox, chrome factura / toggle vista. Tokens de marca FacturIA (`#5DB35E`, navy `#0E1E35`, Inter) para encajar en el iframe del modal de integración Odoo. |
+| `static/css/styles.css` | Layout tabla, modos embed, comprobante footer, combobox, chrome factura / toggle vista. Tokens de marca FacturIA (`#5DB35E`, navy `#0E1E35`, Inter) para encajar en el iframe del modal de integración Odoo. Montos, precios, cantidades e IVA % de la grilla usan `--num-size` (13px); el pie usa `--num-size-footer` (14px). |
 
 **Scroll / pies fijos**
 
