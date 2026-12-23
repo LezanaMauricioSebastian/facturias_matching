@@ -10,9 +10,6 @@ from facturia_matching.odoo.env import (
     build_odoo_main_config,
 )
 from facturia_matching.odoo.request_context import odoo_profile_context
-from facturia_matching.persistence.company_erp_credentials import (
-    fetch_company_odoo_credential_map,
-)
 
 
 class TestConfigFromCredentialMap(unittest.TestCase):

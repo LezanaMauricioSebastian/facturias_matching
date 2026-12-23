@@ -7,35 +7,26 @@ from typing import Any, Dict, List, Optional, Tuple
 from facturia_matching.odoo.purchase_matching._util import (
     _is_content_row,
     _normalize,
-    _normalize_key,
-    _parse_amount,
     _pkg,
 )
 from facturia_matching.odoo.purchase_matching.oc import (
-    _min_match_score,
     _po_cache,
     partner_has_confirmed_pos,
     score_oc_candidates,
 )
-from facturia_matching.odoo.purchase_matching.scoring import (
-    _matchable_po_lines,
-)
 from facturia_matching.odoo.purchase_matching.uom import (
-    _apply_uom_scaling,
-    _apply_uom_scaling_for_product,
     _compose_match_note,
     _product_uom_cache,
-    _resolve_invoice_qty_um,
     _uom_cache,
     _uom_model_relative_cache,
 )
 
 from facturia_matching.odoo.purchase_matching.match_row import (
-    _apply_oc_link_fields,
-    _best_po_line_by_score,
-    _best_po_line_for_product,
+    _apply_oc_link_fields,  # noqa: F401 (re-export)
+    _best_po_line_by_score,  # noqa: F401 (re-export)
+    _best_po_line_for_product,  # noqa: F401 (re-export)
     _empty_purchase_fields,
-    _suggest_product_from_pool,
+    _suggest_product_from_pool,  # noqa: F401 (re-export)
     match_invoice_row,
 )
 

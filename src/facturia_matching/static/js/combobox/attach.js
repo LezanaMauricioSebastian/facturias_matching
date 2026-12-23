@@ -6,8 +6,8 @@ import {
   closeOpenCombobox,
   dismissCombobox,
   getOpenCombobox,
+  installComboboxGlobalListeners,
   openComboboxList,
-  positionComboboxList,
   setOpenCombobox,
 } from "./dropdown.js";
 
@@ -224,29 +224,7 @@ export function attachComboboxes(tableWrap, state, onSelectionChange) {
     });
   });
 
-  if (!attachComboboxes._docListener) {
-    attachComboboxes._docListener = true;
-    document.addEventListener("click", (e) => {
-      const open = getOpenCombobox();
-      if (!open) return;
-      if (open.root.contains(e.target)) return;
-      closeOpenCombobox();
-    });
-    window.addEventListener(
-      "scroll",
-      () => {
-        const open = getOpenCombobox();
-        if (!open) return;
-        positionComboboxList(open.listEl, open.input);
-      },
-      true
-    );
-    window.addEventListener("resize", () => {
-      const open = getOpenCombobox();
-      if (!open) return;
-      positionComboboxList(open.listEl, open.input);
-    });
-  }
+  installComboboxGlobalListeners();
 }
 
 export function applyProveedorSelection(state, rIdx) {

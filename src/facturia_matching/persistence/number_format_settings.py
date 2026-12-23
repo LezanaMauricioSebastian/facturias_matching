@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Tuple
 
 from facturia_matching.core.number_format import (
     DEFAULT_NUMBER_FORMAT,

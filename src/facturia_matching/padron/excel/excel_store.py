@@ -1,7 +1,6 @@
 """Simple JSON-file store for Excel-replacement invoice records (MVP)."""
 
 import json
-import os
 import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional

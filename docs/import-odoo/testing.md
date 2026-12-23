@@ -22,7 +22,7 @@ PYTHONPATH=src python -m pytest \
 Suite unitaria completa:
 
 ```bash
-pip install -e .
+pip install -e '.[mcp,dev]'
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 

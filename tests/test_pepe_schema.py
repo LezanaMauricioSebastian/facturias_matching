@@ -1,12 +1,12 @@
 """Tests for Pepe Gastos hardcoded export schema."""
 
-from facturia_matching.padron.pepe_schema import (
+from facturia_matching.padron.excel.pepe_schema import (
     PEPE_GASTOS_COLUMNS,
     format_pepe_money,
     month_name_es_from_date,
     pepe_gastos_values,
 )
-from facturia_matching.padron.process_to_invoice import factura_to_invoice_input
+from facturia_matching.padron.excel.process_to_invoice import factura_to_invoice_input
 
 
 def test_pepe_columns_match_gastos_sheet():

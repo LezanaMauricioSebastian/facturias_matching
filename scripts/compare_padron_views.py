@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare view_padron_facturia vs view_padron_facturia_actualizado (schema + metrics)."""
 import json
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from psycopg2 import connect
 

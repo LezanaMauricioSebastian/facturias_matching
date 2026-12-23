@@ -1,6 +1,6 @@
 """Re-mapea IDs de catálogo Odoo al cargar filas guardadas en otro tenant (p. ej. Aliare vs Dinner)."""
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Set
 
 from facturia_matching.infra.config import (
     DEFAULT_JOURNAL_NAME,
@@ -18,7 +18,7 @@ from facturia_matching.odoo.catalog import (
     resolve_partner_id,
 )
 from facturia_matching.odoo.env import supports_rubro_field
-from facturia_matching.padron.postgres import match_proveedor
+from facturia_matching.padron.fiscal.postgres import match_proveedor
 from facturia_matching.odoo.purchase_matching import (
     _group_rows_by_comprobante,
     _propagate_partner_for_matching,

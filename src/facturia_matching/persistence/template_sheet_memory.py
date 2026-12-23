@@ -162,7 +162,7 @@ def lookup_sheet_memory(
     bucket = index.get(field) or {}
     if not bucket:
         return ""
-    from facturia_matching.padron.concept_ai import _resolve_from_list
+    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
 
     def _accept(raw: str) -> str:
         text = str(raw or "").strip()

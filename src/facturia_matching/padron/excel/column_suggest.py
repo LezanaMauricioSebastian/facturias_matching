@@ -77,7 +77,7 @@ def dominant_from_history(
     allowed: Sequence[str],
 ) -> str:
     """Valor más usado de esta columna para ese proveedor, si está en la lista."""
-    from facturia_matching.padron.concept_ai import _resolve_from_list
+    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
     from facturia_matching.padron.excel.excel import company_key
 
     prov_q = company_key(proveedor) or normalize(proveedor).upper()
@@ -185,7 +185,7 @@ def fuzzy_lookup_value(
     piped = pipeline_suggestion(col, header_excel, line_excel)
     if not piped:
         return ""
-    from facturia_matching.padron.concept_ai import _resolve_from_list
+    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
 
     resolved = _resolve_from_list(piped, list(options)) or ""
     kept = _keep(resolved)
@@ -224,7 +224,7 @@ def suggest_lookup_columns(
     company_id: int = 0,
 ) -> Dict[str, str]:
     """Una llamada: cada columna tildada elige un valor de su lista."""
-    from facturia_matching.padron.concept_ai import (
+    from facturia_matching.padron.excel.concept_ai import (
         _call_deepseek,
         _parse_json_array,
         _resolve_from_list,
@@ -446,7 +446,6 @@ def build_lookup_decisions(
     from facturia_matching.padron.excel.gastos_history import top_k_examples
     from facturia_matching.padron.excel.template_lookup import (
         column_role,
-        lookup_key,
         options_for,
         suggest_enabled,
     )
@@ -769,7 +768,7 @@ def _apply_ai_picks(
         # La celda solo puede mostrar un valor de ESTA lista. «Bebidas» o
         # «Insumos» son conceptos: si llegaron acá, se ajustan a la categoría.
         if options and value:
-            from facturia_matching.padron.concept_ai import _resolve_from_list
+            from facturia_matching.padron.excel.concept_ai import _resolve_from_list
 
             if not _resolve_from_list(value, options):
                 value = _snap_listed_value(value, options) or (

@@ -33,7 +33,7 @@ Servidor MCP para ChatGPT/Claude/Cursor. Doc de uso: [mcp.md](mcp.md).
 | `confirm.py` | Preview + HMAC `confirmation_token` portable (multi-instancia) + `import_id`/`token` erp. |
 | `__main__.py` | `python -m facturia_matching.mcp`. |
 
-Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements.txt`.
+Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` (`pip install -e '.[mcp]'`).
 
 ---
 
@@ -78,30 +78,32 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` en `requirements
 
 | Archivo | Rol |
 |---------|-----|
-| `fiscal/postgres.py` | Cache de vista padrón; `detect_padron_fields`; **`match_proveedor`** (fuzzy CUIT/nombre); `get_table_columns`. Respeta `PADRON_SOURCE` y orden Odoo-first en Aliare/Sudata. Shim: `postgres.py`. |
-| `fiscal/odoo.py` | **`build_padron_rows_from_odoo`**: últimas facturas proveedor → filas estilo padrón (rubro, cuenta, diario). Shim: `odoo.py`. |
-| `excel/excel.py` | Fuzzy padrón Excel: **`match_proveedor_excel`** (nombre sin S.A./S.R.L. si es fuerte → CUIT exacto → fuzzy razón/fantasía), **`match_producto`** (nombre + UoM), concepto/forma de pago. El paquete `excel/__init__.py` reexporta estas funciones (no existe `padron/excel.py`). |
-| `excel/excel_match.py` | **`match_excel_invoice`**. Shim: `excel_match.py`. La ruta HTTP lo llama y deja `_match_invoice` como alias. |
-| `excel/excel_user.py` | Flags `?excel_user=1` / alias `?pepe=1` (+ `gastos_columns` Pepe). Shim: `excel_user.py`. |
-| `excel/pepe_schema.py` | Layout hardcodeado hoja Gastos Pepe (`PEPE_GASTOS_COLUMNS`, export CSV). Shim: `pepe_schema.py`. |
-| `holistor/holistor_plan.py` | Descubrimiento dinámico de planes desde `company_google_sheets_integrations` (Sheets FacturIA) con cache TTL en memoria (`HOLISTOR_PLAN_CACHE_TTL`, default 300s), invalidación por plan, fallback a `integrations.json` / CSV local, búsqueda multi-término insensible a tildes (`suggest_codes_multi`), resúmenes detallados (`capitulos`, `cuentas_frecuentes`, `cuentas_sistema_detalle`) y cuentas de sistema. Shim: `holistor_plan.py`. |
-| `holistor/holistor_asientos.py` | Asiento resumen mensual → columnas Importar asientos + XLSX/CSV. Shim: `holistor_asientos.py`. |
+| `fiscal/postgres.py` | Cache de vista padrón; `detect_padron_fields`; **`match_proveedor`** (fuzzy CUIT/nombre); `get_table_columns`. Respeta `PADRON_SOURCE` y orden Odoo-first en Aliare/Sudata. |
+| `fiscal/odoo.py` | **`build_padron_rows_from_odoo`**: últimas facturas proveedor → filas estilo padrón (rubro, cuenta, diario). |
+| `excel/excel.py` | Fuzzy padrón Excel: **`match_proveedor_excel`** (nombre sin S.A./S.R.L. si es fuerte → CUIT exacto → fuzzy razón/fantasía), **`match_producto`** (nombre + UoM), concepto/forma de pago. El paquete `excel/__init__.py` reexporta estas funciones. |
+| `excel/excel_match.py` | **`match_excel_invoice`**. La ruta HTTP lo llama y deja `_match_invoice` como alias. |
+| `excel/excel_user.py` | Flags `?excel_user=1` / alias `?pepe=1` (+ `gastos_columns` Pepe). |
+| `excel/pepe_schema.py` | Layout hardcodeado hoja Gastos Pepe (`PEPE_GASTOS_COLUMNS`, export CSV). |
+| `holistor/holistor_plan.py` | Descubrimiento dinámico de planes desde `company_google_sheets_integrations` (Sheets FacturIA) con cache TTL en memoria (`HOLISTOR_PLAN_CACHE_TTL`, default 300s), invalidación por plan, fallback a `integrations.json` / CSV local, búsqueda multi-término insensible a tildes (`suggest_codes_multi`), resúmenes detallados (`capitulos`, `cuentas_frecuentes`, `cuentas_sistema_detalle`) y cuentas de sistema. |
+| `holistor/holistor_asientos.py` | Asiento resumen mensual → columnas Importar asientos + XLSX/CSV. |
 | `excel/template_entrega.py` | Proyecta columnas de un `export_template` (`source_value`) sobre el match Excel. `is_dropdown` en sugerencia (`lookup_suggest`) y en proveedor, concepto, forma de pago, producto, rubro y diario. Una fila por ítem solo si hay columnas `items[]`. Coincidir con no abre filas: Gastos es una fila por comprobante. **Coincidir con CUIT/CUIL/DNI:** `_cell_value` usa el CUIT de la factura y el nombre de la lista gana aunque la razón social OCR esté en la misma lista. `should_repeat=0` deja vacía la cabecera cruda desde la 2ª línea de ítem; un hit de `lookup_suggest` se repite en cada ítem. Fecha en `DD/MM/YYYY` (no se cambia por otra). Mes / Mes de pago = mes en español. Monto de un origen vacío no se inventa ni se repite. Sin tilde `lookup_suggest` y sin origen, Fecha/Monto/Fecha de pago quedan vacías. Plantilla Holistor (Cuenta Cod + Debe + Haber): Debe/Haber con el formato de números de la empresa. |
 | `excel/column_suggest.py` | Cualquier columna con Coincidir con. Texto de factura ya listado → wire exacto. **Coincidir con CUIT/CUIL/DNI:** usa el CUIT de la factura y ese hit gana al nombre OCR, historial e IA. **Concepto / categoría:** sin tilde = historial Gastos + fuzzy; con tilde = IA (ajusta al más cercano si hace falta). **Otras vinculadas (Sucursal, Forma de pago, …):** sin tilde = no autocompleta (celda vacía; dropdown manual); con tilde = IA / matching / memoria. **Concepto `static` vacío:** `_raw_for` no hereda descripción de ítem/cabecera; con tilde DeepSeek igual corre con `descripciones`/proveedor como contexto. Sin proveedor ni ítems, queda vacío. Un valor de otra lista se ajusta a la de esa columna. **Forma de pago:** con tilde, tras el concepto decidido aplica `template_sheet_memory` (producto→forma). Razón social: el nombre de la factura gana sobre el historial de otro proveedor, salvo lookup por CUIT. |
 | `excel/template_lookup.py` | Listas del spreadsheet guardado en la integración (`spreadsheet_id` + pestaña). Si `lookup_return_column` viene vacía, la lista es `lookup_match_column`; si viene otra, el match es por la primera y se devuelve la segunda (CUIT → nombre). La clave CUIT sale de `invoice_document_id` (CUIT de la factura), no de la razón social. `deleted_at` en la fila no vacía la lista: reconectar el Sheet crea otro id pero el id viejo sigue apuntando al mismo archivo. `is_active = 0` sí la apaga. Forma de pago sin match (score 0) no se sugiere: no se copia el texto de la extracción. |
 | `excel/sheet_client.py` | Service account (`GOOGLE_SERVICE_ACCOUNT_JSON`), parseo de URL y HTTP a Sheets API / Drive API (meta, download, upload del mismo archivo). |
 | `excel/drive_xlsx.py` | `.xlsx` en Drive (Sheets API 400 «Office file»): baja el libro, lee pestañas (`gid` = índice) y, al escribir, edita esa pestaña y vuelve a subir el mismo archivo. |
-| `excel/google_sheets.py` | Operaciones de pestaña: export CSV, listar hojas, fila 1, `update_rows` / `append_rows` / Enviar al Sheet. Si el archivo es `.xlsx`, delega en `drive_xlsx`. Shim: `google_sheets.py`. |
+| `excel/google_sheets.py` | Operaciones de pestaña: export CSV, listar hojas, fila 1, `update_rows` / `append_rows` / Enviar al Sheet. Si el archivo es `.xlsx`, delega en `drive_xlsx`. |
 | `excel/process_to_invoice.py` | FacturIA `json_data` → dicts tipo InvoiceInput para match Excel. |
-| `excel/sheet_loader.py` | Fetch CSV pub o privado; parse CSV/XLSX; mapeo filas → proveedores/productos. Shim: `sheet_loader.py`. |
-| `excel/catalog_excel.py` | Arma el padrón estructurado desde config (URL + archivos subidos). Shim: `catalog_excel.py`. |
-| `excel/padron_config_store.py` | JSON en `data/padrones/` (mapeo, URL, paths de upload). Shim: `padron_config_store.py`. |
-| `excel/excel_store.py` | JSON de facturas cargadas en la UI Excel (`data/facturas_excel.json`). Shim: `excel_store.py`. |
-| `fiscal/taxes.py` | Padrón fiscal PG; **`match_padron_taxes`**, **`apply_padron_taxes_to_row`** (solo slot 1 en UI; `_padron_other_tax_ids` para import); CSV. Shim: `taxes.py` (reexporta también el catálogo). |
+| `excel/sheet_loader.py` | Fetch CSV pub o privado; parse CSV/XLSX; mapeo filas → proveedores/productos. |
+| `excel/catalog_excel.py` | Arma el padrón estructurado desde config (URL + archivos subidos). |
+| `excel/padron_config_store.py` | JSON en `data/padrones/` (mapeo, URL, paths de upload). |
+| `excel/excel_store.py` | JSON de facturas cargadas en la UI Excel (`data/facturas_excel.json`). |
+| `fiscal/taxes.py` | Padrón fiscal PG; **`match_padron_taxes`**, **`apply_padron_taxes_to_row`** (solo slot 1 en UI; `_padron_other_tax_ids` para import); CSV. Reexporta también el catálogo. |
 | `fiscal/tax_catalog.py` | Catálogo `account.tax` e IVA: `get_tax_id_by_name`, `resolve_tax_label_to_id`, `resolve_iva_tax_id_for_pct`, `get_purchase_iva_taxes`. Reexportado por `fiscal/taxes.py`. |
 | `__init__.py` | Marcador. |
 
-`excel/excel_concepts.py`, `excel/gastos_history.py` y `concept_ai.py` siguen en el paquete. Sheets está partido en `sheet_client` (auth y HTTP), `drive_xlsx` (el `.xlsx` de Drive) y `google_sheets` (pestañas y append); el shim `padron/google_sheets.py` reexporta este último. Cada módulo movido deja un shim en la ruta vieja (`padron/<nombre>.py`) que reexporta el módulo nuevo, incluidos los nombres privados que importan los tests.
+`excel/excel_concepts.py`, `excel/gastos_history.py` y `excel/concept_ai.py` (sugerencia de concepto por IA) completan el subpaquete. Sheets está partido en `sheet_client` (auth y HTTP), `drive_xlsx` (el `.xlsx` de Drive) y `google_sheets` (pestañas y append).
+
+La raíz de `padron/` no tiene módulos: se importa siempre desde `padron.fiscal`, `padron.excel` o `padron.holistor` (los shims de compatibilidad `padron/<nombre>.py` se eliminaron).
 
 ---
 
@@ -194,8 +196,8 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 parse_process_json (core/process.py)
   ├── get_process (persistence/back_check)
   ├── get_catalog (odoo/catalog)
-  ├── match_proveedor (padron/fiscal/postgres, shim padron/postgres)
-  ├── apply_padron_taxes_to_row (padron/fiscal/taxes, shim padron/taxes)
+  ├── match_proveedor (padron/fiscal/postgres)
+  ├── apply_padron_taxes_to_row (padron/fiscal/taxes)
   └── sanitize_inflated_line_amounts (core/comprobante_tax)
   apply_purchase=True también llama enrich_rows_with_purchase_data
 

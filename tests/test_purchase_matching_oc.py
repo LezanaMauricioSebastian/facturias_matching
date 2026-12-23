@@ -499,7 +499,6 @@ class TestPurchaseMatching(unittest.TestCase):
     def test_score_oc_candidates_fanta_not_saborizada_and_gas_notes(self):
         """FANTA no pega a agua naranja; Benedictino sin gas no pega a nota con gas."""
         from facturia_matching.odoo.purchase_matching import (
-            _line_match_score,
             _score_dinner_note,
             score_oc_candidates,
         )

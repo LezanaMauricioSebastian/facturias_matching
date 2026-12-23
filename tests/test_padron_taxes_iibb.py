@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from facturia_matching.odoo.import_ import collect_expected_tax_amounts_from_group
-from facturia_matching.padron.taxes import _label_key, _resolve_iibb_label_to_id
+from facturia_matching.padron.fiscal.taxes import _label_key, _resolve_iibb_label_to_id
 
 
 def _by_name(*pairs):

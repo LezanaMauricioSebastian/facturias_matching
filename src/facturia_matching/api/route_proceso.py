@@ -16,7 +16,7 @@ from facturia_matching.api.profile import (
     _resolve_request_odoo_profile,
     _with_odoo_profile,
 )
-from facturia_matching.padron.excel_user import (
+from facturia_matching.padron.excel.excel_user import (
     is_excel_user_request,
     matched_excel_alias,
     resolve_excel_company_id,
@@ -564,7 +564,7 @@ def post_proceso_revert(process_number: str, payload: Optional[Dict[str, Any]] =
     use_excel = is_excel_user_request(payload=payload)
     excel_cid = None
     if use_excel:
-        from facturia_matching.padron.excel_user import EXCEL_USER_ALIASES
+        from facturia_matching.padron.excel.excel_user import EXCEL_USER_ALIASES
 
         for alias in EXCEL_USER_ALIASES:
             if str(payload.get(alias) or "").strip().lower() in ("1", "true", "yes", "on"):

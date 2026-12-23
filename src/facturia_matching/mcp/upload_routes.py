@@ -6,7 +6,7 @@ import html
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import HTMLResponse
 
 from facturia_matching.mcp import auth_context

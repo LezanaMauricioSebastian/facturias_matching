@@ -10,8 +10,14 @@ import {
   preserveRemovedFromPreview,
   visiblePreviewComps,
 } from "./previewRemove.js";
-import { escapeAttr } from "../utils/html.js";
-import { filterOptions, optionLabel, optionValue } from "../utils/options.js";
+import {
+  closeOpenCombobox,
+  dismissCombobox,
+  getOpenCombobox,
+  installComboboxGlobalListeners,
+  openComboboxList,
+  setOpenCombobox,
+} from "../combobox/dropdown.js";
 
 
 var qs = new URLSearchParams(location.search);
@@ -79,105 +85,57 @@ function select(opts, value, none) {
 }
 
 /** Combobox: input + lista filtrable (patrón Odoo para Miguitas proveedor). */
+/** Texto del input: nombre de la opción (sin el «(id)» que agrega optionLabel). */
+function comboName(opts, value) {
+  var v = String(value == null ? "" : value);
+  var found = opts.find(function (o) { return String(o.id) === v; });
+  return found ? found.name : "";
+}
+
+/** Combobox de proveedor (filtro por tokens + CUIT). Reusa js/combobox/dropdown.js. */
 function combobox(opts, value, placeholder) {
   var wrapper = el("div", { className: "combobox" });
-  var display = "";
-  if (value != null && value !== "") {
-    var found = opts.find(function (o) { return String(o.value) === String(value); });
-    display = found ? found.label : "";
-  }
+  var hasValue = value != null && value !== "";
   var input = el("input", {
     type: "text",
     className: "combobox-input",
     autocomplete: "off",
     spellcheck: false,
     placeholder: placeholder || "Buscar…",
-    value: display
+    value: hasValue ? comboName(opts, value) : ""
   });
   var listEl = el("div", { className: "combobox-list", role: "listbox", hidden: true });
   wrapper.appendChild(input);
   wrapper.appendChild(listEl);
   wrapper._opts = opts;
-  wrapper._value = value;
+  wrapper._value = hasValue ? String(value) : "";
   wrapper._input = input;
   wrapper._listEl = listEl;
   return wrapper;
 }
 
-/** Adjunta handlers al combobox para filtrar por texto (tipo-para-filtrar). */
 function attachCombobox(wrapper, onSelect) {
   var input = wrapper._input;
   var listEl = wrapper._listEl;
   var opts = wrapper._opts;
-  
-  function renderList(query) {
-    var rawOpts = opts.map(function (o) {
-      return { id: o.value, name: o.label, vat: o.cuit || "" };
-    });
-    var filtered = filterOptions(rawOpts, query, 50);
-    if (!filtered.length) {
-      listEl.innerHTML = '<div class="combobox-empty">Sin resultados</div>';
-    } else {
-      var parts = [];
-      filtered.forEach(function (o) {
-        var ov = optionValue(o);
-        var lab = optionLabel(o);
-        var sel = ov === String(wrapper._value) ? " combobox-item-selected" : "";
-        parts.push(
-          '<button type="button" class="combobox-item' + sel + '" data-value="' + 
-          escapeAttr(ov) + '">' + escapeAttr(lab) + '</button>'
-        );
-      });
-      listEl.innerHTML = parts.join("");
-    }
+  installComboboxGlobalListeners();
+
+  function isOpen() {
+    var open = getOpenCombobox();
+    return !!open && open.root === wrapper;
   }
-  
-  function openList() {
-    var query = input.value || "";
-    renderList(query);
-    listEl.hidden = false;
-    wrapper.classList.add("combobox-open");
-    positionList();
+  function openList(query) {
+    dismissCombobox(!isOpen());
+    var entry = openComboboxList(wrapper, input, listEl, opts, wrapper._value, query, "");
+    entry.displayLabel = comboName;
+    setOpenCombobox(entry);
   }
-  
-  function closeList(revert) {
-    listEl.hidden = true;
-    wrapper.classList.remove("combobox-open");
-    if (revert) {
-      var currentVal = wrapper._value;
-      if (currentVal != null && currentVal !== "") {
-        var found = opts.find(function (o) { return String(o.value) === String(currentVal); });
-        input.value = found ? found.label : "";
-      } else {
-        input.value = "";
-      }
-    }
-  }
-  
-  function positionList() {
-    var rect = input.getBoundingClientRect();
-    listEl.style.position = "fixed";
-    listEl.style.left = rect.left + "px";
-    listEl.style.width = rect.width + "px";
-    listEl.style.maxHeight = "220px";
-    listEl.style.top = (rect.bottom + 4) + "px";
-  }
-  
-  input.addEventListener("focus", function () {
-    openList();
-  });
-  
-  input.addEventListener("input", function () {
-    if (!wrapper.classList.contains("combobox-open")) {
-      openList();
-    } else {
-      renderList(input.value || "");
-    }
-  });
-  
+
+  input.addEventListener("focus", function () { openList(""); });
+  input.addEventListener("input", function () { openList(input.value || ""); });
   input.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
-      closeList(true);
+      if (isOpen()) closeOpenCombobox();
       input.blur();
     } else if (e.key === "Enter") {
       e.preventDefault();
@@ -185,37 +143,24 @@ function attachCombobox(wrapper, onSelect) {
       if (first && !listEl.hidden) first.click();
     }
   });
-  
   input.addEventListener("blur", function () {
+    // Si el foco volvió al input antes del timeout (re-abrir rápido), no cerrar.
     setTimeout(function () {
-      closeList(true);
+      if (isOpen() && document.activeElement !== input) closeOpenCombobox();
     }, 150);
   });
-  
-  listEl.addEventListener("mousedown", function (e) {
-    e.preventDefault();
-  });
-  
+  listEl.addEventListener("mousedown", function (e) { e.preventDefault(); });
   listEl.addEventListener("click", function (e) {
     var btn = e.target.closest(".combobox-item");
     if (!btn) return;
     var val = btn.getAttribute("data-value") || "";
     wrapper._value = val;
-    var found = opts.find(function (o) { return String(o.value) === val; });
-    input.value = found ? found.label : val;
-    closeList(false);
+    input.value = comboName(opts, val);
+    if (isOpen()) dismissCombobox(false);
     if (onSelect) onSelect(val);
   });
-  
-  // Ajustar posición al scroll / resize
-  window.addEventListener("scroll", function () {
-    if (!listEl.hidden) positionList();
-  }, true);
-  
-  window.addEventListener("resize", function () {
-    if (!listEl.hidden) positionList();
-  });
 }
+
 function field(label, control) {
   return el("label", {}, [el("span", { text: label }), control]);
 }
@@ -450,10 +395,10 @@ function buildCompRefs(comp, catalog) {
   var c = catalog;
   var p = comp.payload || {};
   var provOpts = (c.proveedores || []).map(function (x) {
-    return { 
-      value: x.id, 
-      label: ((x.razon_social || "").trim() || "(sin nombre)") + " · " + (x.cuit || "s/CUIT"),
-      cuit: x.cuit
+    return {
+      id: x.id,
+      name: ((x.razon_social || "").trim() || "(sin nombre)") + " · " + (x.cuit || "s/CUIT"),
+      vat: x.cuit || ""
     };
   });
   var tipoOpts = (c.tipos_comprobante || []).map(function (t) { return { value: t.id, label: t.nombre }; });

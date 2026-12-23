@@ -19,8 +19,8 @@ from typing import Any, Dict, List
 
 from facturia_matching.odoo.api import get_odoo_uid, is_odoo_configured, odoo_xmlrpc_version
 from facturia_matching.odoo.env import FACTURIA_ODOO_PROFILE, is_odoo_aliare_profile
-from facturia_matching.padron.postgres import get_padron_cached
-from facturia_matching.padron.odoo import build_padron_rows_from_odoo
+from facturia_matching.padron.fiscal.postgres import get_padron_cached
+from facturia_matching.padron.fiscal.odoo import build_padron_rows_from_odoo
 from facturia_matching.infra.normalization import normalize
 
 VIEW_COLUMNS = [

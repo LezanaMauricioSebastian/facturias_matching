@@ -2,29 +2,20 @@
 
 from __future__ import annotations
 
-import base64
-import os
 import re
-import time
 from typing import Any, Dict, List, Optional, Tuple, Union
-from urllib.parse import urlparse
 
-import requests
 
-from facturia_matching.mcp.api_client import MatchingApiClient, MatchingApiError
-from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
+from facturia_matching.mcp.api_client import MatchingApiError
+from facturia_matching.mcp.confirm import ConfirmationError
 from facturia_matching.mcp.facturia_client import (
-    FacturiaApiClient,
     FacturiaApiError,
-    coerce_process_number_meta,
     extract_init_callback,
-    extract_process_number,
 )
 from facturia_matching.mcp.preview import (
     DESTINATION_EXCEL,
     DESTINATION_HOLISTOR,
     DESTINATION_ODOO,
-    build_label_indexes,
     build_match_preview,
     index_options,
     canonical_otros_label,

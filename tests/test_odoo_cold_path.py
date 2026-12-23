@@ -10,7 +10,7 @@ from facturia_matching.odoo.request_context import (
     odoo_profile_context,
     reset_tax_cache_scope,
 )
-from facturia_matching.padron.taxes import clear_odoo_tax_catalog_cache
+from facturia_matching.padron.fiscal.taxes import clear_odoo_tax_catalog_cache
 
 
 class TestCatalogSingleFlight(unittest.TestCase):

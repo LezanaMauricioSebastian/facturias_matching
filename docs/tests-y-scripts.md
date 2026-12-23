@@ -5,14 +5,14 @@
 Ejecutar todo:
 
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
+python -m pytest -q --ignore=tests/integration
 ```
 
 Integración (requieren credenciales reales):
 
 ```bash
-python -m unittest discover -s tests/integration -p 'test_*.py'
+python -m pytest -q tests/integration   # FACTURIA_IT_EMPRESA / FACTURIA_IT_PROCESS_NUMBERS opcionales
 ```
 
 Se omiten o fallan gracefully si no hay `.env` con BDs.
@@ -139,10 +139,15 @@ Uso típico de diagnóstico cuando el matching falla en un proveedor o rubro.
 
 ## CI local rápido antes de commit
 
+Lo mismo que corre GitHub Actions (`.github/workflows/test.yml`):
+
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
+ruff check src scripts tests        # pyflakes: nombres indefinidos, imports sin uso
+python -m pytest -q --ignore=tests/integration
 npm run test:js
 ```
+
+Una reexportación intencional (otro módulo o un test la importa desde acá) lleva `# noqa: F401 (re-export)` en su línea.
 
 Si solo tocaste Python y no tax JS, el segundo paso es opcional pero recomendado si tocaste `comprobante_tax.py`.

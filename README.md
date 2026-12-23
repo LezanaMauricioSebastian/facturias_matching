@@ -31,8 +31,7 @@ cp .env.example .env
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
+pip install -r requirements.txt   # = pip install -e '.[mcp,dev]' (pyproject.toml es la única fuente de dependencias)
 python main.py
 ```
 
@@ -49,8 +48,8 @@ uvicorn facturia_matching.main:app --reload --port 8080
 ## Tests
 
 ```bash
-pip install -e .
-python -m unittest discover -s tests -p 'test_*.py'
+ruff check src scripts tests
+python -m pytest -q --ignore=tests/integration
 npm run test:js
 ```
 
@@ -68,7 +67,6 @@ Las variables de entorno y secretos de BD/Odoo se configuran en Cloud Run despu�
 ## Scripts de diagnóstico
 
 ```bash
-pip install -e .
 python scripts/compare_padron_views.py
 python scripts/consultar_odoo_catalog.py
 python scripts/padron_proveedores_diff.py
@@ -91,6 +89,7 @@ docs/                    # documentación técnica
 - **[Guía de usuario](docs/guia-usuario.md)** — URL, perfil Odoo, selector OC por factura, sobreescritura opcional de precio, pie IVA, import y problemas frecuentes
 - **[OC y purchase matching](docs/import-odoo/purchase-oc.md)** — botón dinámico, Sin OC, checkbox de precio, matching y pipeline
 - [Arquitectura y flujo de datos](docs/arquitectura.md)
+- [Propuesta de arquitectura](docs/propuesta-arquitectura.md) — hoja de ruta
 - [Módulos Python](docs/modulos-python.md)
 - [Módulos frontend](docs/modulos-frontend.md)
 - [API REST](docs/api.md)

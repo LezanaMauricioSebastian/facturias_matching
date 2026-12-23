@@ -196,7 +196,7 @@ Env:
 ## Cómo correr
 
 ```bash
-pip install -e '.[mcp]'   # o requirements.txt (incluye mcp)
+pip install -e '.[mcp]'   # o pip install -r requirements.txt (mcp + dev)
 export FACTURIA_MATCHING_URL=http://127.0.0.1:8080
 python -m facturia_matching.mcp
 # o: facturia-mcp

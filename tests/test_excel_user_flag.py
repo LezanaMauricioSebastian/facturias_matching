@@ -1,6 +1,6 @@
 """Tests for ?excel_user=1 / client aliases."""
 
-from facturia_matching.padron.excel_user import (
+from facturia_matching.padron.excel.excel_user import (
     is_excel_user_request,
     matched_excel_alias,
     resolve_excel_company_id,

@@ -135,7 +135,7 @@ La barra de la vista (`#loadStateToggle` / `#selLoadState`) manda `target_state`
 | `index.js` | API pública. |
 | `attach.js` | Monta combobox en celda. |
 | `cell.js` | Valor mostrado vs id interno. |
-| `dropdown.js` | Lista filtrable, keyboard nav. |
+| `dropdown.js` | Lista filtrable y su posición (abre hacia arriba si no entra). Un solo combobox abierto por página (`get/setOpenCombobox`). `installComboboxGlobalListeners()` registra **una vez** click-afuera + scroll/resize; `dismissCombobox` acepta `entry.displayLabel` para el texto del input. También lo usa `miguitas/app.js` ([miguitas.md](miguitas.md#selector-de-proveedor-buscable)). |
 
 ### `ocPicker/`
 

@@ -6,7 +6,7 @@ import io
 from decimal import Decimal
 from pathlib import Path
 
-from facturia_matching.padron.holistor_asientos import (
+from facturia_matching.padron.holistor.holistor_asientos import (
     HOLISTOR_ASIENTO_COLUMNS,
     build_asiento_resumen_compras,
     lines_to_xlsx_bytes,
@@ -14,7 +14,7 @@ from facturia_matching.padron.holistor_asientos import (
     parse_money,
     resolve_padron,
 )
-from facturia_matching.padron.holistor_plan import (
+from facturia_matching.padron.holistor.holistor_plan import (
     default_plan_path,
     imputable_accounts,
     is_imputable,
@@ -96,7 +96,7 @@ def test_download_rows_roundtrip_uses_lines_to_xlsx_bytes():
 
     from openpyxl import load_workbook
 
-    from facturia_matching.padron.holistor_asientos import (
+    from facturia_matching.padron.holistor.holistor_asientos import (
         lines_from_export_dicts,
         lines_to_xlsx_bytes,
     )
@@ -168,7 +168,7 @@ def test_xlsx_uses_excel_date_and_non_negative_numbers():
 
     from openpyxl import load_workbook
 
-    from facturia_matching.padron.holistor_asientos import format_cuenta_cod_export
+    from facturia_matching.padron.holistor.holistor_asientos import format_cuenta_cod_export
 
     assert format_cuenta_cod_export("1.1.5.01.000") == "11501000"
     assert format_cuenta_cod_export("1.1.4.02.001") == "11402001"
@@ -432,7 +432,7 @@ def test_chat_muestra_nombre_y_excel_no_lleva_parentesis():
 
     from openpyxl import load_workbook
 
-    from facturia_matching.padron.holistor_asientos import (
+    from facturia_matching.padron.holistor.holistor_asientos import (
         asiento_line_from_dict,
         build_preview_payload,
         lines_to_xlsx_bytes,
@@ -556,7 +556,7 @@ def test_mcp_export_includes_xlsx_with_inline_padron(monkeypatch):
 def test_holistor_asiento_filename_mes():
     from datetime import date
 
-    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
+    from facturia_matching.padron.holistor.holistor_asientos import holistor_asiento_filename
 
     assert holistor_asiento_filename(fecha=date(2026, 2, 28)) == "holistor_asiento_febrero.xlsx"
     assert holistor_asiento_filename(year_month="2026-03") == "holistor_asiento_marzo.xlsx"
@@ -706,7 +706,7 @@ def test_arca_shape_factura_b_y_nc_b():
 
 
 def test_catalogo_tambo_y_gruca_sin_demo():
-    from facturia_matching.padron.holistor_plan import list_empresas, resolve_integration
+    from facturia_matching.padron.holistor.holistor_plan import list_empresas, resolve_integration
 
     slugs = {item["slug"] for item in list_empresas()}
     assert "tambo" in slugs
@@ -720,7 +720,7 @@ def test_catalogo_tambo_y_gruca_sin_demo():
 
 
 def test_asiento_gruca_usa_su_plan():
-    from facturia_matching.padron.holistor_plan import role_code
+    from facturia_matching.padron.holistor.holistor_plan import role_code
 
     plan = _FIXTURE / "plan_cuentas_gruca.csv"
     assert role_code("iva", plan) == "1.1.4.02.001"

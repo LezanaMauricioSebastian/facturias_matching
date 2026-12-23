@@ -3,7 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 from facturia_matching.api.proceso_response import (
     _build_proceso_response,
@@ -14,7 +15,7 @@ from facturia_matching.api.route_meta import post_csv
 from facturia_matching.api.route_meta import router as meta_router
 from facturia_matching.api.route_odoo import odoo_health, odoo_import
 from facturia_matching.api.route_odoo import router as odoo_router
-from facturia_matching.api.route_proceso import get_proceso, put_proceso_conversion
+from facturia_matching.api.route_proceso import put_proceso_conversion
 from facturia_matching.api.route_proceso import router as proceso_router
 from facturia_matching.api.routes import router
 from facturia_matching.persistence.back_check import MySQLUnavailableError
@@ -108,7 +109,18 @@ class TestGetProcesoSmoke(unittest.TestCase):
             "json",
             {"id": 9, "saved_at": "2026-01-01"},
         )
-        body = get_proceso("42", empresa="1")
+        app = FastAPI()
+        app.include_router(proceso_router)
+        with patch(
+            "facturia_matching.api.route_proceso._with_odoo_profile",
+            side_effect=lambda _profile, fn, **_kw: fn(),
+        ), patch(
+            "facturia_matching.api.route_proceso._resolve_request_odoo_profile",
+            return_value="default",
+        ):
+            resp = TestClient(app).get("/api/proceso/42", params={"empresa": "1"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
         self.assertTrue(body["ok"])
         self.assertEqual(body["process_number"], "42")
         self.assertEqual(body["empresa"], "1")

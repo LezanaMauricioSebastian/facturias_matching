@@ -66,7 +66,7 @@ def _catalog_id_value(raw: Any) -> Any:
 def _padron_rubro_options() -> List[Dict[str, Any]]:
     """Rubros del padrón Postgres cuando el tenant no tiene modelo x_rubros (p. ej. Aliare sin addon)."""
     try:
-        from facturia_matching.padron.postgres import get_padron_cached
+        from facturia_matching.padron.fiscal.postgres import get_padron_cached
 
         padron = get_padron_cached() or []
         names = sorted(

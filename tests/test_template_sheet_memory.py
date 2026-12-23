@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from facturia_matching.padron.column_suggest import build_lookup_decisions
-from facturia_matching.padron.template_entrega import project_template
+from facturia_matching.padron.excel.column_suggest import build_lookup_decisions
+from facturia_matching.padron.excel.template_entrega import project_template
 from facturia_matching.persistence.template_sheet_memory import (
     build_sheet_memory_index,
     lookup_sheet_memory,

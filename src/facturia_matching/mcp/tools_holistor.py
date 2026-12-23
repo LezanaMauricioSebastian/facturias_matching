@@ -44,7 +44,7 @@ def resolve_holistor_plan_for_mcp(
         get_active_holistor_plan,
         get_default_active_holistor_plan,
     )
-    from facturia_matching.padron.holistor_plan import resolve_plan_selection
+    from facturia_matching.padron.holistor.holistor_plan import resolve_plan_selection
 
     cid = _optional_session_company_int()
     cid_str = str(cid) if cid is not None else None
@@ -141,7 +141,7 @@ def tool_list_holistor_planes(empresa: Optional[str] = None) -> Dict[str, Any]:
         ),
     }
     if not planes_out:
-        from facturia_matching.padron.holistor_plan import configure_plan_guidance
+        from facturia_matching.padron.holistor.holistor_plan import configure_plan_guidance
 
         guidance = configure_plan_guidance((empresa or "").strip())
         out["configure_url"] = (
@@ -170,7 +170,7 @@ def tool_select_holistor_plan(
     y resumen de capítulos para evitar búsquedas repetidas.
     """
     from facturia_matching.mcp.session_company import set_active_holistor_plan
-    from facturia_matching.padron.holistor_plan import (
+    from facturia_matching.padron.holistor.holistor_plan import (
         configure_plan_guidance,
         invalidate_plan_cache,
         list_planes,
@@ -293,7 +293,7 @@ def tool_export_holistor_asientos(
     No armes planillas inventadas ni secciones de “sin clasificar” como entregable:
     el entregable es el XLSX de asiento (hojas Asientos + Tipos de asiento).
     """
-    from facturia_matching.padron.holistor_asientos import (
+    from facturia_matching.padron.holistor.holistor_asientos import (
         build_asiento_resumen_compras,
         build_preview_payload,
         holistor_asiento_filename,
@@ -345,7 +345,7 @@ def tool_export_holistor_asientos(
         company_id=cid,
     )
     payload = build_preview_payload(result)
-    from facturia_matching.padron.holistor_asientos import apply_preview_number_format
+    from facturia_matching.padron.holistor.holistor_asientos import apply_preview_number_format
     from facturia_matching.persistence.number_format_settings import (
         load_company_number_format,
         session_company_number_format,

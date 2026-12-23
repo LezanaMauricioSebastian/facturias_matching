@@ -118,6 +118,12 @@ POST /api/miguitas/import          → valida, deduplica y POST /facturas (confi
 
 El alta real (`POST /facturas`) **no** se ejercitó contra producción durante el desarrollo para no crear datos del cliente: los tests la cubren con HTTP mockeado y el payload replica el del front. La primera carga real conviene hacerla con un comprobante de prueba y revisarlo en el front de Miguitas.
 
+### Selector de proveedor (buscable)
+
+En el preview (Lista y Carrusel) el proveedor es un combobox con filtro mientras se escribe: todos los tokens deben aparecer, en cualquier orden, y también matchea dígitos del CUIT (`gordo 20` encuentra `GORDON DAN ALAN · 20-…`). `Enter` elige la primera opción, `Escape` vuelve al valor anterior. El filtrado es local (el catálogo de Miguitas es chico), sin búsqueda remota ni botón «Crear».
+
+Usa las mismas piezas que la tabla Odoo (`static/js/combobox/dropdown.js`: `openComboboxList`, `dismissCombobox`, `installComboboxGlobalListeners`) y `filterOptions` de `utils/options.js`; las opciones van como `{id, name, vat}`. En `miguitas/app.js` solo quedan `combobox()` (arma el DOM) y `attachCombobox()` (eventos). Elegir un proveedor limpia el issue «sin match», recalcula totales y re-renderiza.
+
 ### MCP
 
 `preview_miguitas(process_number)` y `import_miguitas(process_number, confirm=true, overrides=[…])` (ver [mcp.md](mcp.md#miguitas-gastos)). Mismo motor que la API; no pasa por `confirm_invoice_preview`.

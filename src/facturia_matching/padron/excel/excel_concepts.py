@@ -99,7 +99,7 @@ def resolve_excel_concepts(
         return lines
 
     if allow_env_ai and not dom:
-        from facturia_matching.padron.concept_ai import is_concept_ai_enabled
+        from facturia_matching.padron.excel.concept_ai import is_concept_ai_enabled
 
         if is_concept_ai_enabled():
             ai_concepto, ai_categoria = _ai_suggestion(
@@ -167,7 +167,7 @@ def _ai_suggestion(
     categoria_for,
 ) -> tuple:
     from facturia_matching.infra.normalization import normalize as _norm
-    from facturia_matching.padron.concept_ai import (
+    from facturia_matching.padron.excel.concept_ai import (
         is_concept_ai_enabled,
         suggest_concepto_categoria_batch,
     )

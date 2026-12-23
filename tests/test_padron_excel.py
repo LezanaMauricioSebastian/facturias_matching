@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from facturia_matching.padron.excel import match_producto, match_proveedor_excel, um_matches
-from facturia_matching.padron.sheet_loader import parse_file_bytes, rows_to_productos, rows_to_proveedores
+from facturia_matching.padron.excel.sheet_loader import parse_file_bytes, rows_to_productos, rows_to_proveedores
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -113,7 +113,7 @@ class TestParsePadronFiles(unittest.TestCase):
 
 class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_extract_spreadsheet_id_from_edit_url(self):
-        from facturia_matching.padron.google_sheets import extract_gid, extract_spreadsheet_id
+        from facturia_matching.padron.excel.google_sheets import extract_gid, extract_spreadsheet_id
 
         url = "https://docs.google.com/spreadsheets/d/1klqwF-8c-xnXvHB1GJ2f8x9vOoJi4-PB-HavIh1wULA/edit?gid=1583130206#gid=1583130206"
         self.assertEqual(
@@ -123,7 +123,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(extract_gid(url), "1583130206")
 
     def test_publish_url_has_no_spreadsheet_id(self):
-        from facturia_matching.padron.google_sheets import extract_spreadsheet_id
+        from facturia_matching.padron.excel.google_sheets import extract_spreadsheet_id
 
         pub = (
             "https://docs.google.com/spreadsheets/d/e/"
@@ -135,7 +135,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_friendly_sheet_access_error_403(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron.google_sheets import friendly_sheet_access_error
+        from facturia_matching.padron.excel.google_sheets import friendly_sheet_access_error
 
         with patch(
             "facturia_matching.padron.excel.sheet_client.service_account_email",
@@ -152,7 +152,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_friendly_sheet_access_error_403_for_write(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron.google_sheets import friendly_sheet_access_error
+        from facturia_matching.padron.excel.google_sheets import friendly_sheet_access_error
 
         with patch(
             "facturia_matching.padron.excel.sheet_client.service_account_email",
@@ -168,7 +168,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertNotIn("Lector", msg)
 
     def test_friendly_sheet_access_error_429(self):
-        from facturia_matching.padron.google_sheets import friendly_sheet_access_error
+        from facturia_matching.padron.excel.google_sheets import friendly_sheet_access_error
 
         msg = friendly_sheet_access_error(
             RuntimeError("Google Sheets export HTTP 429 para abc: Too Many"),
@@ -180,16 +180,16 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_sheet_cache_stale_on_fetch_error(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron import sheet_loader as sl
+        from facturia_matching.padron.excel import sheet_loader as sl
 
         sl.reset_cache()
         key = sl._cache_key_private("sid-test", None)
         sl._store_csv_text(key, "Proveedores\nAcme SA\n")
         with patch(
-            "facturia_matching.padron.google_sheets.service_account_configured",
+            "facturia_matching.padron.excel.google_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.padron.google_sheets.fetch_spreadsheet_csv_text",
+            "facturia_matching.padron.excel.google_sheets.fetch_spreadsheet_csv_text",
             side_effect=RuntimeError("Google Sheets export HTTP 429"),
         ):
             rows = sl.fetch_sheet(spreadsheet_id="sid-test", force=True, ttl=1)
@@ -198,7 +198,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         sl.reset_cache()
 
     def test_a1_sheet_range_quotes_spaces(self):
-        from facturia_matching.padron.google_sheets import _a1_sheet_range
+        from facturia_matching.padron.excel.google_sheets import _a1_sheet_range
 
         self.assertEqual(_a1_sheet_range("Proveedores"), "Proveedores!1:1")
         self.assertEqual(_a1_sheet_range("Forma de pago"), "'Forma de pago'!1:1")
@@ -207,7 +207,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_list_spreadsheet_sheets_parses_api(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
 
         fake = {
             "properties": {"title": "Padron"},
@@ -227,7 +227,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_fetch_first_row_by_gid(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
 
         meta = {
             "spreadsheet_id": "sid",
@@ -250,7 +250,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         """Row 1 is a title band; row 2 is the header, including a repeated name."""
         from unittest.mock import patch
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
 
         meta = {
             "spreadsheet_id": "sid-banner",
@@ -327,7 +327,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
 
         gs.clear_spreadsheet_kind_cache()
@@ -387,7 +387,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(out["values"][-1], "Observaciones")
 
     def test_normalize_gastos_rows_pad_trim(self):
-        from facturia_matching.padron.google_sheets import normalize_gastos_rows
+        from facturia_matching.padron.excel.google_sheets import normalize_gastos_rows
 
         rows = normalize_gastos_rows(
             [["a", "b"], ["", "", "", "", "", "", "", "", "", "", "", ""], list("x" * 14)],
@@ -402,7 +402,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(rows[1][0], "x")
 
     def test_find_next_gastos_row_skips_stray_below_gap(self):
-        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+        from facturia_matching.padron.excel.google_sheets import find_next_gastos_row_1based
 
         header = [
             "Mes",
@@ -448,7 +448,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     ]
 
     def test_find_next_gastos_row_ignores_prefilled_default_column(self):
-        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+        from facturia_matching.padron.excel.google_sheets import find_next_gastos_row_1based
 
         raw = [
             ["", "", "JLGN S.R.L.", "Libro de gastos 2026"],
@@ -472,7 +472,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertGreater(find_next_gastos_row_1based(no_header, n_cols=12), 9)
 
     def test_find_next_gastos_row_header_on_row_1(self):
-        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+        from facturia_matching.padron.excel.google_sheets import find_next_gastos_row_1based
 
         raw = [
             list(self._GASTOS_HEADER_12),
@@ -484,7 +484,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         self.assertEqual(find_next_gastos_row_1based(raw[:1]), 2)
 
     def test_find_next_gastos_row_fallback_without_header(self):
-        from facturia_matching.padron.google_sheets import find_next_gastos_row_1based
+        from facturia_matching.padron.excel.google_sheets import find_next_gastos_row_1based
 
         raw = [
             ["a", "b", "c"],
@@ -502,7 +502,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_append_gastos_rows_writes_12_cols_after_banner_and_filler(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
 
         meta = {
             "spreadsheet_id": "sid",
@@ -535,7 +535,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         with patch.object(gs, "service_account_configured", return_value=True), patch.object(
             gs, "list_spreadsheet_sheets", return_value=meta
         ), patch(
-            "facturia_matching.padron.sheet_loader.fetch_sheet_raw_rows",
+            "facturia_matching.padron.excel.sheet_loader.fetch_sheet_raw_rows",
             return_value=raw,
         ), patch.object(gs, "_sheets_api_request", side_effect=fake_request):
             out = gs.append_gastos_rows("sid", [row], sheet_gid="541219037", n_cols=12)
@@ -550,7 +550,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
     def test_append_gastos_rows_updates_under_last(self):
         from unittest.mock import patch
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
 
         meta = {
             "spreadsheet_id": "sid",
@@ -595,7 +595,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
         ), patch.object(
             gs, "fetch_sheet_raw_rows", create=True
         ), patch(
-            "facturia_matching.padron.sheet_loader.fetch_sheet_raw_rows",
+            "facturia_matching.padron.excel.sheet_loader.fetch_sheet_raw_rows",
             return_value=raw,
         ), patch.object(gs, "_sheets_api_request", side_effect=fake_request):
             out = gs.append_gastos_rows("sid", [row], sheet_gid="541219037")
@@ -617,7 +617,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
 
         gs.clear_spreadsheet_kind_cache()
@@ -666,9 +666,9 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
-        from facturia_matching.padron import sheet_loader as sl
+        from facturia_matching.padron.excel import sheet_loader as sl
 
         gs.clear_spreadsheet_kind_cache()
         sl.reset_cache()
@@ -702,7 +702,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook, load_workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
 
         gs.clear_spreadsheet_kind_cache()
@@ -780,7 +780,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook, load_workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
 
         gs.clear_spreadsheet_kind_cache()
@@ -828,9 +828,9 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
 
         from openpyxl import Workbook, load_workbook
 
-        from facturia_matching.padron import google_sheets as gs
+        from facturia_matching.padron.excel import google_sheets as gs
         from facturia_matching.padron.excel import sheet_client as sc
-        from facturia_matching.padron import sheet_loader as sl
+        from facturia_matching.padron.excel import sheet_loader as sl
 
         gs.clear_spreadsheet_kind_cache()
         sl.reset_cache()
@@ -908,7 +908,7 @@ class TestGoogleSheetsHelpers(unittest.TestCase):
             saved.close()
 
     def test_map_factura(self):
-        from facturia_matching.padron.process_to_invoice import (
+        from facturia_matching.padron.excel.process_to_invoice import (
             factura_to_invoice_input,
             invoices_from_process_row,
         )

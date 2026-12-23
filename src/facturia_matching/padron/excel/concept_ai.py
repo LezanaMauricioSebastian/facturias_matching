@@ -288,7 +288,7 @@ def suggest_concepto_categoria_batch(
         cat_raw = str(obj.get("categoria") or obj.get("categoria_gasto") or "")
         categoria = _resolve_from_list(cat_raw, cat_list)
         if not categoria and cat_raw:
-            from facturia_matching.padron.gastos_history import canonicalize_categoria
+            from facturia_matching.padron.excel.gastos_history import canonicalize_categoria
 
             categoria = _resolve_from_list(canonicalize_categoria(cat_raw), cat_list)
         result: Optional[Dict[str, str]] = None

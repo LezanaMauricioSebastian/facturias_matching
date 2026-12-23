@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from facturia_matching.padron.column_suggest import build_lookup_decisions
-from facturia_matching.padron.template_entrega import (
+from facturia_matching.padron.excel.column_suggest import build_lookup_decisions
+from facturia_matching.padron.excel.template_entrega import (
     facturas_from_json_data,
     project_template,
 )
@@ -865,7 +865,7 @@ class TestLookupSuggestion(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Concepto": "Servicios", "Categoria de gasto": "Gastos Fijos"},
         ) as mock_ai:
             sheet = project_template(template, facturas, excel_rows, {}, lookups)[0]
@@ -991,7 +991,7 @@ class TestLookupSuggestion(unittest.TestCase):
             },
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Sucursal": "Palermo"},
         ):
             row = project_template(
@@ -1036,7 +1036,7 @@ class TestLookupSuggestion(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Sucursal": "Ambas"},
         ) as mock_ai:
             decisions = build_lookup_decisions(
@@ -1073,7 +1073,7 @@ class TestLookupSuggestion(unittest.TestCase):
         }
         facturas = [{"proveedor": {"razon_social": "LA ALEMANA S.R.L."}}]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Sucursal": "Norte"},
         ) as mock_ai:
             decisions = build_lookup_decisions(
@@ -1451,7 +1451,7 @@ class TestLoadExportTemplate(unittest.TestCase):
 
 class TestIntegrationCanList(unittest.TestCase):
     def test_deleted_row_still_lists_its_spreadsheet(self):
-        from facturia_matching.padron.template_lookup import integration_can_list
+        from facturia_matching.padron.excel.template_lookup import integration_can_list
 
         self.assertTrue(
             integration_can_list(
@@ -1464,7 +1464,7 @@ class TestIntegrationCanList(unittest.TestCase):
         )
 
     def test_inactive_row_does_not_list(self):
-        from facturia_matching.padron.template_lookup import integration_can_list
+        from facturia_matching.padron.excel.template_lookup import integration_can_list
 
         self.assertFalse(
             integration_can_list(
@@ -1473,7 +1473,7 @@ class TestIntegrationCanList(unittest.TestCase):
         )
 
     def test_missing_spreadsheet_does_not_list(self):
-        from facturia_matching.padron.template_lookup import integration_can_list
+        from facturia_matching.padron.excel.template_lookup import integration_can_list
 
         self.assertFalse(
             integration_can_list({"spreadsheet_id": "", "is_active": 1, "deleted_at": None})
@@ -1636,7 +1636,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             return {name: "Otros"}
 
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             side_effect=fake_ai,
         ):
             decisions = build_lookup_decisions(
@@ -1681,7 +1681,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={},
         ):
             decisions = build_lookup_decisions(
@@ -1737,7 +1737,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             },
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={},
         ):
             decisions = build_lookup_decisions(
@@ -1776,7 +1776,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             {"proveedor": {"razon_social": "Coca-Cola FEMSA de Buenos Aires S.A."}},
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Proveedor": "Otros"},
         ):
             decisions = build_lookup_decisions(
@@ -1827,7 +1827,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
         }
         facturas = [{"proveedor": {"razon_social": "LA ALEMANA S.R.L."}}]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Mes": "marzo", "Sucursal": "Ambas"},
         ) as mock_ai:
             decisions = build_lookup_decisions(
@@ -1890,7 +1890,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Mes": "enero", "Mes de pago": "enero"},
         ) as mock_ai:
             decisions = build_lookup_decisions(
@@ -1940,7 +1940,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Estado de Deuda": "Debe"},
         ) as mock_ai:
             sheet = project_template(
@@ -1982,7 +1982,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Concepto": "Otros"},
         ):
             decisions = build_lookup_decisions(
@@ -2030,10 +2030,10 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             return '[{"col":"Concepto","valor":"alquiler del local"}]'
 
         with patch(
-            "facturia_matching.padron.concept_ai.is_concept_ai_enabled",
+            "facturia_matching.padron.excel.concept_ai.is_concept_ai_enabled",
             return_value=True,
         ), patch(
-            "facturia_matching.padron.concept_ai._call_deepseek",
+            "facturia_matching.padron.excel.concept_ai._call_deepseek",
             side_effect=fake_call,
         ):
             decisions = build_lookup_decisions(
@@ -2081,10 +2081,10 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             return '[{"col":"Categoria Gasto","valor":"Insumos"}]'
 
         with patch(
-            "facturia_matching.padron.concept_ai.is_concept_ai_enabled",
+            "facturia_matching.padron.excel.concept_ai.is_concept_ai_enabled",
             return_value=True,
         ), patch(
-            "facturia_matching.padron.concept_ai._call_deepseek",
+            "facturia_matching.padron.excel.concept_ai._call_deepseek",
             side_effect=fake_call,
         ):
             decisions = build_lookup_decisions(
@@ -2126,7 +2126,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={},
         ):
             decisions = build_lookup_decisions(
@@ -2168,7 +2168,7 @@ class TestProveedorNoCaeEnOtros(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.column_suggest.suggest_lookup_columns",
+            "facturia_matching.padron.excel.column_suggest.suggest_lookup_columns",
             return_value={"Concepto": "Servicios"},
         ) as mock_ai:
             decisions = build_lookup_decisions(

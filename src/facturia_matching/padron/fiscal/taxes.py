@@ -11,10 +11,30 @@ from psycopg2.extras import RealDictCursor
 from psycopg2.sql import Identifier, SQL
 from rapidfuzz import fuzz, process as rf_process
 
+# Catálogo account.tax: se reexporta lo que usan este módulo y sus callers
+# (incluidos nombres privados que parchean los tests).
+from facturia_matching.padron.fiscal.tax_catalog import (
+    _build_iva_semantics_from_taxes,  # noqa: F401 (re-export)
+    _label_key,  # noqa: F401 (re-export)
+    _padron_source_tax_name_by_id,
+    _remap_legacy_padron_iva_tax_id,
+    _resolve_iibb_label_to_id,  # noqa: F401 (re-export)
+    clear_odoo_tax_catalog_cache,
+    display_otros_impuesto_label,  # noqa: F401 (re-export)
+    get_iva_tax_ids,
+    get_tax_name_by_id,
+    is_iva_tax_id,  # noqa: F401 (re-export)
+    iva_pct_from_tax_id,
+    iva_pct_requires_line_tax,  # noqa: F401 (re-export)
+    primary_iva_tax_id,
+    resolve_iva_tax_id_for_pct,
+    resolve_tax_label_to_id,
+    split_iva_and_other_tax_ids,
+)
+
 from facturia_matching.infra.config import (
     DB_SCHEMA,
     DB_TABLE_NAME_TAXES,
-    get_table_columns as cfg_get_table_columns,
     pg_connect,
 )
 
@@ -428,16 +448,3 @@ def build_csv_tax_ids_dot_id(row: Dict[str, Any]) -> str:
             ids.append(t)
 
     return ",".join(ids)
-
-from facturia_matching.padron.fiscal import tax_catalog as _tax_catalog
-
-import sys as _sys
-
-_dst = _sys.modules[__name__].__dict__
-_dst.update(
-    {
-        k: v
-        for k, v in vars(_tax_catalog).items()
-        if not k.startswith("__") and k not in _dst
-    }
-)

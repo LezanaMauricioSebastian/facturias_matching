@@ -323,7 +323,7 @@ def save_conversion(
             }
         finally:
             cur.close()
-    except (ProcessConversionError, KeyError, ValueError, TypeError) as e:
+    except (ProcessConversionError, KeyError, ValueError, TypeError):
         raise
     except RuntimeError as e:
         err = str(e).lower()

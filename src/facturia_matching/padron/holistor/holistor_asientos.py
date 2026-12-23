@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from openpyxl import Workbook
 
@@ -23,7 +23,6 @@ from facturia_matching.padron.holistor.holistor_plan import (
     is_imputable,
     materialize_plan,
     plan_loaded,
-    resolve_integration,
     resolve_plan_selection,
     role_code,
 )

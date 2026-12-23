@@ -371,7 +371,7 @@ def tool_download_holistor_asientos(
         months_from_rows,
         publish_xlsx,
     )
-    from facturia_matching.padron.holistor_asientos import (
+    from facturia_matching.padron.holistor.holistor_asientos import (
         apply_preview_number_format,
         holistor_asiento_filename,
     )

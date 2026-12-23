@@ -10,11 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
   && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt pyproject.toml /app/
+COPY pyproject.toml /app/
 COPY src/ /app/src/
 COPY data/padrones/config.json /app/data/padrones/config.json
-RUN pip install --no-cache-dir -r /app/requirements.txt \
-  && pip install --no-cache-dir /app
+RUN pip install --no-cache-dir "/app[mcp]"
 
 EXPOSE 8080
 

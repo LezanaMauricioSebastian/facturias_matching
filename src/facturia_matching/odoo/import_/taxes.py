@@ -17,7 +17,7 @@ from facturia_matching.core.comprobante_tax import (
     line_iva_monto,
 )
 from facturia_matching.odoo.api import odoo_execute_kw_with_config
-from facturia_matching.padron.taxes import (
+from facturia_matching.padron.fiscal.taxes import (
     build_csv_tax_ids_dot_id,
     is_iva_tax_id,
     iva_pct_requires_line_tax,

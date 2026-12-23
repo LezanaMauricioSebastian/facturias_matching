@@ -59,7 +59,7 @@ class TestResolveRequestOdooProfileEmpresa(unittest.TestCase):
         )
 
     @patch("facturia_matching.odoo.empresa_profile.resolve_process_schema")
-    def test_explicit_profile_overrides_empresa(self, mock_schema):
+    def test_explicit_sudata_profile_overrides_empresa(self, mock_schema):
         mock_schema.return_value = "sudataco_facturia"
         self.assertEqual(
             _resolve_request_odoo_profile(perfil="sudata", empresa="1"),
@@ -75,7 +75,7 @@ class TestResolveRequestOdooProfileEmpresa(unittest.TestCase):
         )
 
     @patch("facturia_matching.odoo.empresa_profile.resolve_process_schema")
-    def test_explicit_profile_overrides_empresa(self, mock_schema):
+    def test_explicit_aliare_profile_overrides_empresa(self, mock_schema):
         mock_schema.return_value = "sudataco_staging"
         self.assertEqual(
             _resolve_request_odoo_profile(perfil="aliare", empresa="1"),

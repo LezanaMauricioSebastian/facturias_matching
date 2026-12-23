@@ -34,8 +34,8 @@ from facturia_matching.odoo.catalog import (
     resolve_partner_id,
 )
 from facturia_matching.odoo.env import supports_rubro_field
-from facturia_matching.padron.postgres import match_proveedor
-from facturia_matching.padron.taxes import (
+from facturia_matching.padron.fiscal.postgres import match_proveedor
+from facturia_matching.padron.fiscal.taxes import (
     PadronTaxMatchCache,
     apply_padron_taxes_to_row,
     get_tax_name_by_id,
@@ -185,9 +185,9 @@ def parse_process_json(
     gastos_categorias: List[str] = []
     excel_cfg: Optional[Dict[str, Any]] = None
     if excel_user:
-        from facturia_matching.padron.catalog_excel import load_padron
-        from facturia_matching.padron.excel_user import resolve_excel_company_id
-        from facturia_matching.padron.padron_config_store import get_config
+        from facturia_matching.padron.excel.catalog_excel import load_padron
+        from facturia_matching.padron.excel.excel_user import resolve_excel_company_id
+        from facturia_matching.padron.excel.padron_config_store import get_config
 
         padron_cid = (
             int(excel_company_id)
@@ -220,7 +220,7 @@ def parse_process_json(
             gid = (excel_cfg.get("gastos_sheet_gid") or "").strip()
             if sid:
                 try:
-                    from facturia_matching.padron.gastos_history import (
+                    from facturia_matching.padron.excel.gastos_history import (
                         load_gastos_history,
                         unique_categorias,
                     )
@@ -430,7 +430,7 @@ def parse_process_json(
         # Entrega (excel_concept_ai): la tilde elige IA; sin tilde queda el fuzzy.
         excel_line_concepts: List[Dict[str, Any]] = []
         if excel_user and excel_padron is not None:
-            from facturia_matching.padron.excel_concepts import resolve_excel_concepts
+            from facturia_matching.padron.excel.excel_concepts import resolve_excel_concepts
 
             excel_line_concepts = resolve_excel_concepts(
                 items,

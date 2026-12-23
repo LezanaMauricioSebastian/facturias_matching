@@ -82,7 +82,6 @@ def sync_move_taxes_from_group(
     # sanitize + refresh ya corrieron en _prepare_rows_for_import; no repetir aquí.
 
     header_plan = plan_move_header_updates(move, group)
-    header_update: Optional[Dict[str, Any]] = None
     due_date_iso = _invoice_due_date_from_group(group)
     origin_plan = plan_invoice_origin_update(move.get("invoice_origin"), group)
     invoice_origin_update: Optional[Dict[str, Any]] = None
@@ -104,7 +103,6 @@ def sync_move_taxes_from_group(
             "write",
             [[move_id], header_write_vals],
         )
-        header_update = dict(header_plan or {})
         move = {**move, **header_write_vals}
         due_date_iso = header_write_vals.get("invoice_date_due") or due_date_iso
 

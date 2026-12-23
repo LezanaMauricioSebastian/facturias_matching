@@ -10,17 +10,17 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from facturia_matching.padron import excel_store
-from facturia_matching.padron import padron_config_store as cfg_store
-from facturia_matching.padron.catalog_excel import invalidate_data_cache, load_padron
+from facturia_matching.padron.excel import excel_store
+from facturia_matching.padron.excel import padron_config_store as cfg_store
+from facturia_matching.padron.excel.catalog_excel import invalidate_data_cache, load_padron
 from facturia_matching.padron.excel import (
     match_bulk,
     match_producto,
     match_proveedor_excel,
 )
-from facturia_matching.padron.excel_match import match_excel_invoice
-from facturia_matching.padron.gastos_history import clear_gastos_history_cache
-from facturia_matching.padron.google_sheets import (
+from facturia_matching.padron.excel.excel_match import match_excel_invoice
+from facturia_matching.padron.excel.gastos_history import clear_gastos_history_cache
+from facturia_matching.padron.excel.google_sheets import (
     append_gastos_rows,
     compute_gastos_next_row,
     extract_gid,
@@ -32,12 +32,12 @@ from facturia_matching.padron.google_sheets import (
     service_account_email,
 )
 from facturia_matching.padron.excel.sheet_client import _col_letter
-from facturia_matching.padron.pepe_schema import (
+from facturia_matching.padron.excel.pepe_schema import (
     PEPE_GASTOS_COLUMNS as EXPORT_COLUMNS,
     pepe_gastos_values,
 )
-from facturia_matching.padron.process_to_invoice import invoices_from_process_row
-from facturia_matching.padron.sheet_loader import (
+from facturia_matching.padron.excel.process_to_invoice import invoices_from_process_row
+from facturia_matching.padron.excel.sheet_loader import (
     parse_file_bytes,
     preview as sheet_preview,
     preview_rows,
@@ -332,8 +332,8 @@ def sheet_first_row(body: SheetRowRequest):
 def _gastos_records(company_id: int):
     """Historial de Gastos (cacheado). Vacío si el cliente no tiene Sheet."""
     try:
-        from facturia_matching.padron.gastos_history import load_gastos_history
-        from facturia_matching.padron.padron_config_store import get_config
+        from facturia_matching.padron.excel.gastos_history import load_gastos_history
+        from facturia_matching.padron.excel.padron_config_store import get_config
 
         cfg = get_config(int(company_id)) or {}
         sid = str(cfg.get("spreadsheet_id") or "").strip()
@@ -355,11 +355,11 @@ def entrega_template(
 ):
     """Columnas del template para un proceso, con match Excel e is_dropdown."""
     from facturia_matching.core.process import ProcessParseError, parse_process_json
-    from facturia_matching.padron.template_entrega import (
+    from facturia_matching.padron.excel.template_entrega import (
         facturas_from_json_data,
         project_template,
     )
-    from facturia_matching.padron.template_lookup import build_lookup_index
+    from facturia_matching.padron.excel.template_lookup import build_lookup_index
     from facturia_matching.persistence.back_check import (
         MySQLUnavailableError,
         ProcessTableError,
@@ -904,7 +904,7 @@ def _holistor_plan_or_error(
     plan: str = "",
     company_id: Optional[int] = None,
 ):
-    from facturia_matching.padron.holistor_plan import (
+    from facturia_matching.padron.holistor.holistor_plan import (
         materialize_plan,
         needs_empresa_payload,
         resolve_plan_selection,
@@ -930,7 +930,7 @@ def holistor_planes(
     include_summary: bool = Query(True),
 ):
     """Lista planes de cuentas disponibles (Sheets FacturIA o fallback local)."""
-    from facturia_matching.padron.holistor_plan import (
+    from facturia_matching.padron.holistor.holistor_plan import (
         configure_plan_guidance,
         list_planes,
         summarize_plan,
@@ -996,7 +996,7 @@ def holistor_plan_cuentas(
     company_id: Optional[int] = Query(None),
 ):
     """Busca cuentas del plan de esa empresa/plan (uno o varios términos en una llamada)."""
-    from facturia_matching.padron.holistor_plan import (
+    from facturia_matching.padron.holistor.holistor_plan import (
         imputable_accounts,
         list_planes,
         plan_as_dicts,
@@ -1082,7 +1082,7 @@ def export_holistor_asiento_parts(
     """
     import base64
 
-    from facturia_matching.padron.holistor_asientos import (
+    from facturia_matching.padron.holistor.holistor_asientos import (
         build_asiento_resumen_compras,
         build_preview_payload,
         lines_to_csv_string,
@@ -1098,9 +1098,8 @@ def export_holistor_asiento_parts(
         use_default_file=True,
     )
     resolved_plan_path = None
-    resolved_plan_name = ""
     if (body.plan or "").strip() or (body.empresa or "").strip():
-        rec, path, err = _holistor_plan_or_error(
+        _rec, path, err = _holistor_plan_or_error(
             body.empresa or "",
             plan=body.plan or "",
             company_id=body.company_id,
@@ -1108,7 +1107,6 @@ def export_holistor_asiento_parts(
         if err is not None or path is None:
             raise HTTPException(400, detail=err)
         resolved_plan_path = path
-        resolved_plan_name = str((rec or {}).get("name") or "")
     result = build_asiento_resumen_compras(
         body.rows,
         padron=padron,
@@ -1125,7 +1123,7 @@ def export_holistor_asiento_parts(
         company_id=body.company_id,
     )
     balanced = "1" if result.balanced else "0"
-    from facturia_matching.padron.holistor_asientos import holistor_asiento_filename
+    from facturia_matching.padron.holistor.holistor_asientos import holistor_asiento_filename
 
     meses_raw = str((result.totals or {}).get("meses") or "")
     meses = [m.strip() for m in meses_raw.split(",") if m.strip()]
@@ -1146,7 +1144,7 @@ def export_holistor_asiento_parts(
         payload = build_preview_payload(result)
         payload["padron_size"] = len(padron)
         if body.company_id:
-            from facturia_matching.padron.holistor_asientos import apply_preview_number_format
+            from facturia_matching.padron.holistor.holistor_asientos import apply_preview_number_format
             from facturia_matching.persistence.number_format_settings import (
                 load_company_number_format,
             )
