@@ -3,6 +3,7 @@
 import time
 from typing import Any, Dict, List, Optional
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.padron.excel import padron_config_store as cfg_store
 from facturia_matching.padron.excel.google_sheets import (
     friendly_sheet_access_error,
@@ -168,6 +169,7 @@ def load_padron(company_id: int = 0, force: bool = True) -> Dict[str, Any]:
     return data
 
 
+@registered_cache("excel.padron")
 def invalidate_data_cache(company_id: Optional[int] = None) -> None:
     if company_id is None:
         _data_cache.clear()

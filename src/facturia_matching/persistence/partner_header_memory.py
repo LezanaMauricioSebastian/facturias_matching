@@ -9,10 +9,10 @@ empresa/template, se reusa en lugar del fuzzy del padrón.
 from __future__ import annotations
 
 import logging
-import threading
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from facturia_matching.infra.cache import TtlCache
 from facturia_matching.odoo.env import get_conversion_template_id
 from facturia_matching.persistence.product_label_memory import (
     DEFAULT_CONVERSION_LIMIT,
@@ -24,9 +24,8 @@ logger = logging.getLogger(__name__)
 # partner_id → HeaderChoice
 HeaderIndex = Dict[int, "HeaderChoice"]
 
-_cache_lock = threading.Lock()
 # (company_id, template_id) → HeaderIndex
-_HEADER_INDEX_CACHE: Dict[Tuple[int, int], HeaderIndex] = {}
+_cache: TtlCache[HeaderIndex] = TtlCache("persistence.partner_header_memory")
 
 
 @dataclass(frozen=True)
@@ -195,16 +194,11 @@ def invalidate_header_index_cache(
     template_id: Optional[int] = None,
 ) -> None:
     """Invalida cache. Sin args → todo; con company_id → esa empresa (y template)."""
-    with _cache_lock:
-        if company_id is None:
-            _HEADER_INDEX_CACHE.clear()
-            return
-        tid = (
-            int(template_id)
-            if template_id is not None
-            else get_conversion_template_id()
-        )
-        _HEADER_INDEX_CACHE.pop((int(company_id), tid), None)
+    if company_id is None:
+        _cache.clear()
+        return
+    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    _cache.discard(lambda key: key == (int(company_id), tid))
 
 
 def build_header_index_for_company(
@@ -221,10 +215,9 @@ def build_header_index_for_company(
     cache_key = (int(company_id), tid)
 
     if use_cache:
-        with _cache_lock:
-            cached = _HEADER_INDEX_CACHE.get(cache_key)
-            if cached is not None:
-                return cached
+        cached = _cache.get(cache_key)
+        if cached is not None:
+            return cached
 
     try:
         payloads = fetch_recent_conversion_row_lists(
@@ -250,6 +243,5 @@ def build_header_index_for_company(
     index = build_header_index_from_row_lists(row_lists)
 
     if use_cache:
-        with _cache_lock:
-            _HEADER_INDEX_CACHE[cache_key] = index
+        _cache.set(cache_key, index)
     return index

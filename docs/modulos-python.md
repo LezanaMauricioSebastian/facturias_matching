@@ -175,6 +175,7 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 | `mysql_pool.py` | Pool de conexiones MySQL. `close()` devuelve el socket si sigue vivo. Conexión nueva: `connection_timeout` 8s, un reintento si el corte es de red, y unos segundos sin volver a intentar si el último connect falló. Una conexión idle viva se sigue usando durante ese corte. |
 | `env.py` | **`env_strip`** y helpers de lectura `.env`. |
 | `settings.py` | Configuración tipada por área: **`mcp_settings`**, `miguitas_settings`, `holistor_settings`, `ai_settings`, `facturia_settings`, `padron_settings`. Se lee en cada llamada. **`check_settings`** avisa en el log al arrancar. Una variable nueva va acá y en `.env.example` (lo exige `tests/test_settings.py`). |
+| `cache.py` | **`TtlCache`** (vencimiento, valor vencido como respaldo) y registro de caches: `@registered_cache`, **`reset_all_caches`**. Todos los caches son por instancia de Cloud Run. |
 | `db_resolve.py` | **`resolved_pg_dbname`**, **`mysql_connect_kwargs`**: autodetect DB cuando falta nombre. Incluye `connection_timeout` (8s, `MYSQL_CONNECTION_TIMEOUT`). |
 | `paths.py` | `HTML_DIR`, `JS_DIR`, `CSS_DIR`, `ENV_FILE`. |
 | `normalization.py` | `normalize`, fechas DD/MM/YYYY, `normalize_comprobante_number`, `doc_type_label`. |

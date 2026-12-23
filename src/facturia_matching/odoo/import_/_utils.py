@@ -6,11 +6,13 @@ import re
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.odoo.api import odoo_execute_kw_with_config
 
 _DATE_DD_MM = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 
 _MOVE_LINE_PURCHASE_LINK_CACHE: Dict[str, bool] = {}
+registered_cache("odoo.move_line_purchase_link")(_MOVE_LINE_PURCHASE_LINK_CACHE.clear)
 
 
 def _odoo_config_cache_key(config: Dict[str, Any]) -> str:

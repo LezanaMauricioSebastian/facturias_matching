@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.odoo.api import (
     get_odoo_import_config,
     get_odoo_uid_from_config,
@@ -34,6 +35,7 @@ from facturia_matching.odoo.document_types_i18n import is_credit_note_doc_type_n
 
 # Cache `{base_url|db|doc_type_id → {internal_type, name, code}}`.
 _DOC_TYPE_INFO_CACHE: Dict[str, Dict[str, Any]] = {}
+registered_cache("odoo.doc_type_info")(_DOC_TYPE_INFO_CACHE.clear)
 
 
 def _doc_type_info_cache_key(config: Dict[str, Any], doc_type_id: int) -> str:

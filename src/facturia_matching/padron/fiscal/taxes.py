@@ -12,6 +12,7 @@ from rapidfuzz import fuzz, process as rf_process
 
 # Catálogo account.tax: se reexporta lo que usan este módulo y sus callers
 # (incluidos nombres privados que parchean los tests).
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.padron.fiscal.tax_catalog import (
     _build_iva_semantics_from_taxes,  # noqa: F401 (re-export)
     _label_key,  # noqa: F401 (re-export)
@@ -149,6 +150,7 @@ def get_tax_padron_by_cuit() -> Dict[str, List[int]]:
 
 
 
+@registered_cache("fiscal.taxes")
 def clear_tax_padron_cache() -> None:
     global _TAX_PADRON_CACHE, _TAX_PADRON_BY_CUIT
     _TAX_PADRON_CACHE = None

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 import requests
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.env import env_strip as _env_strip
 from facturia_matching.odoo.request_context import (
     get_request_empresa,
@@ -451,6 +452,9 @@ def _cached_odoo_main_config(profile: str, company_key: str) -> Dict[str, Any]:
     return build_odoo_main_config(profile, company_id=company_id)
 
 
+registered_cache("odoo.main_config")(_cached_odoo_main_config.cache_clear)
+
+
 def get_odoo_main_config(profile: str) -> Dict[str, Any]:
     empresa = get_request_empresa()
     company_key = str(empresa).strip() if empresa is not None else ""
@@ -469,6 +473,7 @@ _ACTIVE_LANG_CACHE: Dict[Tuple[str, str], str] = {}
 _probing_odoo_lang: ContextVar[bool] = ContextVar("probing_odoo_lang", default=False)
 
 
+@registered_cache("odoo.lang")
 def clear_odoo_lang_cache() -> None:
     _ACTIVE_LANG_CACHE.clear()
 

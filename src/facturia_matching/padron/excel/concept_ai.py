@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.normalization import normalize
 from facturia_matching.infra.settings import ai_settings
 
@@ -28,6 +29,7 @@ def is_concept_ai_enabled() -> bool:
     return ai_settings().concept_enabled
 
 
+@registered_cache("excel.concept_ai")
 def clear_concept_ai_cache() -> None:
     _CACHE.clear()
 

@@ -16,6 +16,7 @@ from urllib.parse import quote
 import urllib.error
 import urllib.request
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.config import GOOGLE_SERVICE_ACCOUNT_JSON
 
 # Read + write (append to Gastos). Sheet must be shared Editor for writes;
@@ -130,6 +131,9 @@ def _credentials():
     creds = service_account.Credentials.from_service_account_info(info, scopes=_SCOPES)
     creds.refresh(Request())
     return creds
+
+
+registered_cache("excel.google_credentials")(_credentials.cache_clear)
 
 
 def service_account_email() -> Optional[str]:

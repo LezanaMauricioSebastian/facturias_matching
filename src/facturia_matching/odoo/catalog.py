@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.config import ODOO_CATALOG_CACHE_TTL
 from facturia_matching.odoo.api import (
     get_odoo_document_types,
@@ -512,6 +513,7 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
         return catalog, True
 
 
+@registered_cache("odoo.catalog")
 def invalidate_catalog_cache() -> None:
     for entry in _cache_by_profile.values():
         entry["ts"] = 0.0

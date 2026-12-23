@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.settings import ai_settings
 from facturia_matching.infra.normalization import normalize
 
@@ -27,6 +28,7 @@ def is_miguitas_category_ai_enabled() -> bool:
     return ai_settings().miguitas_category_enabled
 
 
+@registered_cache("miguitas.category_ai")
 def clear_miguitas_category_ai_cache() -> None:
     _CACHE.clear()
 

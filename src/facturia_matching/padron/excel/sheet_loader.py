@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional, Union
 
 import urllib.request
 
+from facturia_matching.infra.cache import registered_cache
+
 logger = logging.getLogger(__name__)
 
 _cache: Dict[str, Dict[str, Any]] = {}
@@ -398,5 +400,6 @@ def rows_to_productos(
     return out
 
 
+@registered_cache("excel.sheet_csv")
 def reset_cache() -> None:
     _cache.clear()

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.settings import miguitas_settings
 
 DEFAULT_BASE_URL = "https://sisp.miguitas.site"
@@ -192,6 +193,7 @@ def get_client() -> MiguitasClient:
         return _client
 
 
+@registered_cache("miguitas.client")
 def reset_client() -> None:
     """Descarta el cliente singleton (tests / cambio de credenciales)."""
     global _client

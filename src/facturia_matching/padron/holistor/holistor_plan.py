@@ -24,12 +24,12 @@ import io
 import json
 import logging
 import re
-import time
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from facturia_matching.infra.cache import TtlCache, registered_cache
 from facturia_matching.infra.paths import PROJECT_ROOT
 from facturia_matching.infra.settings import holistor_settings
 from facturia_matching.padron.holistor.paths import package_data_dir, resolve_holistor_file
@@ -64,8 +64,8 @@ _COL_CAPITULO_KEYS = frozenset({"capitulo"})
 
 
 # Caches en memoria con TTL para evitar re-leer MySQL / Google Sheets en cada búsqueda.
-_INTEGRATIONS_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
-_MATERIALIZED_PLAN_CACHE: Dict[str, Tuple[float, Path]] = {}
+_integrations_cache: TtlCache[List[Dict[str, Any]]] = TtlCache("holistor.integrations")
+_materialized_plan_cache: TtlCache[Path] = TtlCache("holistor.materialized_plan")
 
 _FREQUENT_ACCOUNT_KEYWORDS = (
     "iva credito fiscal",
@@ -312,10 +312,10 @@ def _load_facturia_sheet_integrations(
     cid = _coerce_company_id(company_id)
     cache_key = str(cid) if cid is not None else "all"
     ttl = plan_cache_ttl()
-    now = time.monotonic()
-    cached = _INTEGRATIONS_CACHE.get(cache_key)
-    if not force and ttl > 0 and cached is not None and (now - cached[0]) < ttl:
-        return [dict(r) for r in cached[1]]
+    fresh = None if force else _integrations_cache.get(cache_key, ttl=ttl)
+    if fresh is not None:
+        return [dict(r) for r in fresh]
+    stale = _integrations_cache.get_stale(cache_key) or []
     try:
         from facturia_matching.infra.config import (
             PROCESS_SCHEMA,
@@ -323,7 +323,7 @@ def _load_facturia_sheet_integrations(
             get_mysql_connection,
         )
     except Exception:
-        return [dict(r) for r in cached[1]] if cached is not None else []
+        return [dict(r) for r in stale]
     table = _mysql_table_ref(PROCESS_SCHEMA, _SHEETS_INTEGRATIONS_TABLE)
     where = [
         "`is_active` = 1",
@@ -344,20 +344,20 @@ def _load_facturia_sheet_integrations(
         conn = get_mysql_connection()
     except Exception as exc:
         logger.debug("MySQL no disponible para planes Holistor: %s", exc)
-        return [dict(r) for r in cached[1]] if cached is not None else []
+        return [dict(r) for r in stale]
     try:
         cur = conn.cursor(dictionary=True)
         try:
             cur.execute(sql, tuple(params))
             rows = [row for row in (cur.fetchall() or []) if isinstance(row, dict)]
             if ttl > 0:
-                _INTEGRATIONS_CACHE[cache_key] = (now, [dict(r) for r in rows])
+                _integrations_cache.set(cache_key, [dict(r) for r in rows])
             return rows
         finally:
             cur.close()
     except Exception as exc:
         logger.warning("Error leyendo %s: %s", _SHEETS_INTEGRATIONS_TABLE, exc)
-        return [dict(r) for r in cached[1]] if cached is not None else []
+        return [dict(r) for r in stale]
     finally:
         conn.close()
 
@@ -873,16 +873,9 @@ def materialize_plan(
     gid = str(rec.get("sheet_gid") or "").strip()
     cache_key = f"{slug}:{sid}:{gid}:{_CACHE_DIR}:{1 if skip_remote else 0}"
     ttl = plan_cache_ttl()
-    now = time.monotonic()
-    cached_entry = _MATERIALIZED_PLAN_CACHE.get(cache_key)
-    if (
-        not force
-        and ttl > 0
-        and cached_entry is not None
-        and (now - cached_entry[0]) < ttl
-        and cached_entry[1].is_file()
-    ):
-        return cached_entry[1]
+    cached_path = None if force else _materialized_plan_cache.get(cache_key, ttl=ttl)
+    if cached_path is not None and cached_path.is_file():
+        return cached_path
 
     resolved_path: Optional[Path] = None
     if sid and not skip_remote:
@@ -927,7 +920,7 @@ def materialize_plan(
             resolved_path = cached
 
     if resolved_path is not None and ttl > 0:
-        _MATERIALIZED_PLAN_CACHE[cache_key] = (now, resolved_path)
+        _materialized_plan_cache.set(cache_key, resolved_path)
     return resolved_path
 
 
@@ -1253,17 +1246,16 @@ def suggest_codes_multi(
 def invalidate_plan_cache(slug: Optional[str] = None) -> None:
     """Invalida cache en memoria (de un slug o de todos los planes)."""
     if not slug:
-        _INTEGRATIONS_CACHE.clear()
-        _MATERIALIZED_PLAN_CACHE.clear()
+        _integrations_cache.clear()
+        _materialized_plan_cache.clear()
         _cached_plan.cache_clear()
         return
     prefix = f"{slugify(slug)}:"
-    for key in list(_MATERIALIZED_PLAN_CACHE.keys()):
-        if key.startswith(prefix):
-            _MATERIALIZED_PLAN_CACHE.pop(key, None)
+    _materialized_plan_cache.discard(lambda key: key.startswith(prefix))
     _cached_plan.cache_clear()
 
 
+@registered_cache("holistor.plan")
 def clear_plan_cache() -> None:
     invalidate_plan_cache(None)
 
