@@ -26,10 +26,16 @@ Diagnóstico del repo, lo hecho en `refactor/architecture-cleanup` (en dos etapa
 | Seguridad y operación | gitleaks en CI sobre toda la historia. Estáticos con `no-cache` + ETag. Workflow manual de integración. |
 | Tests | Los unitarios no leen `.env` ni salen a la red: antes abrían conexiones reales con las credenciales locales. |
 
+## Tercera etapa: dirección de los imports
+
+- `infra` ya no importa `odoo`, y `persistence` ya no importa `mcp`.
+- `tests/test_layers.py` falla si aparece un import nuevo hacia una capa de arriba.
+
 ## Pendiente
 
+- Desenredar `core`, `padron`, `odoo` y `persistence`, empezando por el paquete `domain`: ver [capas.md](capas.md).
+- Funciones largas: `build_process_rows` (334 líneas), `build_asiento_resumen_compras` (323), `build_lookup_decisions` (270).
 - Cargar los secrets `STAGING_*` en GitHub para poder usar el workflow **Integration (staging)**, y confirmar que las BDs aceptan conexiones desde GitHub.
 - `core/options.py` y `core/load_session.py` todavía leen catálogo, padrón y MySQL: mismo tratamiento que `process.py`.
-- `holistor_asientos.build_asiento_resumen_compras` tiene más de 300 líneas en una sola función.
 - `feature/amount-footer-only` tiene 2 commits sin mergear: revisar si siguen haciendo falta.
 - Varios venvs locales (`venv/`, `.venv/`, `.venv311/`): quedarse con uno. `venv/` es el que tiene las dependencias de test.

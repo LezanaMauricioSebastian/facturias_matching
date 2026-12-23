@@ -172,6 +172,7 @@ Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-
 |-----------|-----------|
 | [guia-usuario.md](guia-usuario.md) | **Guía para operadores**: URL, perfil Odoo, pie IVA, import, problemas frecuentes |
 | [arquitectura.md](arquitectura.md) | Estilo layered, canales UI/MCP, capas, destinos, deps, filas |
+| [capas.md](capas.md) | Quién puede importar a quién: gráfico actual, objetivo y qué falta |
 | [propuesta-arquitectura.md](propuesta-arquitectura.md) | Diagnóstico, limpieza hecha y hoja de ruta (módulos grandes, settings, caches, `core` sin I/O) |
 | [modulos-python.md](modulos-python.md) | Cada paquete y archivo `.py` del backend |
 | [modulos-frontend.md](modulos-frontend.md) | Módulos ES6 en `static/js/` |

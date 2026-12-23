@@ -17,7 +17,7 @@ Además:
 | **Multi-tenant** | `odoo_profile` + `empresa` (credenciales MySQL o `.env`) |
 | **Contrato de fila compartido** | `core/row_contract.py` ↔ `static/js/core/rowKeys.js` |
 
-Regla práctica: `core` ↛ `api`; `padron` ↛ `persistence`. El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.
+Dirección de los imports: [capas.md](capas.md). El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.
 
 ## Stack
 
@@ -293,22 +293,9 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 - `deploy.sh` / `deploy_aliare.sh`: Cloud Run.
 - Assets estáticos en `/static`, `/css`, `/js` con `Cache-Control: no-cache` + ETag: el navegador revalida siempre y baja solo lo que cambió.
 
-## Dependencias entre paquetes (regla práctica)
+## Dependencias entre paquetes
 
-```
-api → core, persistence, export, odoo, padron, infra, facturia
-mcp → api (in-process o HTTP), facturia_client, core/odoo/padron vía tools
-facturia → infra (paths/env), HTTP FacturIA / GCS
-core/load_session → persistence (CRUD), core/process, odoo.purchase_matching
-core → padron, odoo (catalog), persistence (back_check)
-persistence → infra, odoo.env
-  load_process_rows solo lee el ContextVar y llama load_session(profile, empresa)
-padron/fiscal, padron/excel, padron/holistor → infra, odoo (opcional), persistence (memoria plantilla Excel)
-  importar siempre desde el subpaquete (padron.fiscal.taxes, padron.excel.google_sheets, …)
-  padron/excel/__init__.py reexporta el fuzzy match de padron/excel/excel.py
-odoo → infra
-  catalog.py cache/fetch; catalog_resolve.py búsqueda y resolve
-export → core.constants
-```
+Un paquete usa los de abajo, nunca los de arriba; lo controla `tests/test_layers.py`. Gráfico actual, objetivo y excepciones: **[capas.md](capas.md)**.
 
-Evitar que `core` importe `api`. Evitar ciclos `padron` ↔ `persistence` salvo el caso documentado de memoria de plantilla Excel. El perfil Odoo entra por argumento en código nuevo (`load_session`); el ContextVar queda en el borde HTTP.
+- Importar siempre desde el subpaquete (`padron.fiscal.taxes`, `padron.excel.google_sheets`, …). `padron/excel/__init__.py` reexporta el fuzzy match de `padron/excel/excel.py`.
+- El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.
