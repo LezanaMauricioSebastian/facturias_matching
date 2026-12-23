@@ -57,9 +57,7 @@ def _parse_money(raw: Any) -> Optional[float]:
 
 
 def _preview_number_format() -> dict:
-    from facturia_matching.persistence.number_format_settings import (
-        session_company_number_format,
-    )
+    from facturia_matching.mcp.session_company import session_company_number_format
 
     return session_company_number_format()
 

@@ -208,7 +208,7 @@ class TestPreviewTablaVistas(unittest.TestCase):
             }
         ]
         with mock.patch(
-            "facturia_matching.persistence.number_format_settings.session_company_number_format",
+            "facturia_matching.mcp.session_company.session_company_number_format",
             return_value={"decimal": ",", "thousands": "."},
         ):
             overview = browse_process_overview(rows, process_number="20")

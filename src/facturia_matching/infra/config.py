@@ -148,10 +148,6 @@ def check_db_connection_mysql():
         return False
 
 
-from facturia_matching.odoo.env import build_odoo_main_config
-
-ODOO_CONFIG = build_odoo_main_config("default")
-
 ODOO_CATALOG_CACHE_TTL = int(_env_strip("ODOO_CATALOG_CACHE_TTL", "600") or "600")
 # TEMP: al cargar/parsear proceso, forzar re-fetch del catálogo Odoo para que
 # partners/productos recién creados matcheen solos. Apagar (0) cuando el

@@ -375,10 +375,8 @@ def tool_download_holistor_asientos(
         apply_preview_number_format,
         holistor_asiento_filename,
     )
-    from facturia_matching.persistence.number_format_settings import (
-        load_company_number_format,
-        session_company_number_format,
-    )
+    from facturia_matching.mcp.session_company import session_company_number_format
+    from facturia_matching.persistence.number_format_settings import load_company_number_format
 
     download_lines = (preview or {}).get("lines") if isinstance(preview, dict) else None
     company_for_fmt = cid
