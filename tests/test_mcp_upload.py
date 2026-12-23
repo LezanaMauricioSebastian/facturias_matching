@@ -582,7 +582,7 @@ class TestHolistorSkipsMatchingDb(unittest.TestCase):
         ), mock.patch(
             "facturia_matching.mcp.tools_upload.facturia_process_view",
             return_value={"status": "success", "rows": [row], "record": {}, "records": []},
-        ), mock.patch("facturia_matching.mcp.tools_preview._api") as api:
+        ), mock.patch("facturia_matching.mcp.preview_store._api") as api:
             out = mcp_server.tool_preview_invoice_match("13", destination="holistor")
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["row_count"], 1)
@@ -936,7 +936,7 @@ class TestLoopbackSkipsSelfHttp(unittest.TestCase):
             "facturia_matching.export.csv_export.build_csv_bytes",
             return_value=b"a,b\n",
         ), mock.patch(
-            "facturia_matching.api.route_padron_excel.export_holistor_asiento_parts",
+            "facturia_matching.api.route_holistor.export_holistor_asiento_parts",
             return_value=({"lines": []}, None, "application/json", {}),
         ):
             self.assertTrue(client.import_odoo([{"a": 1}], empresa="1")["ok"])

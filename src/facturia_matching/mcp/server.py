@@ -22,7 +22,7 @@ from facturia_matching.mcp.facturia_client import (
     FacturiaApiClient,
 )
 from facturia_matching.mcp.oauth_as import MCP_CONNECTOR_NAME
-from facturia_matching.mcp.preview import build_label_indexes
+from facturia_matching.mcp.preview_catalog import build_label_indexes
 
 logger = logging.getLogger(__name__)
 
@@ -333,7 +333,18 @@ def _persist_preview_rows(rec) -> Optional[str]:
 
 
 from facturia_matching.mcp.tools_search import tool_odoo_health, tool_search_proveedor, tool_search_producto, tool_search_cuenta, tool_search_diario, tool_search_otros_impuestos
-from facturia_matching.mcp.tools_preview import tool_assign_line_fields, tool_assign_comprobante_header, tool_assign_comprobante_cuenta, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
+from facturia_matching.mcp.tools_assign import (
+    tool_assign_comprobante_cuenta,
+    tool_assign_comprobante_header,
+    tool_assign_line_fields,
+    tool_fill_missing_accounts,
+)
+from facturia_matching.mcp.tools_confirm import (
+    tool_confirm_invoice_preview,
+    tool_import_odoo_draft,
+    tool_init_erp_import,
+)
+from facturia_matching.mcp.tools_preview import tool_preview_invoice_match
 from facturia_matching.mcp.tools_miguitas import tool_import_miguitas, tool_preview_miguitas
 from facturia_matching.mcp.tools_upload import tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
 from facturia_matching.mcp.tools_holistor import (

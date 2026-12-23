@@ -6,24 +6,26 @@ import unittest
 from unittest import mock
 
 from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
-from facturia_matching.mcp.preview import (
+from facturia_matching.mcp.preview import build_match_preview
+from facturia_matching.mcp.preview_destinations import (
+    destination_choices,
     DESTINATION_EXCEL,
     DESTINATION_HOLISTOR,
     DESTINATION_ODOO,
-    VISTA_MES,
-    VISTA_PLANO,
-    browse_process_overview,
-    build_comprobantes_tabla,
-    build_match_preview,
-    destination_choices,
     next_step_after_confirm,
     normalize_destination,
-    normalize_vista,
     parse_destination_choice,
+)
+from facturia_matching.mcp.preview_table import (
+    browse_process_overview,
+    build_comprobantes_tabla,
+    normalize_vista,
+    VISTA_MES,
+    VISTA_PLANO,
 )
 from facturia_matching.mcp import server as mcp_server
 from facturia_matching.mcp import tools_export
-from facturia_matching.mcp import tools_preview
+from facturia_matching.mcp import tools_assign, tools_confirm, tools_preview
 
 
 def _odoo_row(**extra):
@@ -268,7 +270,7 @@ class TestPreviewTablaVistas(unittest.TestCase):
                 ),
                 destination=DESTINATION_HOLISTOR,
             )
-            out = tools_preview.tool_assign_comprobante_cuenta(
+            out = tools_assign.tool_assign_comprobante_cuenta(
                 rec.preview_id,
                 cuenta_cod="4.2.3.05.000",
                 comprobante_idx=0,
@@ -336,7 +338,7 @@ class TestConfirmNextStep(unittest.TestCase):
                 ),
                 destination=DESTINATION_EXCEL,
             )
-            out = tools_preview.tool_confirm_invoice_preview(rec.preview_id)
+            out = tools_confirm.tool_confirm_invoice_preview(rec.preview_id)
             self.assertTrue(out["ok"])
             self.assertEqual(out["destination"], DESTINATION_EXCEL)
             self.assertIn("append_gastos_sheet", out["next_step"])
@@ -354,7 +356,7 @@ class TestDestinationGate(unittest.TestCase):
                 destination=DESTINATION_EXCEL,
             )
             token = store.confirm(rec.preview_id)
-            out = tools_preview.tool_import_odoo_draft(token)
+            out = tools_confirm.tool_import_odoo_draft(token)
             self.assertFalse(out["ok"])
             self.assertIn("excel", out["error"].lower())
 
@@ -515,7 +517,7 @@ class TestDestinationGate(unittest.TestCase):
                 summary={},
                 destination=DESTINATION_HOLISTOR,
             )
-            out = tools_preview.tool_confirm_invoice_preview(rec.preview_id)
+            out = tools_confirm.tool_confirm_invoice_preview(rec.preview_id)
             self.assertTrue(out["ok"], out)
             self.assertTrue(out.get("skipped_confirm"))
             self.assertNotIn("confirmation_token", out)

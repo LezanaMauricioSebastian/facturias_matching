@@ -22,14 +22,22 @@ Servidor MCP para ChatGPT/Claude/Cursor. Doc de uso: [mcp.md](mcp.md).
 | `server.py` | Registra las tools y deja ASGI/OAuth/`main`. `POST /mcp` valida Bearer contra `PUBLIC_BASE_URL/mcp` y `*.run.app/mcp`; 401 loguea `reason=` sin el token. `build_streamable_http_app` para Claude web. Entry `main` / `facturia-mcp` (`stdio` o `streamable-http`). |
 | `oauth_as.py` | AS OAuth 2.1: PKCE, DCR/CIMD, tokens HMAC, `PUBLIC_BASE_URL` / `FACTURIA_MCP_PUBLIC_URL`. |
 | `tools_search.py` | `tool_odoo_health`, `tool_search_proveedor`, `tool_search_producto`, `tool_search_cuenta`. |
-| `tools_preview.py` | Preview, assign, fill accounts, init ERP, confirm, import draft. |
+| `tools_preview.py` | Tool de preview y menú de destinos. |
+| `tools_assign.py` | Tools que editan el preview: línea, cabecera, cuenta, cuentas faltantes. |
+| `tools_confirm.py` | Init ERP, confirmación e import de borradores a Odoo. |
+| `preview_store.py` | Acceso compartido de esas tools al store, la API y las filas del proceso. |
 | `tools_upload.py` | Prepare/upload/wait de factura y `start_arca_process`. |
 | `tools_miguitas.py` | `tool_preview_miguitas` / `tool_import_miguitas` (destino Miguitas Gastos; llaman `api/route_miguitas.py` en proceso). Ver [miguitas.md](miguitas.md). |
 | `tools_holistor.py` | `tool_list_holistor_planes`, `tool_select_holistor_plan`, `tool_export_holistor_asientos`, resolución de plan activo en sesión MCP. |
 | `api_client.py` | HTTP contra matching UI (`FACTURIA_MATCHING_URL`). En loopback llama las rutas en proceso (lectura, conversión, import, CSV, planilla, Holistor, búsquedas). |
 | `facturia_client.py` | HTTP FacturIA: `POST /api/process`, `POST /api/process/arca`, `GET /api/arca`, `GET /api/process/{id}/erp-import/init`. |
 | `holistor_download.py` | Link firmado: el `GET` reconstruye y descarga el Excel. |
-| `preview.py` | Resumen legible + gaps por comprobante. Montos de `tabla_markdown` con el formato de números de la empresa de la sesión. |
+| `preview.py` | **`build_match_preview`**: resumen legible + gaps por comprobante. |
+| `preview_table.py` | `tabla_markdown` (vista mes / plano), con el formato de números de la empresa de la sesión. |
+| `preview_gaps.py` | Datos faltantes según el destino. |
+| `preview_otros.py` | Otros impuestos: etiquetas, slots de monto, normalización para Odoo. |
+| `preview_destinations.py` | Destinos, alias y paso siguiente. |
+| `preview_catalog.py` | Helpers de filas y etiquetas de catálogo. |
 | `confirm.py` | Preview + HMAC `confirmation_token` portable (multi-instancia) + `import_id`/`token` erp. |
 | `__main__.py` | `python -m facturia_matching.mcp`. |
 
@@ -41,14 +49,17 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` (`pip install -e
 
 | Archivo | Rol |
 |---------|-----|
-| `routes.py` | Facade: compone `route_meta` + `route_odoo` + `route_miguitas` + `route_proceso` + `route_padron_excel`. |
+| `routes.py` | Facade: compone `route_meta` + `route_odoo` + `route_miguitas` + `route_proceso` + `route_padron_config` + `route_padron_sheets` + `route_padron_facturas` + `route_holistor`. |
 | `route_miguitas.py` | `/api/miguitas/*`: health, catálogo, preview e import (`POST /api/facturas` de Miguitas). Ver [miguitas.md](miguitas.md). |
 | `profile.py` | `_resolve_request_odoo_profile`, `_with_odoo_profile`, `_public_health_payload`. |
 | `proceso_response.py` | `_build_proceso_response`, `_handle_process_load_errors` (MySQL→503 / conversión→400). |
 | `route_meta.py` | `/`, metadata, bootstrap, options, padrón, CSV. **`POST /api/partners`** y **`POST /api/products`**: alta en Odoo solo si el perfil activo es Aliare (`odoo/catalog_create.py`). |
 | `route_odoo.py` | Health Odoo + `POST /api/odoo/import` (`target_state` `draft` \| `posted`; callback FacturIA erp-imports si hay `import_id`/`token`). |
 | `route_proceso.py` | `/api/proceso/*` (load, archivo, OC, UM, conversion, revert). `/archivo` mapea GCS/MySQL/`AmbiguousProcessError` a mensajes fijos (sin `gs://`). |
-| `route_padron_excel.py` | `/api/padron-excel/*`: config (pub o `spreadsheet_id`+SA), upload CSV/XLSX, listar hojas / fila 1 (headers), match, CRUD facturas, `GET /proceso/{n}` para iframe FacturIA, `GET /entrega` (columnas del export template), export. |
+| `route_padron_config.py` | `/api/padron-excel/*`: config (pub o `spreadsheet_id`+SA), upload CSV/XLSX, datos, preview de hoja, `invalidate-cache`. |
+| `route_padron_sheets.py` | `/api/padron-excel/*`: listar hojas / fila 1 (headers), `sheets/append`, `sheets/next-row`, `gastos/append`, `entrega`. |
+| `route_padron_facturas.py` | `/api/padron-excel/*`: match, CRUD facturas, export CSV, `GET /proceso/{n}`. |
+| `route_holistor.py` | `/api/padron-excel/holistor/*`: planes, plan de cuentas, asientos (`export_holistor_asiento_parts`, que también usa el MCP). |
 | `__init__.py` | Vacío / export mínimo. |
 
 **Funciones clave:**

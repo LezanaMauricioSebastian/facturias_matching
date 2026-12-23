@@ -100,7 +100,8 @@ Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla
 | `route_meta.py` | Bootstrap, options, padrón, CSV, alta partner/product (Aliare) |
 | `route_odoo.py` | Health + `POST /api/odoo/import` (+ webhook FacturIA) |
 | `route_proceso.py` | Load / conversión / OC / UM / revert |
-| `route_padron_excel.py` | Sheets, match Excel, Holistor, entrega |
+| `route_padron_config.py`, `route_padron_sheets.py`, `route_padron_facturas.py` | Padrón Excel: configuración, Sheets / entrega, match y facturas |
+| `route_holistor.py` | Planes y asientos Holistor |
 
 ### `core/` — Dominio de filas e impuestos UI
 

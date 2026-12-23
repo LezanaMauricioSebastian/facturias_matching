@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from facturia_matching.api.route_padron_excel import router
+from facturia_matching.api.route_padron_sheets import router
 from facturia_matching.padron.excel import google_sheets as gs
 
 _SID = "1klqwF-8c-xnXvHB1GJ2f8x9vOoJi4-PB-HavIh1wULA"
@@ -50,11 +50,11 @@ def _banner_raw(real_rows: int = 5, filler: int = 800):
 def _patches(raw):
     return [
         patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ),
         patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ),
         patch.object(gs, "list_spreadsheet_sheets", return_value=_META),
@@ -137,7 +137,7 @@ class TestSheetsNextRow(unittest.TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn("sheet_title", res.json()["detail"])
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=False,
         ):
             res = _client().post(
@@ -150,10 +150,10 @@ class TestSheetsNextRow(unittest.TestCase):
     def test_fetch_error_is_502(self):
         client = _client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ), patch.object(gs, "list_spreadsheet_sheets", return_value=_META), patch(
             "facturia_matching.padron.excel.sheet_loader.fetch_sheet_raw_rows",
@@ -173,11 +173,11 @@ class TestSheetsNextRow(unittest.TestCase):
             "facturia_matching.padron.excel.google_sheets._office_write_rows",
             "facturia_matching.padron.excel.sheet_client._drive_upload_media",
             "facturia_matching.padron.excel.padron_config_store.save_config",
-            "facturia_matching.api.route_padron_excel.cfg_store.save_config",
-            "facturia_matching.api.route_padron_excel.append_gastos_rows",
-            "facturia_matching.api.route_padron_excel.reset_cache",
-            "facturia_matching.api.route_padron_excel.clear_gastos_history_cache",
-            "facturia_matching.api.route_padron_excel.invalidate_data_cache",
+            "facturia_matching.api.route_padron_sheets.cfg_store.save_config",
+            "facturia_matching.api.route_padron_sheets.append_gastos_rows",
+            "facturia_matching.api.route_padron_sheets.reset_cache",
+            "facturia_matching.api.route_padron_sheets.clear_gastos_history_cache",
+            "facturia_matching.api.route_padron_sheets.invalidate_data_cache",
         ]
         mocks = [patch(t) for t in targets]
         started = [m.start() for m in mocks]

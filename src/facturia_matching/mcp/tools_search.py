@@ -139,7 +139,7 @@ def tool_search_otros_impuestos(query: str = "", limit: int = 30) -> Dict[str, A
         options = _api().get_options(empresa=empresa)
     except MatchingApiError as exc:
         return _err(exc)
-    from facturia_matching.mcp.preview import otros_candidates, otros_names_from_options
+    from facturia_matching.mcp.preview_otros import otros_candidates, otros_names_from_options
 
     catalog = otros_names_from_options(options if isinstance(options, dict) else None)
     cap = max(1, min(int(limit or 30), 80))
@@ -189,7 +189,7 @@ def tool_search_cuenta(query: str, limit: int = 20) -> Dict[str, Any]:
             options = _api().get_options(empresa=empresa)
         except MatchingApiError:
             options = None
-        from facturia_matching.mcp.preview import otros_candidates, otros_names_from_options
+        from facturia_matching.mcp.preview_otros import otros_candidates, otros_names_from_options
 
         catalog = otros_names_from_options(options if isinstance(options, dict) else None)
         nombres = otros_candidates(catalog, q, limit=20)

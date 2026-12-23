@@ -288,7 +288,7 @@ facturia-mcp
 |--------|-----|
 | `mcp/server.py` | Tools FastMCP + instrucciones del modelo + gate Bearer/OAuth |
 | `mcp/tools_upload.py` | Alta ARCA/foto, `wait_process_ready` y el criterio de listo (un `GET /api/process` por poll) |
-| `mcp/tools_preview.py` | Preview, confirm, import borrador, assign / fill |
+| `mcp/tools_preview.py`, `tools_assign.py`, `tools_confirm.py` | Preview; assign / fill; confirm e import borrador |
 | `mcp/tools_export.py` | CSV, planilla y descarga Holistor tras confirm |
 | `mcp/tools_miguitas.py` | `preview_miguitas` / `import_miguitas` (llaman `/api/miguitas/*` en proceso) |
 | `mcp/tools_holistor.py` | `export_holistor_asientos` (atajo sin preview) |
@@ -299,7 +299,7 @@ facturia-mcp
 | `mcp/upload_routes.py` | Página de subida que abre `prepare_invoice_upload` |
 | `mcp/holistor_download.py` | URL corta `GET /api/holistor/asientos/d/{short_id}` (+ compat token largo) arma y descarga el Excel |
 | `mcp/auth_context.py` | `ci_session` del OAuth en contextvar por request |
-| `mcp/preview.py` | Resumen / gaps. `csv` y `planilla` comparten `destination=excel` y se separan por el tool de cierre |
+| `mcp/preview.py` (+ `preview_table`, `preview_gaps`, `preview_otros`, `preview_destinations`) | Resumen / gaps. `csv` y `planilla` comparten `destination=excel` y se separan por el tool de cierre |
 | `mcp/confirm.py` | Store preview + token de un uso (+ destination + callback erp) |
 | `mcp/oauth_as.py` | AS: PKCE, DCR/CIMD, tokens firmados, login FacturIA |
 | `mcp/oauth_routes.py` | `/oauth/authorize|token|register` |

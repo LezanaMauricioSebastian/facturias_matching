@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from facturia_matching.mcp.api_client import MatchingApiError
 from facturia_matching.mcp.confirm import ConfirmationError
-from facturia_matching.mcp.preview import (
+from facturia_matching.mcp.preview_destinations import (
     DESTINATION_EXCEL,
     DESTINATION_HOLISTOR,
     DESTINATION_ODOO,
@@ -130,7 +130,7 @@ def proceso_rows_to_pepe_lists(rows: list) -> List[List[str]]:
 
 
 def _rows_from_rec(rec) -> list:
-    from facturia_matching.mcp.tools_preview import confirmed_process_rows
+    from facturia_matching.mcp.tools_confirm import confirmed_process_rows
 
     return confirmed_process_rows(rec)
 

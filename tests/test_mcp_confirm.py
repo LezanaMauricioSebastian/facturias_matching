@@ -48,7 +48,7 @@ class TestMatchPreview(unittest.TestCase):
         self.assertIn("confirm_invoice_preview", summary["ask_user"])
 
     def test_labels_name_and_id(self):
-        from facturia_matching.mcp.preview import format_catalog_ref
+        from facturia_matching.mcp.preview_catalog import format_catalog_ref
 
         self.assertEqual(
             format_catalog_ref("740", {"740": "CREMOSO TONUTTI"}),
@@ -372,7 +372,7 @@ class TestImportTool(unittest.TestCase):
             "facturia_matching.mcp.session_company.session_company_id",
             return_value="4",
         ), mock.patch.dict(os.environ, {"PROCESS_SCHEMA": "sudataco_facturia"}), mock.patch(
-            "facturia_matching.mcp.tools_preview._reload_proceso_rows",
+            "facturia_matching.mcp.tools_confirm._reload_proceso_rows",
             return_value=[{"invoice_date": "01/01/2020"}],
         ):
             out = mcp_server.tool_import_odoo_draft(token)
@@ -407,7 +407,7 @@ class TestImportTool(unittest.TestCase):
             "facturia_matching.mcp.session_company.session_company_id",
             return_value="4",
         ), mock.patch.dict(os.environ, {"PROCESS_SCHEMA": "sudataco_facturia"}), mock.patch(
-            "facturia_matching.mcp.tools_preview._reload_proceso_rows",
+            "facturia_matching.mcp.tools_confirm._reload_proceso_rows",
             return_value=rows,
         ):
             out = mcp_server.tool_import_odoo_draft(token)
