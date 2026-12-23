@@ -355,6 +355,21 @@ def _best_named_proveedor(
     return best[1] if best else None
 
 
+def _company_key_score(query_key: str, choice_key: str, **_: Any) -> float:
+    """Fuzzy entre dos ``company_key`` (ya sin tipo societario).
+
+    «C W» y «CW» son lo mismo. Si no, un nombre de menos de 4 caracteres no se
+    compara por parecido: «CW» estaría contenido al 100% en «CW LOGISTICA».
+    """
+    if not query_key or not choice_key:
+        return 0.0
+    if query_key.replace(" ", "") == choice_key.replace(" ", ""):
+        return 100.0
+    if min(len(query_key), len(choice_key)) < 4:
+        return 0.0
+    return _name_score(query_key, choice_key)
+
+
 def match_proveedor_excel(
     nombre: str,
     cuit: str,
@@ -385,17 +400,15 @@ def match_proveedor_excel(
                 continue
             return hit
 
-    if not indexed:
+    if not indexed or not nombre_key:
         return None
-    choices = [n for n, _ in indexed]
-    nombre_n = normalize(nombre)
-    if not nombre_n:
-        return None
-    best = rf_process.extractOne(nombre_n, choices, scorer=_name_score)
+    # Se compara sin S.R.L. / S.A.: compartirlo no hace parecidas a dos empresas.
+    choices = [company_key(n) for n, _ in indexed]
+    best = rf_process.extractOne(nombre_key, choices, scorer=_company_key_score)
     if not best:
         return None
     score = float(best[1])
-    if score < min_score:
+    if score <= 0 or score < min_score:
         return None
     row = indexed[int(best[2])][1]
     return _proveedor_hit(row, score)

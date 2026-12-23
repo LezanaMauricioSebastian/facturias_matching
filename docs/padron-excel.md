@@ -75,7 +75,7 @@ Si el link es válido pero **no** está compartido a la SA, la UI muestra un err
 
 | Tipo | Columnas | Matching |
 |------|----------|----------|
-| Proveedores | razón social, nombre fantasía, CUIT | Nombre fuerte (sin S.A. / S.R.L. / S.A.S., umbral 90) → CUIT dígitos exactos (100) → fuzzy razón/fantasía. «LA ALEMANA S.R.L» es «La Alemana». Un CUIT de otra empresa no pisa ese nombre. En la entrega por template, si **Coincidir con** es CUIT/CUIL/DNI, el lookup usa el CUIT de la factura y ese hit gana al nombre OCR; si el CUIT no está en la hoja, sigue el nombre |
+| Proveedores | razón social, nombre fantasía, CUIT | Nombre fuerte (sin S.A. / S.R.L. / S.A.S., umbral 90) → CUIT dígitos exactos (100) → fuzzy razón/fantasía, también sin S.A. / S.R.L. / S.A.S. (nombres de menos de 4 caracteres solo si son iguales; [detalle](match-proveedor-sin-tipo-societario.md)). «LA ALEMANA S.R.L» es «La Alemana». Un CUIT de otra empresa no pisa ese nombre. En la entrega por template, si **Coincidir con** es CUIT/CUIL/DNI, el lookup usa el CUIT de la factura y ese hit gana al nombre OCR; si el CUIT no está en la hoja, sigue el nombre |
 | Productos | nombre, unidad de medida | Fuzzy nombre; UoM del padrón + aliases (`kg`/`kilos`, `un`/`uds`) |
 | Conceptos | nombre, categoría opcional | Fuzzy; categoría por lookup (o columnas 8–9 del sheet de referencia) |
 | Forma de pago | nombre | Fuzzy |
