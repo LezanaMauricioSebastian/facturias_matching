@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from facturia_matching.padron.excel import concept_ai
 
-from facturia_matching.padron.excel import gastos_history
 from facturia_matching.padron.excel.concept_ai import (
     clear_concept_ai_cache,
     is_concept_ai_enabled,

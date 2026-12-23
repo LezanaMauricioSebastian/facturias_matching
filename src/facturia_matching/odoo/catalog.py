@@ -4,13 +4,11 @@ Catálogos Odoo para dropdowns de la UI (con caché en memoria).
 
 import contextvars
 import logging
-import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
-from rapidfuzz import fuzz, process as rf_process
 
 from facturia_matching.infra.config import ODOO_CATALOG_CACHE_TTL
 from facturia_matching.odoo.api import (
@@ -27,27 +25,22 @@ from facturia_matching.odoo.env import current_odoo_profile, get_odoo_main_confi
 logger = logging.getLogger(__name__)
 
 from facturia_matching.odoo.catalog_resolve import (
-    _normalize_label,
     build_name_to_id_map,
-    resolve_id_by_name,
     _digits_only,
     _catalog_id_value,
     _padron_rubro_options,
-    _score_doc_type_candidate,
     build_doc_type_label_map,
     build_partner_cuit_to_id,
-    resolve_partner_id,
-    partner_vat_conflicts_with_cuit,
+    resolve_partner_id,  # noqa: F401 (re-export)
+    partner_vat_conflicts_with_cuit,  # noqa: F401 (re-export)
     find_partner_by_cuit,
-    resolve_id_fuzzy,
-    _split_cuenta_label,
+    resolve_id_fuzzy,  # noqa: F401 (re-export)
     build_account_maps,
-    resolve_account_id,
-    resolve_doc_type_id,
-    search_partners_by_query,
-    _polish_or_domain,
-    search_products_by_query,
-    search_accounts_by_query,
+    resolve_account_id,  # noqa: F401 (re-export)
+    resolve_doc_type_id,  # noqa: F401 (re-export)
+    search_partners_by_query,  # noqa: F401 (re-export)
+    search_products_by_query,  # noqa: F401 (re-export)
+    search_accounts_by_query,  # noqa: F401 (re-export)
 )
 
 

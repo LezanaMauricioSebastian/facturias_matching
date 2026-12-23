@@ -32,6 +32,7 @@ Regla práctica: `core` ↛ `api`; `padron` ↛ `persistence`. El perfil Odoo en
 | Contabilidad estudio | Holistor asientos (`padron/holistor/`) |
 | ERP | Odoo vía XML-RPC / JSON-RPC |
 | Tests Python | `pytest` (tests escritos con `unittest`) |
+| Lint | `ruff` (reglas pyflakes `F`, config en `pyproject.toml`) |
 | Tests JS | Node test runner (`npm run test:js`) |
 
 ## Canales de entrada y destinos

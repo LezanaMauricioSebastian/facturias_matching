@@ -16,13 +16,13 @@ import urllib.request
 
 from facturia_matching.padron.excel.drive_xlsx import (
     _list_office_sheets,
-    _office_bytes_cache,
+    _office_bytes_cache,  # noqa: F401 (re-export)
     _office_first_row,
     _office_sheet_csv,
     _office_write_rows,
     _should_read_as_office,
     _spreadsheet_kind,
-    clear_spreadsheet_kind_cache,
+    clear_spreadsheet_kind_cache,  # noqa: F401 (re-export)
 )
 from facturia_matching.padron.excel.header_row import SCAN_ROWS, headers_from_rows
 from facturia_matching.padron.excel.sheet_client import (
@@ -33,9 +33,9 @@ from facturia_matching.padron.excel.sheet_client import (
     _sheets_api_request,
     extract_gid,
     extract_spreadsheet_id,
-    friendly_sheet_access_error,
+    friendly_sheet_access_error,  # noqa: F401 (re-export)
     service_account_configured,
-    service_account_email,
+    service_account_email,  # noqa: F401 (re-export)
 )
 
 logger = logging.getLogger(__name__)

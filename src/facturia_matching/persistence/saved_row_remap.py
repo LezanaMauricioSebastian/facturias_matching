@@ -1,6 +1,6 @@
 """Re-mapea IDs de catálogo Odoo al cargar filas guardadas en otro tenant (p. ej. Aliare vs Dinner)."""
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Set
 
 from facturia_matching.infra.config import (
     DEFAULT_JOURNAL_NAME,

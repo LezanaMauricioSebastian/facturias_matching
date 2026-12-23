@@ -11,7 +11,6 @@ from facturia_matching.odoo.purchase_matching._util import (
     _normalize_key,
     _parse_amount,
     _pkg,
-    _tenant_cache_key,
 )
 
 # Alias UM proveedor (FacturIA) → nombre canónico Odoo

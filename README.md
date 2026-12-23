@@ -48,6 +48,7 @@ uvicorn facturia_matching.main:app --reload --port 8080
 ## Tests
 
 ```bash
+ruff check src scripts tests
 python -m pytest -q --ignore=tests/integration
 npm run test:js
 ```

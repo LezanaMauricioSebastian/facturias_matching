@@ -2,24 +2,10 @@
 
 from __future__ import annotations
 
-import base64
-import os
-import time
-from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from typing import Any, Dict
 
-import requests
 
-from facturia_matching.mcp.api_client import MatchingApiClient, MatchingApiError
-from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
-from facturia_matching.mcp.facturia_client import (
-    FacturiaApiClient,
-    FacturiaApiError,
-    coerce_process_number_meta,
-    extract_init_callback,
-    extract_process_number,
-)
-from facturia_matching.mcp.preview import build_label_indexes, build_match_preview
+from facturia_matching.mcp.api_client import MatchingApiError
 
 
 def _api():

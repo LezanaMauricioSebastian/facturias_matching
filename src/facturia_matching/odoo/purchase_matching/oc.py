@@ -11,13 +11,11 @@ from facturia_matching.odoo.purchase_matching._util import (
     _is_content_row,
     _normalize,
     _normalize_key,
-    _parse_amount,
     _pkg,
     _tenant_cache_key,
 )
 from facturia_matching.odoo.purchase_matching.scoring import (
     _attach_dinner_po_note_labels,
-    _invoice_variant_conflict,
     _line_match_score,
     _matchable_po_lines,
     _soft_recount_allowed,

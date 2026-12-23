@@ -251,7 +251,6 @@ class TestOdooImport(unittest.TestCase):
         self.assertAlmostEqual(amounts[63], 19533.7, places=1)
 
     def test_collect_expected_uses_edited_footer_after_reconcile(self):
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
         from facturia_matching.odoo.import_ import _prepare_rows_for_import
         from facturia_matching.odoo.api import get_odoo_import_config
         from unittest.mock import patch

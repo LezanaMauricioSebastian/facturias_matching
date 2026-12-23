@@ -9,12 +9,10 @@ from facturia_matching.core.constants import (
     DOCUMENT_TYPES_OPTIONS,
     IVA_OPTIONS,
     OTROS_IMPUESTOS_OPTIONS,
-    OUTPUT_HEADERS,
     UI_COLUMNS,
     append_purchase_columns,
     csv_export_headers,
     output_headers_for_profile,
-    ui_header_keys,
 )
 from facturia_matching.odoo.catalog import get_catalog
 from facturia_matching.padron.fiscal.postgres import (

@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import base64
-import os
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
 
-from facturia_matching.mcp.api_client import MatchingApiClient, MatchingApiError
-from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
 from facturia_matching.mcp.facturia_client import (
-    FacturiaApiClient,
     FacturiaApiError,
     arca_failure_message,
     arca_invoice_count,
     arca_process_window,
     coerce_process_number_meta,
-    extract_init_callback,
-    extract_process_number,
     record_matches_process_number,
     normalize_arca_date,
     normalize_cuit_delegado,
@@ -28,7 +22,6 @@ from facturia_matching.mcp.facturia_client import (
     rows_from_facturia_record,
     validated_cuit_delegados,
 )
-from facturia_matching.mcp.preview import build_label_indexes, build_match_preview
 
 
 def _api():

@@ -446,7 +446,6 @@ def build_lookup_decisions(
     from facturia_matching.padron.excel.gastos_history import top_k_examples
     from facturia_matching.padron.excel.template_lookup import (
         column_role,
-        lookup_key,
         options_for,
         suggest_enabled,
     )

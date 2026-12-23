@@ -11,10 +11,8 @@ Uso:
 from __future__ import annotations
 
 import argparse
-import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 
-from facturia_matching.infra.env import env_strip
 from facturia_matching.odoo.api import (
     get_odoo_uid_from_config,
     odoo_execute_kw_with_config,

@@ -23,7 +23,6 @@ from facturia_matching.core.comprobante_tax import (
     sanitize_inflated_line_amounts,
     sum_line_iva_montos,
     sum_otros_impuestos,
-    sync_fac_iva_montos_from_lines,
 )
 from tax_fixtures import scenario_by_id
 

@@ -11,26 +11,18 @@ Or after ``pip install 'facturia-matching[mcp]'``:
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
-import time
-from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from typing import Any, Dict, Optional
 
-import requests
 
 from facturia_matching.mcp.api_client import MatchingApiClient, MatchingApiError
-from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
+from facturia_matching.mcp.confirm import ConfirmStore
 from facturia_matching.mcp.facturia_client import (
     FacturiaApiClient,
-    FacturiaApiError,
-    coerce_process_number_meta,
-    extract_init_callback,
-    extract_process_number,
 )
 from facturia_matching.mcp.oauth_as import MCP_CONNECTOR_NAME
-from facturia_matching.mcp.preview import build_label_indexes, build_match_preview
+from facturia_matching.mcp.preview import build_label_indexes
 
 logger = logging.getLogger(__name__)
 
@@ -341,9 +333,9 @@ def _persist_preview_rows(rec) -> Optional[str]:
 
 
 from facturia_matching.mcp.tools_search import tool_odoo_health, tool_search_proveedor, tool_search_producto, tool_search_cuenta, tool_search_diario, tool_search_otros_impuestos
-from facturia_matching.mcp.tools_preview import _rows_for_comprobante, _rebuild_preview_summary, tool_assign_line_fields, tool_assign_comprobante_header, tool_assign_comprobante_cuenta, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
+from facturia_matching.mcp.tools_preview import tool_assign_line_fields, tool_assign_comprobante_header, tool_assign_comprobante_cuenta, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
 from facturia_matching.mcp.tools_miguitas import tool_import_miguitas, tool_preview_miguitas
-from facturia_matching.mcp.tools_upload import _decode_file_payload, tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
+from facturia_matching.mcp.tools_upload import tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
 from facturia_matching.mcp.tools_holistor import (
     tool_export_holistor_asientos,
     tool_list_holistor_planes,

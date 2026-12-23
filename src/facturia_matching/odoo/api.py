@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from facturia_matching.infra.config import ODOO_CONFIG
 from facturia_matching.odoo.env import (
     build_odoo_import_config,
     current_odoo_profile,

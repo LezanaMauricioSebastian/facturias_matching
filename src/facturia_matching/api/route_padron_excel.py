@@ -1098,9 +1098,8 @@ def export_holistor_asiento_parts(
         use_default_file=True,
     )
     resolved_plan_path = None
-    resolved_plan_name = ""
     if (body.plan or "").strip() or (body.empresa or "").strip():
-        rec, path, err = _holistor_plan_or_error(
+        _rec, path, err = _holistor_plan_or_error(
             body.empresa or "",
             plan=body.plan or "",
             company_id=body.company_id,
@@ -1108,7 +1107,6 @@ def export_holistor_asiento_parts(
         if err is not None or path is None:
             raise HTTPException(400, detail=err)
         resolved_plan_path = path
-        resolved_plan_name = str((rec or {}).get("name") or "")
     result = build_asiento_resumen_compras(
         body.rows,
         padron=padron,
