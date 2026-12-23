@@ -1,6 +1,6 @@
 # Propuesta de arquitectura (diciembre 2026)
 
-Diagnóstico del repo y hoja de ruta. La primera parte es lo que ya se hizo en `refactor/architecture-cleanup`. La segunda son los próximos pasos, en orden de impacto / riesgo. El estado actual de capas está en [arquitectura.md](arquitectura.md).
+Diagnóstico del repo, lo hecho en `refactor/architecture-cleanup` (en dos etapas) y lo que queda pendiente. El estado actual de capas está en [arquitectura.md](arquitectura.md).
 
 ## Hecho en esta rama
 
@@ -15,42 +15,21 @@ Diagnóstico del repo y hoja de ruta. La primera parte es lo que ya se hizo en `
 | Miguitas: el combobox de proveedor reusa `static/js/combobox/dropdown.js`. | Copia de ~130 líneas que, además, sumaba 2 listeners globales (`scroll`/`resize`) en **cada** re-render, y un blur tardío cerraba la lista recién reabierta. |
 | `.dockerignore` excluye `.env.*`. Un script nuevo traía host / usuario / password de MySQL hardcodeados: se pasó a variables de entorno antes del primer commit. | Secretos fuera del contexto de build y de git. |
 
-## Próximos pasos
+## Segunda etapa (23/12/2026)
 
-### 1. Partir los módulos de más de 1.000 líneas (impacto alto, riesgo medio)
+| Paso | Resultado |
+|------|-----------|
+| Módulos de más de 1.000 líneas | Partidos los seis, moviendo el código sin cambiarlo. `route_padron_excel` → `route_padron_config` / `_sheets` / `_facturas` + `route_holistor`. `holistor_plan` → `plan_integrations` / `_selection` / `_source` / `_rows` / `_search` / `_summary`. `holistor_asientos` → dominio + `asientos_export`. `mcp/preview` → `preview_table` / `_gaps` / `_otros` / `_destinations` / `_catalog`. `mcp/tools_preview` → `tools_assign`, `tools_confirm`, `preview_store`. `miguitas/app.js` → `state`, `render`, `api`, `dom`, `providerCombobox`. |
+| Configuración tipada | `infra/settings.py`, con aviso en el log al arrancar. Un test exige que toda variable figure en `.env.example`. Siguen aparte `infra/config.py` (BD) y `odoo/env.py` (credenciales por perfil). |
+| Caches | `infra/cache.py`: `TtlCache` + registro con `reset_all_caches()`. Los que tienen forma propia conservan su implementación y se registran. `/invalidate-cache` sigue limitado a la empresa. |
+| `core` sin I/O | `core/process_rows.py` arma las filas a partir de `ProcessSources`; `process.py` queda como borde. |
+| Seguridad y operación | gitleaks en CI sobre toda la historia. Estáticos con `no-cache` + ETag. Workflow manual de integración. |
+| Tests | Los unitarios no leen `.env` ni salen a la red: antes abrían conexiones reales con las credenciales locales. |
 
-Concentran casi todos los cambios recientes y los conflictos de merge.
+## Pendiente
 
-| Módulo | Líneas | Corte sugerido |
-|--------|--------|----------------|
-| `api/route_padron_excel.py` | ~1.190 | Un router por recurso: `route_padron_config.py` (`/config`, `/upload`, `/data`), `route_padron_facturas.py` (`/facturas*`, `/match`, `/preview`), `route_padron_sheets.py` (`/sheets*`, `/gastos/append`, `/entrega`), `route_holistor.py` (`/holistor/*`). Mismo prefijo, `routes.py` los compone. |
-| `padron/holistor/holistor_plan.py` | ~1.290 | `plan_source.py` (Sheets / `integrations.json` / CSV + cache TTL), `plan_search.py` (`suggest_codes_multi`, normalización), `plan_summary.py` (capítulos, cuentas frecuentes y de sistema). |
-| `mcp/preview.py` | ~1.140 | `preview_table.py` (tabla markdown mes/plano, formato de montos), `preview_gaps.py` (gaps por destino), `preview_otros.py` (otros impuestos). |
-| `padron/holistor/holistor_asientos.py` | ~1.130 | Armado del asiento (dominio) separado de la serialización XLSX/CSV. |
-| `mcp/tools_preview.py` | ~1.100 | Una tool por archivo o por familia (assign, confirm, import). |
-| `static/js/miguitas/app.js` | ~1.050 | `miguitas/render.js` (cards Lista/Carrusel), `miguitas/state.js` (comps, overrides), `miguitas/api.js`. Mismo patrón que `static/js/` de la UI principal. |
-
-Regla: mover sin cambiar comportamiento, un módulo por PR, con los tests existentes como red. Cada corte actualiza [modulos-python.md](modulos-python.md) / [modulos-frontend.md](modulos-frontend.md).
-
-### 2. Configuración tipada en un solo lugar (impacto alto, riesgo bajo)
-
-Hay ~40 variables de entorno distintas leídas con `os.getenv` fuera de `infra/` (10 solo en `mcp/server.py`). Propuesta: un `infra/settings.py` con dataclasses por área (`McpSettings`, `MiguitasSettings`, `HolistorSettings`, …), leídas una vez y validadas al arrancar. `.env.example` se puede generar o validar desde ahí con un test, para que no vuelva a divergir.
-
-### 3. Caches con un solo mecanismo (impacto medio, riesgo bajo)
-
-13 caches a nivel módulo, cada uno con su `reset_*` / `clear_*` / `invalidate_*`. Propuesta: un helper `infra/cache.py` (TTL + clave por perfil/empresa) con registro central y un `reset_all_caches()` para tests y para `/invalidate-cache`. Deja explícito qué cache es por instancia de Cloud Run (hoy todas lo son).
-
-### 4. `core` sin I/O (impacto medio, riesgo medio)
-
-`core/process.py` todavía llama a padrón, catálogo Odoo y MySQL dentro del loop de `parse_process_json`. Siguiente paso natural después de `load_session`: pasarle un objeto «proveedor de datos» (catálogo, padrón, memoria) como argumento. Así el armado de filas se testea con fakes simples, sin `patch` sobre rutas de módulo, y se cierra la regla «el perfil Odoo entra por argumento; el ContextVar queda en el borde».
-
-### 5. Seguridad y operación (riesgo bajo)
-
-- Escaneo de secretos en CI (p. ej. `gitleaks`): ya apareció un password en un script.
-- Cache-busting de estáticos: hoy es `?v=mtime` manual en `index.html`. Un hash por archivo al build (o `ETag` + `Cache-Control: no-cache` en `/js`) evita sesiones con JS viejo después de un deploy.
-- Integración: un job manual (`workflow_dispatch`) con credenciales de staging que corra `tests/integration`.
-
-### 6. Higiene
-
-- Ramas en `origin` ya mergeadas en `main` que se pueden borrar: `cursor/product-label-memory-table`, `feature/escritura-sheets-excel`, `feature/excel-user-flag`, `feature/mcp-accountants`, `feature/sheets-header-row-next-row`, `feature/tax-amounts-footer-only`, `fix/project-hardening`. `feature/amount-footer-only` **no** está mergeada: revisar antes.
-- Varios venvs locales (`venv/`, `.venv/`, `.venv311/`): quedarse con uno.
+- Cargar los secrets `STAGING_*` en GitHub para poder usar el workflow **Integration (staging)**, y confirmar que las BDs aceptan conexiones desde GitHub.
+- `core/options.py` y `core/load_session.py` todavía leen catálogo, padrón y MySQL: mismo tratamiento que `process.py`.
+- `holistor_asientos.build_asiento_resumen_compras` tiene más de 300 líneas en una sola función.
+- Ramas en `origin` ya mergeadas en `main` que se pueden borrar: `cursor/product-label-memory-table`, `feature/escritura-sheets-excel`, `feature/excel-user-flag`, `feature/mcp-accountants`, `feature/sheets-header-row-next-row`, `feature/tax-amounts-footer-only`, `fix/project-hardening`. `feature/amount-footer-only` tiene 2 commits sin mergear: revisar antes.
+- Varios venvs locales (`venv/`, `.venv/`, `.venv311/`): quedarse con uno. `venv/` es el que tiene las dependencias de test.

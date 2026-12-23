@@ -11,7 +11,7 @@ from facturia_matching.api.profile import _resolve_request_odoo_profile, _with_o
 from facturia_matching.core.options import build_metadata_payload, get_options
 from facturia_matching.export.csv_export import build_csv_response
 from facturia_matching.infra.config import DB_SCHEMA, DB_TABLE_NAME, PROCESS_SCHEMA, is_dev_ui
-from facturia_matching.infra.paths import CSS_DIR, HTML_DIR, JS_DIR
+from facturia_matching.infra.paths import HTML_DIR
 from facturia_matching.odoo.empresa_profile import (
     empresa_odoo_display_labels,
     empresa_odoo_profile_map,
@@ -37,22 +37,8 @@ def root():
     index_path = HTML_DIR / "index.html"
     if not index_path.exists():
         return HTMLResponse("<h3>Falta html/index.html</h3>", status_code=500)
-    html = index_path.read_text(encoding="utf-8")
-    # Bust cache del entrypoint (?v=) con el mtime más reciente de *todo* CSS/JS.
-    # Antes solo miraba 4 archivos: un cambio en columns.js / facturaChrome.js no
-    # subía ?v=, el browser reusaba el grafo ES cacheado (ej. columna Cuenta en carrusel).
-    mtimes = []
-    for root in (CSS_DIR, JS_DIR):
-        if not root.is_dir():
-            continue
-        for path in root.rglob("*"):
-            if path.is_file():
-                mtimes.append(int(path.stat().st_mtime))
-    if mtimes:
-        v = max(mtimes)
-        html = html.replace('href="/css/styles.css"', f'href="/css/styles.css?v={v}"')
-        html = html.replace('src="/js/main.js"', f'src="/js/main.js?v={v}"')
-    return HTMLResponse(html)
+    # Los assets se revalidan por ETag (main.RevalidatedStaticFiles): no hace falta ?v=.
+    return HTMLResponse(index_path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/metadata")

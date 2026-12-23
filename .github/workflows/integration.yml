@@ -1,0 +1,51 @@
+name: Integration (staging)
+
+# Manual: Actions → Integration (staging) → Run workflow.
+# Necesita los secrets STAGING_* del repo y que las BDs acepten conexiones desde GitHub.
+on:
+  workflow_dispatch:
+    inputs:
+      process_numbers:
+        description: "Números de proceso, separados por coma"
+        default: "185,214"
+      empresa:
+        description: "company_id (si el número existe en varias empresas)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROCESS_SCHEMA: sudataco_staging
+      DB_HOST: ${{ secrets.STAGING_DB_HOST }}
+      DB_USER: ${{ secrets.STAGING_DB_USER }}
+      DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+      DB_NAME: ${{ secrets.STAGING_DB_NAME }}
+      DB_HOST_MYSQL: ${{ secrets.STAGING_DB_HOST_MYSQL }}
+      DB_USER_MYSQL: ${{ secrets.STAGING_DB_USER_MYSQL }}
+      DB_PASSWORD_MYSQL: ${{ secrets.STAGING_DB_PASSWORD_MYSQL }}
+      DB_NAME_MYSQL: ${{ secrets.STAGING_DB_NAME_MYSQL }}
+      ODOO_BASE_URL: ${{ secrets.STAGING_ODOO_BASE_URL }}
+      ODOO_DB: ${{ secrets.STAGING_ODOO_DB }}
+      ODOO_USER: ${{ secrets.STAGING_ODOO_USER }}
+      ODOO_PASSWORD: ${{ secrets.STAGING_ODOO_PASSWORD }}
+      FACTURIA_IT_PROCESS_NUMBERS: ${{ inputs.process_numbers }}
+      FACTURIA_IT_EMPRESA: ${{ inputs.empresa }}
+    steps:
+      - name: Check staging credentials
+        run: |
+          for v in DB_HOST DB_USER DB_PASSWORD DB_HOST_MYSQL DB_USER_MYSQL DB_PASSWORD_MYSQL; do
+            [ -n "${!v}" ] || { echo "::error::Falta el secret STAGING_$v"; exit 1; }
+          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e '.[mcp,dev]'
+      - run: python -m pytest -q -rs tests/integration

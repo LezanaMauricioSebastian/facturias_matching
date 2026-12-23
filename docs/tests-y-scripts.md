@@ -17,6 +17,8 @@ Integración (requieren credenciales reales):
 python -m pytest -q tests/integration   # FACTURIA_IT_EMPRESA / FACTURIA_IT_PROCESS_NUMBERS opcionales
 ```
 
+En CI: workflow manual **Integration (staging)** (secrets `STAGING_*`). El job `secrets` de cada push corre gitleaks; excepciones en `.gitleaks.toml`.
+
 Se omiten o fallan gracefully si no hay `.env` con BDs.
 
 ### Mapa de tests unitarios

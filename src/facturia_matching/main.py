@@ -58,6 +58,18 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    """El navegador guarda la copia pero la revalida siempre (ETag → 304).
+
+    Tras un deploy no quedan módulos ES viejos, y sin cambios no se vuelven a bajar.
+    """
+
+    async def get_response(self, path: str, scope: Any) -> Any:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="FacturIA matching UI", lifespan=_lifespan, redirect_slashes=False)
 app.add_middleware(
     CORSMiddleware,
@@ -68,13 +80,13 @@ app.add_middleware(
 )
 
 if HTML_DIR.is_dir():
-    app.mount("/static", StaticFiles(directory=str(HTML_DIR)), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=str(HTML_DIR)), name="static")
 
 if CSS_DIR.is_dir():
-    app.mount("/css", StaticFiles(directory=str(CSS_DIR)), name="css")
+    app.mount("/css", RevalidatedStaticFiles(directory=str(CSS_DIR)), name="css")
 
 if JS_DIR.is_dir():
-    app.mount("/js", StaticFiles(directory=str(JS_DIR)), name="js")
+    app.mount("/js", RevalidatedStaticFiles(directory=str(JS_DIR)), name="js")
 
 app.include_router(router)
 app.include_router(holistor_download_router)
@@ -145,14 +157,3 @@ async def oauth_authorization_server_metadata(request: Request):
         {"error": "not_supported", "message": "No OAuth on this MCP (authless)"},
         status_code=404,
     )
-
-
-@app.middleware("http")
-async def no_cache_static_modules(request, call_next):
-    """Evita 304 stale de ES modules durante desarrollo/iteración de UI."""
-    response = await call_next(request)
-    path = request.url.path or ""
-    if path.startswith("/js/") or path.startswith("/css/"):
-        # no-store: el grafo de ES modules no debe reutilizarse tras un deploy de UI.
-        response.headers["Cache-Control"] = "no-store"
-    return response

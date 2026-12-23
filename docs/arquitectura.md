@@ -291,7 +291,7 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 - `main.py` en raíz: lee `PORT`, `HOST`, `RELOAD`.
 - `facturia_matching.main:app`: monta estáticos, router API, Holistor download; opcionalmente `/mcp`.
 - `deploy.sh` / `deploy_aliare.sh`: Cloud Run.
-- Assets estáticos montados en `/static`, `/css`, `/js` sin hash (cache bust manual con `?v=mtime` en `index.html`).
+- Assets estáticos en `/static`, `/css`, `/js` con `Cache-Control: no-cache` + ETag: el navegador revalida siempre y baja solo lo que cambió.
 
 ## Dependencias entre paquetes (regla práctica)
 
