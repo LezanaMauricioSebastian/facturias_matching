@@ -11,6 +11,14 @@ import {
   visiblePreviewComps,
 } from "./previewRemove.js";
 import {
+  buildDraft,
+  createAutoSaver,
+  docNumberHint,
+  isDocNumberIssue,
+  restoreSaved,
+  syncDocNumberIssues,
+} from "./draftSave.js";
+import {
   closeOpenCombobox,
   dismissCombobox,
   getOpenCombobox,
@@ -28,7 +36,10 @@ var state = {
   processNumber: "",
   empresa: "",
   viewMode: loadViewMode(),
-  carouselIndex: 0
+  carouselIndex: 0,
+  loaded: null, // proceso abierto y cómo se abrió: { process_number, empresa, base, saved }
+  saveStatus: "",
+  summaryText: ""
 };
 var embed = (function () {
   if (qs.has("embed")) {
@@ -49,6 +60,14 @@ function status(msg, isErr) {
   var s = $("status");
   s.textContent = msg || "";
   s.className = isErr ? "status bad" : "status";
+}
+/** Resultado del import: cartel destacado (kind: ok | partial | none). */
+function statusResult(kind, title, detail) {
+  var s = $("status");
+  s.textContent = "";
+  s.className = "status miguitasResult miguitasResult--" + kind;
+  s.appendChild(el("strong", { text: title }));
+  if (detail) s.appendChild(el("div", { text: detail }));
 }
 function el(tag, props, children) {
   var n = document.createElement(tag);
@@ -255,12 +274,12 @@ function lineCells(it, itemIdx, comp) {
   var cantIn = el("input", {
     className: "miguitasCellInput",
     value: cant == null ? "" : String(cant),
-    onchange: function (ev) { bindItem("cantidad", ev.target.value); }
+    oninput: function (ev) { bindItem("cantidad", ev.target.value); }
   });
   var puIn = el("input", {
     className: "miguitasCellInput",
     value: pu == null ? "" : String(pu),
-    onchange: function (ev) { bindItem("precio_unitario", ev.target.value); }
+    oninput: function (ev) { bindItem("precio_unitario", ev.target.value); }
   });
   return [
     el("td", { className: "miguitasDesc" }, [descIn]),
@@ -284,8 +303,8 @@ function headerCells(refs) {
   return [
     el("td", { className: "miguitasHeadCell miguitasHeadCell--wide" }, [refs.proveedor_id]),
     el("td", { className: "miguitasHeadCell" }, [refs.tipo_comprobante_id]),
-    el("td", { className: "miguitasHeadCell" }, [refs.punto_venta]),
-    el("td", { className: "miguitasHeadCell" }, [refs.numero]),
+    el("td", { className: "miguitasHeadCell" }, [docField(refs.punto_venta)]),
+    el("td", { className: "miguitasHeadCell" }, [docField(refs.numero)]),
     el("td", { className: "miguitasHeadCell" }, [refs.fecha_emision]),
     el("td", { className: "miguitasHeadCell" }, [refs.categoria_id]),
     el("td", { className: "miguitasHeadCell" }, [refs.centro_costo_id])
@@ -353,7 +372,8 @@ function renderItems(items, comp) {
 }
 
 /** Guarda edits de los refs visibles en payload/comp antes de destruir el DOM. */
-function syncRefsToState() {
+/** keepRefs: leer los campos sin re-render después (autosave, import). */
+function syncRefsToState(keepRefs) {
   state.comps.forEach(function (comp) {
     var r = comp.refs;
     if (!r) return;
@@ -370,7 +390,7 @@ function syncRefsToState() {
     ["punto_venta", "numero", "fecha_emision"].forEach(function (k) { p[k] = r[k].value; });
     comp.categoria_id = r.categoria_id.value === "" ? null : Number(r.categoria_id.value);
     comp.centro_costo_id = r.centro_costo_id.value === "" ? null : Number(r.centro_costo_id.value);
-    delete comp.refs;
+    if (!keepRefs) delete comp.refs;
   });
 }
 
@@ -410,7 +430,7 @@ function buildCompRefs(comp, catalog) {
   
   return {
     proveedor_id: provCombobox,
-    tipo_comprobante_id: select(tipoOpts, p.tipo_comprobante_id, "— elegir tipo —"),
+    tipo_comprobante_id: tipoSelect(comp, tipoOpts),
     categoria_id: select(
       catOpts,
       comp.categoria_id,
@@ -427,37 +447,87 @@ function buildCompRefs(comp, catalog) {
   };
 }
 
+function isDupMsg(m) {
+  var s = String(m);
+  return s.indexOf("Ya está en Miguitas") !== -1 || s.indexOf("Ya existe en Miguitas") !== -1;
+}
+
+/** Identidad del comprobante en Miguitas (mismos campos que el dedupe del server). */
+function docKey(p) {
+  p = p || {};
+  return [p.proveedor_id, p.tipo_comprobante_id, p.punto_venta, p.numero].map(function (v) {
+    return v == null || v === "" ? "" : Number(v);
+  }).join("|");
+}
+
+/**
+ * Carga previa de ESTE comprobante, o null. La tarjeta nunca se bloquea: si se
+ * edita proveedor/tipo/PV/número pasa a ser otro comprobante y se puede importar;
+ * si se vuelve al valor original, la marca reaparece.
+ */
+function importedOf(comp) {
+  return comp.imported && comp.imported.key === docKey(comp.payload) ? comp.imported : null;
+}
+
+/** El dedupe del preview encuentra la factura recién creada: ese aviso sobra. */
+function dropOwnDupWarning(comp) {
+  var imp = importedOf(comp);
+  if (imp && imp.createdNow) {
+    comp.warnings = (comp.warnings || []).filter(function (m) { return !isDupMsg(m); });
+  }
+}
+
+/** Cambió la identidad: soltar el aviso de duplicado viejo (el alta lo rechequea). */
+function clearDuplicate(comp) {
+  comp.duplicate = null;
+  comp.warnings = (comp.warnings || []).filter(function (m) { return !isDupMsg(m); });
+  comp.issues = (comp.issues || []).filter(function (m) { return !isDupMsg(m); });
+  if (!comp.issues.length) comp.importable = true;
+}
+
 /**
  * Persiste PV/número en payload al tipear (no depende de blur + refs).
  * Limpia pill Duplicada y warnings de “ya existe”; el import/recalc re-dedupea.
+ * No hace render(): reemplazaría el campo al que el usuario acaba de pasar.
  */
 function docNumberInput(comp, field, value) {
   var inp = el("input", { value: value });
-  function writePayload() {
+  inp._hint = el("div", { className: "fieldHint bad" });
+  inp._hint.setAttribute("aria-live", "polite");
+  function refreshHint() {
+    var text = docNumberHint(field, inp.value);
+    inp._hint.textContent = text;
+    inp._hint.hidden = !text;
+    inp.setAttribute("aria-invalid", text ? "true" : "false");
+  }
+  refreshHint();
+  inp.addEventListener("input", function () {
     var p = comp.payload || (comp.payload = {});
     p[field] = String(inp.value || "");
-  }
-  function isDupMsg(m) {
-    var s = String(m);
-    return s.indexOf("Ya está en Miguitas") !== -1 || s.indexOf("Ya existe en Miguitas") !== -1;
-  }
-  function clearDuplicateUi() {
-    if (!comp.duplicate && !(comp.warnings || []).some(isDupMsg) && !(comp.issues || []).some(isDupMsg)) {
-      return;
-    }
-    comp.duplicate = null;
-    comp.warnings = (comp.warnings || []).filter(function (m) { return !isDupMsg(m); });
-    comp.issues = (comp.issues || []).filter(function (m) { return !isDupMsg(m); });
-    if (!(comp.issues && comp.issues.length)) comp.importable = true;
-    updateProcessTotal();
-    render(); // una vez al blur/change — no en cada tecla (perdería el foco)
-  }
-  inp.addEventListener("input", writePayload);
-  inp.addEventListener("change", function () {
-    writePayload();
-    clearDuplicateUi();
+    refreshHint();
+    // Estado e Importar se actualizan mientras se tipea.
+    if (comp.imported || comp.duplicate) clearDuplicate(comp);
+    syncDocNumberIssues(comp);
+    refreshCard(comp);
   });
   return inp;
+}
+
+/** Campo + leyenda debajo, como el N° de comprobante en Odoo. */
+function docField(inp) {
+  return el("div", { className: "miguitasDocField" }, [inp, inp._hint]);
+}
+
+/** Cambiar el tipo también cambia la identidad del comprobante. */
+function tipoSelect(comp, opts) {
+  var sel = select(opts, (comp.payload || {}).tipo_comprobante_id, "— elegir tipo —");
+  sel.addEventListener("change", function () {
+    var p = comp.payload || (comp.payload = {});
+    p.tipo_comprobante_id = sel.value === "" ? null : Number(sel.value);
+    if (comp.imported || comp.duplicate) clearDuplicate(comp);
+    refreshCard(comp);
+  });
+  return sel;
 }
 
 function tipoLabelFor(comp, catalog) {
@@ -470,11 +540,14 @@ function tipoLabelFor(comp, catalog) {
 }
 
 function statusPill(comp) {
-  if (comp.importedFacturaId) {
+  var imp = importedOf(comp);
+  if (imp) {
     return el("span", {
-      className: "miguitasPill ok",
-      text: "En Miguitas #" + comp.importedFacturaId,
-      title: "Ya se creó / ya estaba en Miguitas; no se vuelve a enviar"
+      className: "miguitasPill " + (imp.createdNow ? "done" : "ok"),
+      text: (imp.createdNow ? "✓ Importada · Miguitas #" : "En Miguitas #") + imp.id,
+      title: imp.createdNow
+        ? "Se creó con esta importación; no se vuelve a enviar"
+        : "Ya estaba en Miguitas; no se vuelve a enviar"
     });
   }
   if (comp.excluded) {
@@ -495,7 +568,16 @@ function statusPill(comp) {
 
 function matchMessages(comp) {
   var msgs = el("ul", { className: "miguitasMsgs" });
-  (comp.issues || []).forEach(function (m) { msgs.appendChild(el("li", { className: "issue", text: m })); });
+  var imp = importedOf(comp);
+  if (imp && imp.createdNow) {
+    msgs.appendChild(el("li", {
+      className: "ok",
+      text: "Ya quedó cargada en Miguitas: lo que edites acá no la modifica. " +
+        "Para cargar otra, cambiá PV/Número y volvé a Importar."
+    }));
+  }
+  // Dígitos de PV/Número: ya lo dice la leyenda bajo el campo.
+  (comp.issues || []).filter(function (m) { return !isDocNumberIssue(m); }).forEach(function (m) { msgs.appendChild(el("li", { className: "issue", text: m })); });
   (comp.warnings || []).forEach(function (m) { msgs.appendChild(el("li", { className: "warn", text: m })); });
   return msgs;
 }
@@ -511,22 +593,31 @@ function matchGrid(comp, refs) {
   return el("div", { className: "miguitasMatchGrid" }, [
     field("Proveedor" + provHint, refs.proveedor_id),
     field("Tipo de comprobante", refs.tipo_comprobante_id),
-    field("Punto de venta", refs.punto_venta),
-    field("Número", refs.numero),
+    field("Punto de venta", docField(refs.punto_venta)),
+    field("Número", docField(refs.numero)),
     field("Fecha de emisión", refs.fecha_emision),
     field("Categoría de gasto" + (comp.categoria_source ? " (" + comp.categoria_source + ")" : ""), refs.categoria_id),
     field("Centro de costo", refs.centro_costo_id)
   ]);
 }
 
+var SAVE_LABELS = { saving: "Guardando…", synced: "Cambios guardados", error: "Error al guardar los cambios" };
+function renderSummaryLine() {
+  var label = SAVE_LABELS[state.saveStatus];
+  $("summary").textContent = state.summaryText + (label ? " · " + label : "");
+}
+
 function updateProcessTotal() {
   var total = 0;
+  var importedTotal = 0;
   var okN = 0;
   var inMiguitasN = 0;
   var visible = visiblePreviewComps(state.comps);
   visible.forEach(function (comp) {
-    if (comp.excluded || comp.importedFacturaId) {
-      if (comp.importedFacturaId || comp.duplicate) inMiguitasN += 1;
+    var imp = importedOf(comp);
+    if (comp.excluded || imp) {
+      if (imp || comp.duplicate) inMiguitasN += 1;
+      if (imp && imp.createdNow) importedTotal += Number((comp.payload || {}).importe_total) || 0;
       return;
     }
     if (comp.duplicate) {
@@ -537,13 +628,17 @@ function updateProcessTotal() {
     var tot = (comp.payload || {}).importe_total;
     if (tot != null) total += Number(tot) || 0;
   });
-  $("totalGeneral").textContent = "$" + money(total);
+  // Con todo importado, «Total del proceso: $0,00» parecía un import fallido.
+  var allDone = okN === 0 && total === 0 && importedTotal > 0;
+  $("totalLabel").textContent = allDone ? "Total importado:" : "Total del proceso:";
+  $("totalGeneral").textContent = "$" + money(allDone ? importedTotal : total);
   var bits = [visible.length + " comprobante(s)", okN + " listo(s) para importar"];
   if (inMiguitasN) bits.push(inMiguitasN + " ya en Miguitas");
-  if (visible.some(function (c) { return c.excluded && !c.importedFacturaId; })) {
+  if (visible.some(function (c) { return c.excluded && !importedOf(c); })) {
     bits.push("excluidos no se envían");
   }
-  $("summary").textContent = bits.join(" · ");
+  state.summaryText = bits.join(" · ");
+  renderSummaryLine();
   $("btnImport").disabled = okN === 0;
 }
 function amountPositive(v) {
@@ -586,6 +681,7 @@ function toggleExclude(comp) {
   syncRefsToState();
   comp.excluded = !comp.excluded;
   render();
+  autoSave.schedule();
 }
 
 /** Excluye el comprobante del envío (`only`); no borra líneas. */
@@ -612,6 +708,7 @@ function deleteItem(comp, itemIdx) {
   // Última línea: sacar el comprobante de la lista (queda el siguiente).
   hideComprobanteIfNoItems(comp);
   render();
+  autoSave.schedule();
   recalc({ silent: true }).catch(function () {});
 }
 
@@ -628,6 +725,12 @@ function accionesCell(comp, itemIdx) {
   ]);
 }
 
+function cardStateClass(comp) {
+  var imp = importedOf(comp);
+  if (imp) return imp.createdNow ? " is-imported" : "";
+  return comp.excluded ? " is-excluded" : "";
+}
+
 function cardActions(comp) {
   var btn = el("button", {
     type: "button",
@@ -637,7 +740,7 @@ function cardActions(comp) {
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.6"/></svg><span>Ver factura</span>';
   return el("div", { className: "comprobanteCardHeaderActions" }, [
     statusPill(comp),
-    excludeBtn(comp),
+    importedOf(comp) ? null : excludeBtn(comp),
     btn
   ]);
 }
@@ -660,6 +763,7 @@ function wireProveedorCombobox(comp, refs) {
     var p = comp.payload || (comp.payload = {});
     p.proveedor_id = newVal === "" ? null : Number(newVal);
     refs.proveedor_id._value = newVal;
+    clearDuplicate(comp);
     comp.issues = (comp.issues || []).filter(function (m) {
       var s = String(m).toLowerCase();
       return String(m) !== "Falta el proveedor (sin match en Miguitas)."
@@ -668,6 +772,7 @@ function wireProveedorCombobox(comp, refs) {
     comp.importable = !(comp.issues && comp.issues.length);
     updateProcessTotal();
     render();
+    autoSave.schedule();
     recalc({ silent: true }).catch(function () {});
   });
 }
@@ -680,7 +785,7 @@ function renderListaCard(comp, catalog) {
   wireProveedorCombobox(comp, refs);
 
   return el("section", {
-    className: "comprobanteCard" + (comp.excluded ? " is-excluded" : ""),
+    className: "comprobanteCard" + cardStateClass(comp),
     dataset: { comp: String(comp.index) }
   }, [
     el("header", { className: "comprobanteCardHeader" }, [
@@ -695,18 +800,33 @@ function renderListaCard(comp, catalog) {
   ]);
 }
 
-/** Carrusel: un comprobante con chrome AFIP. */
-function renderCarruselCard(comp, catalog) {
+/**
+ * Actualiza estado, avisos y encabezado de la tarjeta sin tocar los campos
+ * (no se pierde el foco). Solo reemplaza lo que cambió, para no comerse un click.
+ */
+function refreshCard(comp) {
+  updateProcessTotal();
+  var card = $("cards").querySelector('[data-comp="' + comp.index + '"]');
+  if (!card) return;
+  function swap(selector, next) {
+    var cur = card.querySelector(selector);
+    if (cur && !cur.isEqualNode(next)) cur.replaceWith(next);
+  }
+  card.classList.remove("is-imported", "is-excluded");
+  var stateClass = cardStateClass(comp).trim();
+  if (stateClass) card.classList.add(stateClass);
+  card.querySelector(".comprobanteCardTitle").textContent = cardTitle(comp);
+  swap(".comprobanteCardHeaderActions", cardActions(comp));
+  swap(".miguitasMsgs", matchMessages(comp));
+  swap(".facturaAfipHeader", facturaHeader(comp, state.catalog || {}));
+}
+
+function facturaHeader(comp, catalog) {
   var p = comp.payload || {};
   var d = comp.draft || {};
   var tipoLabel = tipoLabelFor(comp, catalog);
   var letter = letterFromTipo(tipoLabel, d.tipo_raw);
-  var refs = buildCompRefs(comp, catalog);
-  comp.refs = refs;
-  
-  wireProveedorCombobox(comp, refs);
-
-  var header = el("div", { className: "facturaAfipHeader" }, [
+  return el("div", { className: "facturaAfipHeader" }, [
     el("div", { className: "facturaEmisor" }, [
       el("div", { className: "facturaEmisorName", text: d.proveedor_nombre || "(sin proveedor)" }),
       el("div", { className: "facturaEmisorMeta", text: "CUIT " + (d.cuit || "—") }),
@@ -726,9 +846,20 @@ function renderCarruselCard(comp, catalog) {
       el("div", { className: "facturaEmisorMeta", text: "Fecha: " + (p.fecha_emision || "—") })
     ])
   ]);
+}
+
+/** Carrusel: un comprobante con chrome AFIP. */
+function renderCarruselCard(comp, catalog) {
+  var d = comp.draft || {};
+  var refs = buildCompRefs(comp, catalog);
+  comp.refs = refs;
+
+  wireProveedorCombobox(comp, refs);
+
+  var header = facturaHeader(comp, catalog);
   return el("div", { className: "comprobantesStack comprobantesStack--carrusel" }, [
     el("section", {
-      className: "comprobanteCard comprobanteCard--factura facturaPaper" + (comp.excluded ? " is-excluded" : ""),
+      className: "comprobanteCard comprobanteCard--factura facturaPaper" + cardStateClass(comp),
       dataset: { comp: String(comp.index) }
     }, [
       el("div", { className: "comprobanteCardHeader" }, [
@@ -799,7 +930,7 @@ function render() {
 }
 
 function overrides() {
-  syncRefsToState();
+  syncRefsToState(true);
   return state.comps.map(function (comp) {
     var p = comp.payload || {};
     var o = {
@@ -830,35 +961,90 @@ function applyComps(list, keepFlags) {
     state.comps.forEach(function (c) {
       if (c.excluded) prevExcluded[c.index] = true;
       if (c.itemsDirty) prevDirty[c.index] = true;
-      if (c.importedFacturaId != null) prevImported[c.index] = c.importedFacturaId;
+      if (c.imported) prevImported[c.index] = c.imported;
     });
   }
   state.comps = (list || []).map(function (c) {
     if (prevExcluded[c.index]) c.excluded = true;
     if (prevDirty[c.index]) c.itemsDirty = true;
-    if (prevImported[c.index] != null) {
-      c.importedFacturaId = prevImported[c.index];
-      c.excluded = true;
+    if (prevImported[c.index]) {
+      c.imported = prevImported[c.index];
+      dropOwnDupWarning(c);
     }
     return c;
   });
   if (keepFlags) preserveRemovedFromPreview(prevComps, state.comps);
 }
 
-async function load() {
+var autoSave = createAutoSaver({
+  build: function () {
+    var L = state.loaded;
+    return L ? buildDraft(state.comps, overrides(), L.base, L.saved) : null;
+  },
+  send: function (comprobantes, closing) {
+    var body = JSON.stringify({ empresa: state.loaded.empresa, comprobantes: comprobantes });
+    return api("/api/miguitas/proceso/" + state.loaded.process_number + "/draft", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: body,
+      // keepalive: que el guardado sobreviva al cierre del panel (el navegador limita a 64 KB).
+      keepalive: !!closing && body.length < 30000
+    });
+  },
+  onStatus: function (s) {
+    state.saveStatus = s;
+    renderSummaryLine();
+  }
+});
+
+function rememberLoaded(data, empresa) {
+  state.loaded = null;
+  state.saveStatus = "";
+  // No se pudo leer lo guardado: no autoguardar encima.
+  if (data.draft_error) return;
+  var L = { process_number: Number(data.process_number), empresa: empresa || null, base: {}, saved: {} };
+  overrides().forEach(function (o) { L.base[o.index] = o; });
+  state.comps.forEach(function (c) { if (c.saved) L.saved[c.index] = c.saved; });
+  state.loaded = L;
+  autoSave.reset();
+}
+
+/** opts.regenerate: ignorar y pisar las ediciones guardadas (botón Restaurar). */
+async function load(opts) {
+  var restore = !!(opts && opts.regenerate);
   closeArchivo();
-  status("Cargando…");
+  status(restore ? "Restaurando…" : "Cargando…");
   try {
+    await autoSave.flush(); // lo pendiente del proceso que estaba abierto
     var q = new URLSearchParams();
     if ($("empresa").value) q.set("empresa", $("empresa").value);
+    if (restore) q.set("regenerate", "true");
     var data = await api("/api/miguitas/proceso/" + Number($("proceso").value) + (q.toString() ? "?" + q : ""));
+    var imported = {};
+    if (restore) state.comps.forEach(function (c) { imported[c.index] = c.imported; });
     state.catalog = data.catalog;
     applyComps(data.comprobantes || [], false);
+    // Restaurar no olvida lo que ya se cargó en Miguitas.
+    state.comps.forEach(function (c) {
+      if (imported[c.index]) c.saved = { imported: imported[c.index] };
+    });
+    state.comps.forEach(function (c) { restoreSaved(c); dropOwnDupWarning(c); });
     state.processNumber = String(data.process_number || $("proceso").value);
     state.empresa = String($("empresa").value || "").trim();
     state.carouselIndex = 0;
+    rememberLoaded(data, state.empresa);
     render();
-    status(state.comps.length + " comprobante(s) en el proceso " + data.process_number);
+    $("btnRestore").disabled = false;
+    if (restore) {
+      await autoSave.overwrite();
+      if (state.saveStatus !== "error") status("Se restauraron los datos originales.");
+      else status("Se restauraron los datos originales, pero no se pudo guardar: al reabrir pueden volver tus cambios.", true);
+    } else if (data.draft_error) {
+      status("No se pudieron recuperar los cambios guardados y lo que edites ahora no se va a guardar. Cerrá y volvé a abrir.", true);
+    } else {
+      status(state.comps.length + " comprobante(s) en el proceso " + data.process_number +
+        (state.comps.some(function (c) { return c.saved; }) ? " · con tus cambios guardados" : ""));
+    }
   } catch (e) {
     status(e.message, true);
   }
@@ -869,15 +1055,18 @@ async function recalc(opts) {
   if (!opts.silent) status("Recalculando matching…");
   try {
     var b = bodyBase();
+    // Cambiaron el número sin Buscar: es otro proceso, no mezclar ediciones.
+    if (state.loaded && b.process_number !== state.loaded.process_number) return load();
     b.comprobantes = overrides();
     var data = await api("/api/miguitas/proceso/" + b.process_number + "/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(b)
     });
+    // Si editaron mientras se recalculaba, esta respuesta es vieja: pisaría lo tipeado.
+    if (JSON.stringify(overrides()) !== JSON.stringify(b.comprobantes)) return recalc(opts);
     state.catalog = data.catalog;
     applyComps(data.comprobantes || [], true);
-    if (typeof opts.after === "function") opts.after();
     render();
     if (!opts.silent) status("Preview actualizado");
     return data;
@@ -887,9 +1076,28 @@ async function recalc(opts) {
   }
 }
 
+function showImportResult(created, dupes, errors) {
+  function ids(list) {
+    return list.map(function (x) { return x.factura_id; }).filter(Boolean)
+      .map(function (id) { return "#" + id; }).join(", ");
+  }
+  var n = created.length;
+  var title = n
+    ? "✓ " + (n === 1 ? "Factura importada a Miguitas" : n + " facturas importadas a Miguitas") +
+      (ids(created) ? ": " + ids(created) : "")
+    : "No se importó ninguna factura";
+  var bits = [];
+  if (dupes.length) bits.push(dupes.length + " ya en Miguitas" + (ids(dupes) ? " (" + ids(dupes) + ")" : ""));
+  if (errors.length) {
+    bits.push(errors.length + " con error: " +
+      errors.map(function (e) { return "comprobante " + (e.index + 1) + ": " + e.error; }).join(" | "));
+  }
+  statusResult(!n ? "none" : errors.length ? "partial" : "ok", title, bits.join(" · "));
+}
+
 async function doImport() {
   var toSend = visiblePreviewComps(state.comps).filter(function (x) {
-    return x.importable && !x.excluded && !x.importedFacturaId && !x.duplicate;
+    return x.importable && !x.excluded && !importedOf(x) && !x.duplicate;
   });
   var n = toSend.length;
   if (!n) {
@@ -899,6 +1107,7 @@ async function doImport() {
   // En iframe FacturIA (sin allow-modals) confirm() falla en silencio y el click “no hace nada”.
   if (!embed && !window.confirm("Se crearán " + n + " factura(s) en Miguitas. ¿Confirmás?")) return;
   $("btnImport").disabled = true;
+  $("btnRestore").disabled = true;
   status("Importando…");
   try {
     var b = bodyBase();
@@ -916,47 +1125,60 @@ async function doImport() {
     });
     var dupes = res.skipped_duplicates || [];
     var created = res.created || [];
-    var inMiguitasByIndex = {};
-    created.forEach(function (c) {
-      if (c.factura_id != null) inMiguitasByIndex[c.index] = c.factura_id;
-    });
-    dupes.forEach(function (d) {
-      if (d.factura_id != null && inMiguitasByIndex[d.index] == null) {
-        inMiguitasByIndex[d.index] = d.factura_id;
-      }
-    });
-    var msg = created.length + " creada(s), " +
-      dupes.length + " ya en Miguitas, " +
-      (res.errors || []).length + " con error";
-    if (dupes.length) {
-      msg += " · #" + dupes.map(function (d) { return d.factura_id; }).filter(Boolean).join(", #");
+    var errors = res.errors || [];
+    // La marca usa lo que se envió, no lo que se haya tipeado mientras tanto.
+    function mark(entry, createdNow) {
+      var comp = state.comps.find(function (c) { return c.index === entry.index; });
+      var sent = b.comprobantes.find(function (o) { return o.index === entry.index; });
+      if (!comp || entry.factura_id == null) return;
+      comp.imported = { id: entry.factura_id, createdNow: createdNow, key: docKey(sent) };
     }
-    if ((res.errors || []).length) {
-      msg += ": " + res.errors.map(function (e) { return "#" + (e.index + 1) + " " + e.error; }).join(" | ");
-    }
-    // No hacer load(): tiraba los PV/número editados y re-marcaba como “otra” la que acabamos de crear.
+    dupes.forEach(function (d) { mark(d, false); });
+    created.forEach(function (c) { mark(c, true); });
+    // No hacer load(): tiraba los PV/número editados. Si el recalc falla, la marca igual se ve.
     if (created.length || dupes.length) {
-      try {
-        await recalc({
-          silent: true,
-          after: function () {
-            state.comps.forEach(function (c) {
-              if (inMiguitasByIndex[c.index] != null) {
-                c.importedFacturaId = inMiguitasByIndex[c.index];
-                c.excluded = true;
-              }
-            });
-          }
-        });
-      } catch (e) { /* status ya set por recalc */ }
+      try { await recalc({ silent: true }); } catch (e) { render(); }
+      autoSave.schedule();
     }
-    status(msg, (res.errors || []).length > 0 || created.length === 0);
+    showImportResult(created, dupes, errors);
     updateProcessTotal();
   } catch (e) {
     status(e.message, true);
     updateProcessTotal();
+  } finally {
+    $("btnRestore").disabled = false;
   }
 }
+
+/**
+ * Restaurar pide un segundo click en el mismo botón: descarta ediciones y no se
+ * puede deshacer, y en el iframe de FacturIA confirm() no se ve.
+ */
+var RESTORE_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+var restoreTimer = null;
+function setRestoreConfirming(on) {
+  clearTimeout(restoreTimer);
+  var btn = $("btnRestore");
+  btn.classList.toggle("is-confirming", on);
+  btn.innerHTML = RESTORE_ICON + (on ? "<span>¿Descartar tus cambios?</span>" : "");
+  btn.setAttribute("aria-label", on ? "Confirmar: descartar tus cambios" : "Restaurar los datos originales");
+  if (on) restoreTimer = setTimeout(function () { setRestoreConfirming(false); }, 5000);
+}
+async function onRestoreClick() {
+  var btn = $("btnRestore");
+  if (!btn.classList.contains("is-confirming")) { setRestoreConfirming(true); return; }
+  setRestoreConfirming(false);
+  btn.disabled = true;
+  // Cambiaron el número sin Buscar: restaurar el proceso que se está viendo.
+  if (state.loaded) {
+    $("proceso").value = state.loaded.process_number;
+    $("empresa").value = state.loaded.empresa || "";
+  }
+  try { await load({ regenerate: true }); } finally { btn.disabled = false; }
+}
+setRestoreConfirming(false);
+$("btnRestore").addEventListener("click", onRestoreClick);
+$("btnRestore").addEventListener("blur", function () { setRestoreConfirming(false); });
 
 $("btnBuscar").addEventListener("click", load);
 $("btnRecalc").addEventListener("click", recalc);
@@ -1004,6 +1226,16 @@ document.addEventListener("keydown", function (ev) {
   if (tag === "input" || tag === "select" || tag === "textarea" || (t && t.isContentEditable)) return;
   if (ev.key === "ArrowLeft") { ev.preventDefault(); shiftCarousel(-1); }
   if (ev.key === "ArrowRight") { ev.preventDefault(); shiftCarousel(1); }
+});
+
+// Cualquier campo de las tarjetas. El blur re-renderiza, por eso también «change».
+["input", "change"].forEach(function (type) {
+  $("cards").addEventListener(type, function () { autoSave.schedule(); });
+});
+// Cerrar el panel antes del 1,5 s no pierde lo último.
+window.addEventListener("pagehide", function () { autoSave.flushOnClose(); });
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "hidden") autoSave.flushOnClose();
 });
 
 syncViewModeButtons();

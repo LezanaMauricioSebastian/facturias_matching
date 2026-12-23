@@ -2,6 +2,9 @@
 
 from typing import Any, Dict, Optional
 
+from fastapi import HTTPException
+
+from facturia_matching.miguitas.access import odoo_blocked
 from facturia_matching.odoo.empresa_profile import resolve_odoo_profile_from_empresa
 from facturia_matching.odoo.env import is_odoo_cloud_flag
 from facturia_matching.odoo.request_context import odoo_profile_context
@@ -55,6 +58,8 @@ def _with_odoo_profile(
     empresa: Optional[Any] = None,
 ):
     emp = str(empresa).strip() if empresa is not None and str(empresa).strip() != "" else None
+    if odoo_blocked(emp):
+        raise HTTPException(status_code=403, detail="Tu empresa no tiene integración con Odoo.")
     with odoo_profile_context(odoo_profile, empresa=emp):
         return fn()
 

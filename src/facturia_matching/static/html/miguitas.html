@@ -61,6 +61,7 @@
     }
     .miguitasMsgs li.issue { color: var(--bad); }
     .miguitasMsgs li.warn { color: #92400e; }
+    .miguitasMsgs li.ok { color: #166534; }
     .miguitasPill {
       font-size: 11px;
       font-weight: 700;
@@ -75,12 +76,32 @@
     .miguitasPill.bad { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
     .miguitasPill.dup { color: #92400e; background: #fffbeb; border-color: #fde68a; }
     .miguitasPill.skip { color: #475569; background: #f1f5f9; border-color: #cbd5e1; }
-    .comprobanteCard.is-excluded { opacity: 0.55; }
-    .comprobanteCard.is-excluded .miguitasLineTable,
-    .comprobanteCard.is-excluded .miguitasMatchGrid,
-    .comprobanteCard.is-excluded .comprobanteFooter { pointer-events: none; }
-    /* No importar/Incluir vive en el header (fuera de pointer-events: none). */
+    .miguitasPill.done { color: #fff; background: #15803d; border-color: #15803d; font-size: 12px; }
+    /* Excluida / importada: se distinguen por color, nunca se bloquean. */
+    .comprobanteCard.is-excluded { border-style: dashed; border-color: #cbd5e1; }
+    .comprobanteCard.is-excluded .comprobanteCardHeader { background: #f1f5f9; }
+    .comprobanteCard.is-imported { border: 2px solid #16a34a; }
+    .comprobanteCard.is-imported .comprobanteCardHeader { background: #dcfce7; }
+    .status.miguitasResult {
+      margin-top: 8px;
+      padding: 10px 14px;
+      border: 1px solid;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .status.miguitasResult strong { font-size: 15px; }
+    .status.miguitasResult--ok { color: #14532d; background: #dcfce7; border-color: #16a34a; }
+    .status.miguitasResult--partial { color: #78350f; background: #fffbeb; border-color: #f59e0b; }
+    .status.miguitasResult--none { color: #991b1b; background: #fef2f2; border-color: #fca5a5; }
     .miguitasExcludeBtn.is-excluded { border-color: #86efac; color: #166534; }
+    /* Con la leyenda de PV/Número la celda crece: que los demás campos no bajen. */
+    .miguitasLineTable td.miguitasHeadCell { vertical-align: top; }
+    #btnRestore { padding: 0; }
+    #btnRestore svg { display: block; flex-shrink: 0; }
+    #btnRestore.is-confirming { width: auto; padding: 0 10px; gap: 6px; color: #991b1b; border-color: #fca5a5; background: #fef2f2; }
+    .miguitasDocField { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .miguitasDocField .fieldHint { max-width: 12rem; }
+    .miguitasDocField input[aria-invalid="true"] { border-color: var(--bad); }
     .miguitasLineTable td.miguitasAcciones { white-space: nowrap; }
     /* Lista: una tabla por comprobante (encabezado solo en 1ª fila), como Odoo. */
     .miguitasLineMount {
@@ -227,7 +248,7 @@
             <div class="hint actionHint" id="actionHint">Borrar quita una línea; si era la última, el comprobante sale del preview. No importar lo deja en la lista pero no lo envía. Si está Duplicada, cambiá PV/Número y volvé a Importar.</div>
             <span id="tenantBadge" class="odooTenantBadge" data-profile="excel">Miguitas</span>
           </div>
-          <div id="status" class="status"></div>
+          <div id="status" class="status" role="status"></div>
         </div>
       </div>
 
@@ -239,6 +260,7 @@
               <button type="button" class="viewModeBtn active" data-view-mode="lista" id="btnViewLista">Lista</button>
               <button type="button" class="viewModeBtn" data-view-mode="carrusel" id="btnViewCarrusel">Carrusel</button>
             </div>
+            <button type="button" class="expandViewBtn secondary" id="btnRestore" title="Restaurar: descarta tus cambios y vuelve a los datos originales" aria-label="Restaurar los datos originales" disabled></button>
             <button type="button" class="expandViewBtn secondary" id="btnExpandView" aria-pressed="false" title="Ampliar" aria-label="Ampliar vista">
               <span class="expandViewIcon" aria-hidden="true">▢</span>
             </button>
@@ -254,7 +276,7 @@
         </div>
         <div class="footerBar footerInside">
           <div></div>
-          <div class="totalBox">Total del proceso: <strong id="totalGeneral">$0,00</strong></div>
+          <div class="totalBox"><span id="totalLabel">Total del proceso:</span> <strong id="totalGeneral">$0,00</strong></div>
         </div>
       </div>
     </div>
