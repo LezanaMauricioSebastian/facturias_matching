@@ -4,7 +4,7 @@ import { persistViewMode } from "../core/state.js";
 import { confirmDeleteRow, createRowDeleteButton } from "../preview/rowDelete.js";
 import { $, afipCode, el, field, letterFromTipo, money, select } from "./dom.js";
 import { docNumberHint, isDocNumberIssue, syncDocNumberIssues } from "./draftSave.js";
-import { applyIvaRows, expectedIva, ivaRows, parseImporte, percentOf, shiftNeto, totalDifference } from "./iva.js";
+import { applyIvaRows, ivaRows, percentOf, shiftNeto, totalDifference } from "./iva.js";
 import { hideComprobanteIfNoItems, visiblePreviewComps } from "./previewRemove.js";
 import { attachCombobox, combobox } from "./providerCombobox.js";
 import { clearDuplicate, embed, importedOf, state, syncRefsToState } from "./state.js";
@@ -429,97 +429,41 @@ function alicuotaSelect(row, rows, alicuotas, onChange) {
   return sel;
 }
 
-/** Pie: Neto, una fila por alícuota con su monto de IVA a mano y Total. */
+/** Pie: Neto, una fila por alícuota (se elige el %, el monto se calcula) y Total. */
 function totalsFooter(comp) {
   var p = (comp && comp.payload) || {};
   var alicuotas = (state.catalog || {}).alicuotas_iva || [];
   var rows = ivaRows(comp);
-  var totalTd = el("td", {});
-  var hintTd = el("td", { colSpan: 2 });
-  hintTd.setAttribute("aria-live", "polite");
-  var hintTr = el("tr", { className: "miguitasTotalDiff" }, [hintTd]);
-
-  function paint() {
-    totalTd.textContent = "$" + money(p.importe_total);
-    var hints = [];
-    var expected = expectedIva(comp, alicuotas);
-    if (expected != null) {
-      hints.push("El " + percentOf(rows[0].alicuota_iva_id, alicuotas).toLocaleString("es-AR") + "% del neto es $" + money(expected) + ".");
-    }
-    var diff = totalDifference(comp);
-    if (diff) hints.push("La factura dice $" + money(comp.importe_total_factura) + ": hay $" + money(Math.abs(diff)) + (diff > 0 ? " de más." : " de menos."));
-    hintTr.hidden = !hints.length;
-    hintTd.textContent = hints.join(" ");
-  }
-  /** rebuild: cambió la cantidad de filas o las opciones; si no, no se toca el campo con foco. */
-  function changed(rebuild, focusSelector) {
-    applyIvaRows(comp, rows, alicuotas);
-    refreshCard(comp);
-    if (rebuild) refreshFooter(comp, focusSelector);
-    else paint();
-    actions.scheduleSave();
-  }
-
   var ivaTrs = rows.map(function (row, i) {
-    var exempt = percentOf(row.alicuota_iva_id, alicuotas) === 0;
-    var monto = el("input", {
-      className: "miguitasIvaMonto",
-      value: row.importe_iva == null ? "" : money(row.importe_iva),
-      inputMode: "decimal",
-      disabled: exempt,
-      title: exempt ? "Exento y No gravado no llevan IVA" : "Monto de IVA según la factura"
+    var sel = alicuotaSelect(row, rows, alicuotas, function (id) {
+      row.alicuota_iva_id = id;
+      applyIvaRows(comp, rows, alicuotas);
+      refreshCard(comp);
+      refreshFooter(comp, 'tr[data-iva="' + i + '"] select');
+      actions.scheduleSave();
     });
-    monto.setAttribute("aria-label", "Monto de IVA");
-    monto.addEventListener("input", function () {
-      row.importe_iva = parseImporte(monto.value);
-      monto.setAttribute("aria-invalid", row.importe_iva > 0 ? "false" : "true");
-      changed(false);
-    });
-    monto.addEventListener("blur", function () {
-      if (row.importe_iva != null) monto.value = money(row.importe_iva);
-    });
-    var controls = [
-      el("span", { text: "IVA" }),
-      alicuotaSelect(row, rows, alicuotas, function (id) {
-        // Al salir de Exento no queda un $0 escrito: falta el monto real.
-        if (exempt) row.importe_iva = null;
-        row.alicuota_iva_id = id;
-        // El monto no se recalcula: lo escribe el operador, que ya queda parado ahí.
-        changed(true, 'tr[data-iva="' + i + '"] ' + (percentOf(id, alicuotas) ? "input" : "select"));
-      })
-    ];
-    if (rows.length > 1) {
-      var del = el("button", {
-        type: "button", className: "secondary miguitasIvaDel", text: "×", title: "Quitar esta alícuota",
-        onclick: function () { rows.splice(i, 1); changed(true, ".miguitasIvaSelect"); }
-      });
-      del.setAttribute("aria-label", "Quitar esta alícuota");
-      controls.push(del);
-    }
     return el("tr", { dataset: { iva: String(i) } }, [
-      el("td", {}, [el("div", { className: "miguitasIvaRow" }, controls)]),
-      el("td", {}, [el("div", { className: "miguitasIvaRow miguitasIvaRow--monto" }, [el("span", { text: "$" }), monto])])
+      el("td", {}, [el("div", { className: "miguitasIvaRow" }, [el("span", { text: "IVA" }), sel])]),
+      el("td", { text: "$" + money(row.importe_iva) })
     ]);
   });
-
   var body = [el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })])].concat(ivaTrs);
-  if (rows.length < alicuotas.length) {
-    body.push(el("tr", {}, [el("td", { colSpan: 2, className: "miguitasIvaAddCell" }, [el("button", {
-      type: "button", className: "secondary miguitasIvaAdd", text: "+ Agregar alícuota",
-      onclick: function () {
-        rows.push({ alicuota_iva_id: null, importe_neto: null, importe_iva: null });
-        changed(true, 'tr[data-iva="' + (rows.length - 1) + '"] select');
-      }
-    })])]));
-  }
   if (amountPositive(p.importe_percepciones)) {
     body.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
   }
   if (amountPositive(p.importe_impuestos_internos)) {
     body.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
   }
-  body.push(el("tr", { className: "totalsGrand" }, [el("td", { text: "Total" }), totalTd]), hintTr);
-  paint();
+  body.push(el("tr", { className: "totalsGrand" }, [el("td", { text: "Total" }), el("td", { text: "$" + money(p.importe_total) })]));
+  var diff = totalDifference(comp);
+  if (diff) {
+    var hintTd = el("td", {
+      colSpan: 2,
+      text: "La factura dice $" + money(comp.importe_total_factura) + ": hay $" + money(Math.abs(diff)) + (diff > 0 ? " de más." : " de menos.")
+    });
+    hintTd.setAttribute("aria-live", "polite");
+    body.push(el("tr", { className: "miguitasTotalDiff" }, [hintTd]));
+  }
   return el("div", { className: "comprobanteFooter" }, [
     el("table", { className: "comprobanteTotalsTable miguitasTotals" }, [el("tbody", {}, body)])
   ]);
@@ -533,7 +477,6 @@ function refreshFooter(comp, focusSelector) {
   cur.replaceWith(next);
   var target = focusSelector && next.querySelector(focusSelector);
   if (target) target.focus();
-  if (target && target.select) target.select();
 }
 
 function toggleExclude(comp) {

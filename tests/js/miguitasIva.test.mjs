@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { restoreSaved } from "../../src/facturia_matching/static/js/miguitas/draftSave.js";
 import {
-  applyIvaRows, expectedIva, ivaAmount, ivaRows, parseImporte, refreshIvaIssues, shiftNeto, totalDifference,
+  applyIvaRows, ivaAmount, ivaRows, shiftNeto, totalDifference,
 } from "../../src/facturia_matching/static/js/miguitas/iva.js";
 
 const ALIC = [
@@ -22,65 +22,50 @@ const comp = (extra) => ({
 const netos = (c) => c.payload.alicuotas_iva.map((r) => r.importe_neto);
 
 describe("IVA del pie", () => {
-  it("lee importes con formato argentino o con punto", () => {
-    assert.deepEqual(["14.370,81", "14370.81", "14.370", "1.5", "$ 10,5", "0"].map(parseImporte), [14370.81, 14370.81, 14370, 1.5, 10.5, 0]);
-    assert.deepEqual(["", "abc", "-5", "1,2,3", null].map(parseImporte), [null, null, null, null, null]);
-  });
   it("redondea el medio centavo hacia arriba", () => {
     assert.deepEqual([ivaAmount(14370.81, 10.5), ivaAmount(1, 10.5), ivaAmount(100, 0)], [1508.94, 0.11, 0]);
   });
   it("sin desglose ofrece una fila para elegir", () => {
     assert.deepEqual(ivaRows(comp({ iva_rows: [] })), [row(null, 1508.94, 14370.81)]);
   });
-  it("cambiar la alícuota no toca el monto; lo escribe el operador", () => {
+  it("cambiar la alícuota calcula el monto y el total", () => {
     const c = comp({ issues: ["No existe la alícuota 5% en Miguitas.", "Falta la fecha de emisión."], warnings: ["Alícuota 21% inferida de IVA/neto.", "Sin centro de costo"] });
-    applyIvaRows(c, [row(1, 1508.94)], ALIC);
-    assert.deepEqual([c.payload.importe_iva, c.payload.importe_total, expectedIva(c, ALIC)], [1508.94, 15879.75, 3017.87]);
+    applyIvaRows(c, [row(1, 1508.94, 14370.81)], ALIC);
+    assert.deepEqual([c.payload.importe_neto, c.payload.importe_iva, c.payload.importe_total, totalDifference(c)], [14370.81, 3017.87, 17388.68, 1508.93]);
+    assert.deepEqual([c.iva_rows, netos(c)], [[row(1, 3017.87, 14370.81)], [14370.81]]);
     assert.deepEqual([c.issues, c.warnings, c.alicuotasDirty], [["Falta la fecha de emisión."], ["Sin centro de costo"], true]);
-    applyIvaRows(c, [row(1, 3017.8)], ALIC);
-    assert.deepEqual([c.payload.importe_neto, c.payload.importe_total, expectedIva(c, ALIC), totalDifference(c)], [14370.81, 17388.61, null, 1508.86]);
   });
-  it("Exento no lleva IVA", () => {
+  it("Exento no lleva IVA y al volver se recalcula", () => {
     const c = comp();
-    applyIvaRows(c, [row(4, 1508.94)], ALIC);
+    applyIvaRows(c, [row(4, 1508.94, 14370.81)], ALIC);
     assert.deepEqual([c.payload.importe_iva, c.payload.importe_total, c.issues], [0, 14370.81, []]);
+    applyIvaRows(c, ivaRows(c).map((r) => ({ ...r, alicuota_iva_id: 2 })), ALIC);
+    assert.deepEqual([c.payload.importe_iva, totalDifference(c)], [1508.94, 0]);
   });
-  it("con varias alícuotas deduce el neto de cada una", () => {
-    const c = comp();
-    applyIvaRows(c, [row(2, 1050), row(1, 917.87)], ALIC);
-    assert.deepEqual([netos(c), c.payload.importe_total, c.issues], [[10000, 4370.81], 16338.68, []]);
-    applyIvaRows(c, [row(2, 1050), row(5, 0)], ALIC);
-    assert.deepEqual([netos(c), c.issues], [[10000, 4370.81], []]);
+  it("con varias alícuotas cada una conserva su neto", () => {
+    const c = comp({ iva_rows: [row(2, 1050, 10000), row(1, 917.87, 4370.81)] });
+    const rows = ivaRows(c);
+    rows[0].alicuota_iva_id = 3;
+    applyIvaRows(c, rows, ALIC);
+    assert.deepEqual([netos(c), c.payload.importe_iva, c.issues], [[10000, 4370.81], 3617.87, []]);
   });
-  it("bloquea lo incompleto o que no cierra, y se destraba al corregir", () => {
-    const c = comp();
-    for (const [rows, text] of [
-      [[row(null, 5)], /Elegí/], [[row(1, null)], /Escribí/], [[row(1, 0)], /Escribí/],
-      [[row(2, 1050), row(1, 100)], /falta asignar/], [[row(2, 1050), row(1, 5000)], /suman de más/],
-      [[row(2, 1050), row(5, 0), row(1, 5000)], /suman de más/],
-    ]) {
-      applyIvaRows(c, rows, ALIC);
-      assert.equal(c.issues.length, 1);
-      assert.match(c.issues[0], text);
-      assert.deepEqual([c.importable, c.payload.importe_neto], [false, 14370.81]);
-    }
-    applyIvaRows(c, [row(2, 1508.94)], ALIC);
-    assert.deepEqual([c.issues, c.importable, totalDifference(c)], [[], true, 0]);
+  it("sin alícuota elegida bloquea y se destraba al elegir", () => {
+    const c = comp({ iva_rows: [] });
+    applyIvaRows(c, ivaRows(c), ALIC);
+    assert.deepEqual([c.issues, c.importable, c.payload.importe_iva], [["Elegí la alícuota de IVA."], false, 1508.94]);
+    applyIvaRows(c, [row(2, null, 14370.81)], ALIC);
+    assert.deepEqual([c.issues, c.importable, c.payload.importe_total], [[], true, 15879.75]);
   });
-  it("editar una línea mueve el neto y respeta el IVA escrito", () => {
+  it("editar una línea mueve el neto y el IVA", () => {
     const c = comp();
     assert.equal(shiftNeto(c, -4370.81, ALIC), true);
-    assert.deepEqual([c.payload.importe_neto, c.payload.importe_iva, c.alicuotasDirty], [10000, 1050, undefined]);
-    applyIvaRows(c, [row(2, 1049)], ALIC);
-    shiftNeto(c, 5, ALIC);
-    assert.deepEqual([c.payload.importe_neto, c.payload.importe_iva], [10005, 1049]);
-    applyIvaRows(c, [row(2, 525.53), row(1, 1050)], ALIC);
+    assert.deepEqual([c.payload.importe_neto, c.payload.importe_iva, c.payload.importe_total, c.alicuotasDirty], [10000, 1050, 11050, undefined]);
+    c.iva_rows = [row(2, 525, 5000), row(1, 1050, 5000)];
     assert.equal(shiftNeto(c, 5, ALIC), false);
   });
-  it("al reabrir se vuelve a mandar y muestra los textos de esta pantalla", () => {
-    const c = comp({ saved: { alicuotas_iva: [{}] }, iva_rows: [row(1, null, 14370.81)], issues: ["Escribí el monto de IVA de cada alícuota.", "Cada fila de IVA debe tener un neto mayor que cero."] });
+  it("al reabrir se vuelve a mandar", () => {
+    const c = comp({ saved: { alicuotas_iva: [{}] } });
     restoreSaved(c);
-    refreshIvaIssues(c, ALIC);
-    assert.deepEqual([c.alicuotasDirty, c.issues], [true, ["Escribí el monto de IVA de cada alícuota."]]);
+    assert.equal(c.alicuotasDirty, true);
   });
 });

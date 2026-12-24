@@ -146,13 +146,14 @@ Debajo del campo aparece «Necesita de 1 a 5 números.» (PV) o «Necesita de 1 
 
 ### IVA en el pie (editable)
 
-Una fila por alícuota: desplegable con `GET /maestros/alicuotas-iva` (hoy 27%, 21%, 10.5%, Exento, No gravado) y **monto de IVA editable**. Vienen la alícuota y el monto detectados en la factura. Se pueden agregar o quitar filas, sin repetir alícuota (Exento y No gravado, de a una).
+Una fila por alícuota: se elige el porcentaje en un desplegable con `GET /maestros/alicuotas-iva` (hoy 27%, 21%, 10.5%, Exento, No gravado) y **el monto se calcula solo** (neto × alícuota). Viene elegida la alícuota detectada en la factura.
 
-- Cambiar la alícuota **no** recalcula el monto: lo escribe el operador. Exento y No gravado van en $0 fijo.
-- El neto de la factura queda fijo y el total es neto + IVA + percepciones + internos. Debajo del Total se avisa, sin bloquear, si el monto difiere en más de $1 de neto × % o si el total no coincide con el de la factura (`importe_total_factura`).
-- Miguitas pide el neto de cada alícuota: con una es el de la factura; con varias se deduce (IVA / tasa) y lo que falta va a Exento / No gravado si está elegido. Si no cierra, bloquea y lo dice.
-- Al editar viajan `importe_neto` y `alicuotas_iva: [{alicuota_iva_id, importe_neto, importe_iva}]`, y se guardan con el autosave. Mandan sobre las líneas (`matching.apply_alicuotas_override`). Sin `importe_iva` se calcula neto × %. Al alta van alícuota + neto por fila y el IVA total en `importe_iva`.
-- Editar o borrar una línea mueve el neto si hay **una** alícuota; el IVA escrito a mano se respeta.
+- **El monto no se puede escribir a mano:** Miguitas rechaza el alta con `422 El total no coincide con neto, IVA y otros impuestos […] se admite una diferencia de hasta $0,02` (probado contra el Miguitas real el 2026-12-24 con IVA $1.500,00 en vez de $1.508,94).
+- El neto queda fijo. Si el total no coincide con el de la factura (`importe_total_factura`) se avisa debajo del Total, sin bloquear.
+- Si el IVA que trae la factura difiere en más de $0,02 de la cuenta, el preview usa el calculado y lo avisa (`matching.align_iva`); hasta $0,02 se respeta el de la factura.
+- Con varias alícuotas detectadas cada fila conserva su neto. No se agregan, quitan ni repiten filas.
+- Al editar viajan `importe_neto` y `alicuotas_iva: [{alicuota_iva_id, importe_neto}]`, y se guardan con el autosave. Mandan sobre las líneas (`matching.apply_alicuotas_override`); un `importe_iva` por fila se ignora. Un desglose guardado que no cierra con el neto se descarta y vuelve el detectado (`matching.usable_alicuotas`).
+- Editar o borrar una línea mueve el neto y el IVA si hay **una** alícuota.
 - Código: `static/js/miguitas/iva.js` (cálculo, sin DOM) y `totalsFooter` en `render.js`. El preview devuelve `iva_rows` por comprobante.
 
 ### Selector de proveedor (buscable)
