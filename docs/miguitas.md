@@ -177,6 +177,7 @@ Las credenciales se compartieron por chat: conviene pedir al cliente que las rot
 | Proveedor sin match | No está en `/proveedores` activos de Miguitas (el alta de proveedor no se hace desde acá) |
 | «Sin match seguro de proveedor. Sugerido: X (74%)» | Solo hubo parecido débil (otro CUIT). Si es el mismo, elegirlo en el selector; si no, falta darlo de alta en Miguitas |
 | `403 Miguitas no está habilitado…` | La empresa del proceso no está en `MIGUITAS_EMPRESAS` |
+| Desde FacturIA staging: «No se encontró el proceso N» | Se abrió el panel de producción. `matching-ui-odoo` debería redirigir a `odoo-dev`: ver «Staging abre producción» en [api.md](api.md) |
 | FacturIA no marca el import como completado | Faltan `import_id`/`token` en la URL del iframe, o el webhook falló (ver `facturia_webhook` en la respuesta) |
 | `422` al importar | Algún campo requerido faltó o los importes no cierran (ver `errors[].detail`) |
 | Fecha de emisión muy lejana en facturas existentes | Datos de prueba del cliente; el dedupe usa la fecha real del comprobante |

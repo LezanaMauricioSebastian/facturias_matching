@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from facturia_matching.api.routes import router
+from facturia_matching.api.staging_redirect import staging_redirect
 from facturia_matching.infra.paths import CSS_DIR, HTML_DIR, JS_DIR
 from facturia_matching.infra.settings import check_settings, mcp_settings
 from facturia_matching.mcp.holistor_download import router as holistor_download_router
@@ -116,6 +117,12 @@ if _mcp_http:
 
 if _mcp_asgi is not None:
     app.mount("/mcp", _mcp_asgi, name="facturia_mcp")
+
+
+@app.middleware("http")
+async def redirect_staging_embed(request: Request, call_next):
+    """FacturIA staging abre este servicio (prod): se manda a odoo-dev."""
+    return staging_redirect(request) or await call_next(request)
 
 
 @app.middleware("http")

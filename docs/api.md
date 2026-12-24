@@ -178,6 +178,8 @@ FacturIA avisa al matching UI cuándo abrir el iframe (init) y el matching UI av
 
 Override: `FACTURIA_BASE_URL` o `FACTURIA_ERP_WEBHOOK_URL`.
 
+**Staging abre producción:** el modal de FacturIA (`TemplateSelectorModal.vue`, `matchingUiHost`) apunta siempre a `matching-ui-odoo`. Ese servicio redirige (307, mismos parámetros) a `odoo-dev` las páginas `/`, `/static/miguitas.html` y `/static/padron_excel.html` cuando el `Referer` es `facturia-staging.sudata.co` (`api/staging_redirect.py`). Si el navegador no manda `Referer`, se abre producción. Tiene que estar desplegado en **producción**.
+
 **Init (FacturIA, autenticado):** `GET /api/process/{process_id}/erp-import/init` → crea fila en `process_erp_imports` (`callback_token`) y abre el matching UI con `?import_id=&token=`.
 
 **Webhook body** (matching UI → FacturIA):
