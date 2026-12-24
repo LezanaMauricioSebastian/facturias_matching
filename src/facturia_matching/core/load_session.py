@@ -81,7 +81,7 @@ def load_session(
     """
     Load rows for a process.
 
-    ``profile`` y ``empresa`` vienen del borde HTTP (el wrapper lee el
+    ``profile`` y ``empresa`` vienen del borde (``load_process_rows`` lee el
     ContextVar). Esta función no llama ``current_odoo_profile()``.
 
     Returns (rows, etiqueta_options, purchase_summary, source, conversion_meta).
@@ -134,10 +134,10 @@ def load_session(
         regenerate = True
 
     if not regenerate and process_id:
-        saved = get_saved_conversion(int(process_id))
+        saved = get_saved_conversion(int(process_id), template_id)
         t_lookup = time.perf_counter()
         if saved and saved.get("rows"):
-            from facturia_matching.persistence.saved_row_remap import remap_saved_rows_to_catalog
+            from facturia_matching.core.saved_row_remap import remap_saved_rows_to_catalog
 
             filas = remap_saved_rows_to_catalog(saved["rows"])
             from facturia_matching.domain.amounts import canonicalize_row_amounts
@@ -224,3 +224,24 @@ def load_session(
         (time.perf_counter() - t0) * 1000,
     )
     return (filas, etiqueta_opts, purchase_summary, "generated", conversion_meta)
+
+
+def load_process_rows(
+    process_number: str,
+    empresa: Optional[str] = None,
+    regenerate: bool = False,
+    *,
+    excel_user: bool = False,
+    excel_company_id: Optional[int] = None,
+) -> Tuple[List[Dict[str, Any]], List[str], Dict[str, Any], str, Optional[Dict[str, Any]]]:
+    """Borde HTTP / MCP: lee el perfil del request y delega en load_session."""
+    from facturia_matching.odoo.env import current_odoo_profile
+
+    return load_session(
+        process_number,
+        current_odoo_profile(),
+        empresa,
+        regenerate,
+        excel_user=excel_user,
+        excel_company_id=excel_company_id,
+    )

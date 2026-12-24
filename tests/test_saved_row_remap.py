@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from facturia_matching.odoo.request_context import odoo_profile_context
-from facturia_matching.persistence.saved_row_remap import remap_saved_rows_to_catalog
+from facturia_matching.core.saved_row_remap import remap_saved_rows_to_catalog
 
 
 def _aliare_catalog():
@@ -40,8 +40,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.mock_find_cuit = patcher.start()
         self.addCleanup(patcher.stop)
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_remaps_partner_id_by_cuit_from_other_tenant(self, mock_match, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         mock_match.return_value = (
@@ -70,7 +70,7 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.assertEqual(out[0]["x_studio_category"], "3")
         self.assertEqual(out[0]["invoice_line_ids/account_id"], "100")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
     def test_keeps_valid_partner_id(self, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         rows = [
@@ -84,15 +84,15 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         out = remap_saved_rows_to_catalog(rows)
         self.assertEqual(out[0]["partner_id"], "22")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
     def test_noop_when_odoo_unavailable(self, mock_catalog):
         mock_catalog.return_value = (None, False)
         rows = [{"partner_id": "1419", "CUIT": "30710552602"}]
         out = remap_saved_rows_to_catalog(rows)
         self.assertEqual(out[0]["partner_id"], "1419")
 
-    @patch("facturia_matching.persistence.saved_row_remap.ODOO_CATALOG_FORCE_ON_MATCH", True)
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.ODOO_CATALOG_FORCE_ON_MATCH", True)
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
     def test_force_catalog_on_match_when_flag_on(self, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         remap_saved_rows_to_catalog(
@@ -100,8 +100,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         )
         mock_catalog.assert_called_once_with(force=True)
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_remaps_stale_partner_on_continuation_rows(self, mock_match, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         mock_match.return_value = (
@@ -129,8 +129,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.assertEqual(out[0]["partner_id"], "22")
         self.assertEqual(out[1]["partner_id"], "22")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_propagates_partner_to_line_rows(self, mock_match, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         mock_match.return_value = ("", "", "", "", 0.0)
@@ -151,7 +151,7 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.assertEqual(out[0]["partner_id"], "22")
         self.assertEqual(out[1]["partner_id"], "22")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
     def test_remaps_product_by_code(self, mock_catalog):
         mock_catalog.return_value = (_aliare_catalog(), True)
         rows = [
@@ -165,8 +165,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         out = remap_saved_rows_to_catalog(rows)
         self.assertEqual(out[0]["invoice_line_ids/product_id"], "50")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_clears_partner_id_when_missing_from_active_catalog(self, mock_match, mock_catalog):
         """Huérfano de otro tenant sin match por CUIT/nombre → vacío (no Fault 2 al importar)."""
         mock_catalog.return_value = (_aliare_catalog(), True)
@@ -182,8 +182,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         out = remap_saved_rows_to_catalog(rows)
         self.assertEqual(out[0]["partner_id"], "")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_keeps_valid_journal_rubro_account_despite_padron(self, mock_match, mock_catalog):
         """Operador eligió IDs válidos; padrón distinto no debe pisarlos en reload."""
         catalog = _aliare_catalog()
@@ -227,8 +227,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
         self.assertEqual(out[0]["x_studio_category"], "9")
         self.assertEqual(out[0]["invoice_line_ids/account_id"], "200")
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_cuit_live_lookup_beats_fuzzy_other_supplier(self, mock_match, mock_catalog):
         """CUIT de Demo Limpieza no puede quedar en LA MADRID aunque sea el único del catálogo."""
         catalog = {
@@ -264,8 +264,8 @@ class TestRemapSavedRowsToCatalog(unittest.TestCase):
             any(str(p.get("id")) == "28509" for p in catalog["proveedores"])
         )
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_clears_saved_partner_when_cuit_belongs_to_other_company(
         self, mock_match, mock_catalog
     ):

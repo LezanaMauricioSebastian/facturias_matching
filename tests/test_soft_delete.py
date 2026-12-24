@@ -107,11 +107,7 @@ class TestGetProcessSoftDelete(unittest.TestCase):
 
 class TestFetchRecentExcludesSoftDeleted(unittest.TestCase):
     @patch("facturia_matching.persistence.product_label_memory.get_mysql_connection")
-    @patch(
-        "facturia_matching.persistence.product_label_memory.get_conversion_template_id",
-        return_value=99,
-    )
-    def test_sql_joins_process_and_filters_deleted_at(self, _mock_tid, mock_conn):
+    def test_sql_joins_process_and_filters_deleted_at(self, mock_conn):
         from facturia_matching.persistence.product_label_memory import (
             fetch_recent_conversion_row_lists,
         )

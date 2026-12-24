@@ -81,7 +81,7 @@ flowchart TB
 ```
 Usuario ingresa process_number
   → GET /api/proceso/{n}
-    → load_process_rows() [persistence/process_conversions.py]
+    → load_process_rows() [core/load_session.py]
       → ¿hay conversión guardada? → remap_saved_rows_to_catalog()
         (CUIT de la factura; lookup live si el contacto no está en cache)
       → si no → parse_process_json() [core/process.py]
@@ -193,7 +193,8 @@ facturia-matching-ui/
 ├── src/facturia_matching/
 │   ├── main.py             # app FastAPI (+ /mcp opcional)
 │   ├── api/                # facade routes.py + route_*
-│   ├── core/               # sesión, filas, IVA UI
+│   ├── core/               # sesión, armado de filas, remap de IDs, columnas y opciones
+│   ├── domain/             # cálculo puro: montos, IVA, formato de números
 │   ├── padron/
 │   │   ├── fiscal/         # PG + taxes Odoo
 │   │   ├── excel/          # Sheets / Pepe / entrega
@@ -221,7 +222,7 @@ facturia-matching-ui/
 | Matching de producto (Odoo) | `odoo/purchase_matching/`, [import-odoo/purchase-oc.md](import-odoo/purchase-oc.md) |
 | Miguitas Gastos (matching + alta por API) | [miguitas.md](miguitas.md), `miguitas/`, `api/route_miguitas.py` |
 | Padrón Excel / Sheets (clientes sin Odoo) | [padron-excel.md](padron-excel.md), `padron/excel/excel.py`, `padron/excel/excel_user.py`, `api/route_padron_*.py`, `?excel_user=1` en UI principal |
-| Guardar / cargar ediciones | `persistence/process_conversions.py`, `static/js/api/autoSave.js` |
+| Guardar / cargar ediciones | `persistence/process_conversions.py`, `core/load_session.py`, `static/js/api/autoSave.js` |
 | Nuevo endpoint | `api/route_meta.py` / `route_odoo.py` / `route_proceso.py` (+ facade `routes.py`) |
 | Variables de entorno | `.env.example`, `infra/config.py`, `odoo/env.py` |
 | Paridad JS ↔ Python en taxes | `tests/fixtures/tax_scenarios.json`, `tests/test_js_python_parity.py` |

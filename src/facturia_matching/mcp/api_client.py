@@ -141,7 +141,7 @@ class MatchingApiClient:
             _resolve_request_odoo_profile,
             _with_odoo_profile,
         )
-        from facturia_matching.persistence.process_conversions import load_process_rows
+        from facturia_matching.core.load_session import load_process_rows
 
         use_excel = bool(excel_user)
         # Igual que el GET HTTP: un odoo_profile explícito no pisa el mapa de empresa.

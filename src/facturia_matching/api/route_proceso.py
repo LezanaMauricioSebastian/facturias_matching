@@ -21,7 +21,12 @@ from facturia_matching.padron.excel.excel_user import (
     matched_excel_alias,
     resolve_excel_company_id,
 )
-from facturia_matching.odoo.env import current_odoo_profile
+from facturia_matching.core.load_session import load_process_rows
+from facturia_matching.odoo.env import (
+    conversion_template,
+    current_odoo_profile,
+    get_conversion_template_id,
+)
 from facturia_matching.odoo.purchase_matching import (
     apply_oc_selection,
     apply_product_uom_to_row,
@@ -33,7 +38,6 @@ from facturia_matching.persistence.process_conversions import (
     ProcessConversionError,
     delete_conversion,
     infer_otro_impuesto_indices,
-    load_process_rows,
     resolve_process_row,
     save_conversion,
 )
@@ -69,6 +73,7 @@ def _save_rows_and_respond(
         process_row["company_id"],
         process_row.get("user_id"),
         rows,
+        conversion_template(),
     )
     conversion_meta = {
         "id": result.get("id"),
@@ -364,10 +369,14 @@ def post_proceso_select_oc(process_number: str, payload: Dict[str, Any]):
         from facturia_matching.persistence.process_conversions import get_saved_conversion
 
         process_row = resolve_process_row(process_number, empresa=empresa)
-        saved = get_saved_conversion(int(process_row["id"])) if process_row.get("id") else None
+        saved = (
+            get_saved_conversion(int(process_row["id"]), get_conversion_template_id())
+            if process_row.get("id")
+            else None
+        )
 
         if saved and saved.get("rows"):
-            from facturia_matching.persistence.saved_row_remap import remap_saved_rows_to_catalog
+            from facturia_matching.core.saved_row_remap import remap_saved_rows_to_catalog
 
             filas = remap_saved_rows_to_catalog(saved["rows"])
         else:
@@ -542,6 +551,7 @@ def put_proceso_conversion(
             process_row["company_id"],
             process_row.get("user_id"),
             rows,
+            conversion_template(),
         )
         return {
             "ok": True,
@@ -574,7 +584,7 @@ def post_proceso_revert(process_number: str, payload: Optional[Dict[str, Any]] =
 
     def _revert():
         process_row = resolve_process_row(process_number, empresa=empresa)
-        delete_conversion(process_row["id"])
+        delete_conversion(process_row["id"], get_conversion_template_id())
         filas, etiqueta_options, purchase_summary, source, conversion_meta = load_process_rows(
             process_number,
             empresa=empresa,

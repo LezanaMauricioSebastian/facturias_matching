@@ -14,6 +14,16 @@ def normalize(s: Any) -> str:
     return " ".join(str(s).strip().split())
 
 
+def resolve_from_list(raw: str, allowed: List[str]) -> str:
+    """Valor de ``allowed`` igual a ``raw`` sin distinguir mayúsculas ni espacios; si no está, ""."""
+    r = (raw or "").strip()
+    if not r or not allowed:
+        return ""
+    by_upper = {normalize(a).upper(): a for a in allowed if (a or "").strip()}
+    hit = by_upper.get(normalize(r).upper())
+    return hit or ""
+
+
 def pick(row: Dict[str, Any], candidates: List[str]) -> str:
     lower_map = {k.lower(): k for k in row.keys()}
     for cand in candidates:

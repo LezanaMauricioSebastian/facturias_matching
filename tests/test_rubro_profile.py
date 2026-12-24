@@ -4,7 +4,7 @@ import unittest
 from facturia_matching.core.options import build_metadata_payload
 from facturia_matching.odoo.env import supports_rubro_field
 from facturia_matching.odoo.request_context import odoo_profile_context
-from facturia_matching.persistence.saved_row_remap import remap_saved_rows_to_catalog
+from facturia_matching.core.saved_row_remap import remap_saved_rows_to_catalog
 from unittest.mock import patch
 
 
@@ -40,8 +40,8 @@ class TestRubroProfile(unittest.TestCase):
         self.assertEqual(um, qty + 1)
         self.assertEqual(price, um + 1)
 
-    @patch("facturia_matching.persistence.saved_row_remap.get_catalog")
-    @patch("facturia_matching.persistence.saved_row_remap.match_proveedor")
+    @patch("facturia_matching.core.saved_row_remap.get_catalog")
+    @patch("facturia_matching.core.saved_row_remap.match_proveedor")
     def test_remap_clears_rubro_on_aliare(self, mock_match, mock_catalog):
         catalog = {
             "proveedores": [{"id": 22, "name": "LA MADRID SRL", "vat": "30710552602"}],

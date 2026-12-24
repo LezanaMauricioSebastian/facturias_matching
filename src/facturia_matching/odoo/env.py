@@ -15,6 +15,7 @@ from facturia_matching.odoo.request_context import (
     get_request_empresa,
     get_request_odoo_profile,
 )
+from facturia_matching.persistence.conversion_template import ConversionTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +212,24 @@ def get_conversion_template_id(odoo_profile: Optional[Any] = None) -> int:
     if profile == "sudata":
         return ODOO_TEMPLATE_ID_SUDATA
     return ODOO_TEMPLATE_ID_DEFAULT
+
+
+_CONVERSION_TEMPLATE_NAMES = {
+    ODOO_TEMPLATE_ID_DEFAULT: "Odoo",
+    ODOO_TEMPLATE_ID_ALIARE: "Odoo Aliare",
+    ODOO_TEMPLATE_ID_SUDATA: "Odoo Cloud Sudata",
+}
+
+
+def conversion_template(odoo_profile: Optional[Any] = None) -> ConversionTemplate:
+    """Plantilla con la que se guarda la conversión del perfil (sin argumento: el del request)."""
+    profile = resolve_odoo_profile(odoo_profile)
+    template_id = get_conversion_template_id(profile)
+    return ConversionTemplate(
+        id=template_id,
+        name=_CONVERSION_TEMPLATE_NAMES[template_id],
+        odoo_profile=profile,
+    )
 
 
 def _parse_odoo_uid(raw: str) -> Optional[int]:

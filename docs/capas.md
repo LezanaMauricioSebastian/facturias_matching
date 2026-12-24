@@ -15,24 +15,32 @@ Quién puede importar a quién, cómo está hoy y a dónde va. Qué hace cada pa
        └────┬─────┘              └────┬─────┘
             ├──────────────┬──────────┘
             ▼              ▼
-     ┌──────────┐   ┌─────────────────────────┐
-     │ miguitas │──►│   core ◄──► persistence │
-     └────┬─────┘   │     ▲ ▲       ▲ ▲       │
-          │         │     │  \     /  │       │  todavía enredado,
-          │         │     │    \ /    │       │  pero no puede
-          │         │     │    / \    │       │  empeorar
-          │         │     ▼  ▼     ▼  ▼       │
-          │         │  padron ◄─────► odoo    │
-          │         └────────────┬────────────┘
-          ▼                      ▼
-     ┌─────────────────────────────────────────┐
-     │  domain: montos, IVA, formato de números│
-     └───────────────────┬─────────────────────┘
-                         ▼
-     ┌─────────────────────────────────────────┐
-     │  infra: settings, cache, bases de datos │
-     └─────────────────────────────────────────┘
+     ┌──────────┐    ┌───────────┐
+     │ miguitas │ ─► │   core    │
+     └──────────┘    └─────┬─────┘
+                           ▼
+                     ┌───────────┐
+                     │  padron   │ ◄─┐
+                     └─────┬─────┘   │  3 imports al revés:
+                           ▼         │  los únicos que quedan
+                     ┌───────────┐   │
+                     │   odoo    │ ──┘
+                     └─────┬─────┘
+                           ▼
+                     ┌───────────┐
+                     │persistence│
+                     └─────┬─────┘
+                           ▼
+                     ┌───────────┐
+                     │  domain   │  montos, IVA, formato de números
+                     └─────┬─────┘
+                           ▼
+                     ┌───────────┐
+                     │   infra   │  settings, cache, bases de datos
+                     └───────────┘
 ```
+
+Cada capa puede usar cualquiera de las de abajo, no solo la siguiente.
 
 `domain` es cálculo puro, sin base de datos ni red: de `infra` solo usa la normalización de texto, y el test también controla eso.
 
@@ -67,16 +75,14 @@ El orden del medio puede ajustarse al mover el código.
 
 ## Qué falta
 
-Quedan 12 imports hacia arriba, listados en `KNOWN_UPWARD` (`tests/test_layers.py`):
+Quedan 3 imports hacia arriba, listados en `KNOWN_UPWARD` (`tests/test_layers.py`), todos de `odoo` a `padron`:
 
-| Import | Cantidad | Cómo sale |
-|--------|----------|-----------|
-| `persistence` → `odoo.env` | 4 | Recibir el perfil o la plantilla por argumento. |
-| `persistence` → `odoo.catalog`, `odoo.purchase_matching`, `padron` | 4 | `saved_row_remap` coordina catálogo y OC: va en `core`. `template_sheet_memory` recibe por argumento lo que usa de `concept_ai`. |
-| `odoo` → `padron.fiscal` | 3 | Recibir los impuestos por argumento o bajar el catálogo de impuestos a `odoo`. |
-| `persistence` → `core.load_session` | 1 | `load_process_rows` pasa a `core`. |
+| Import | Cómo sale |
+|--------|-----------|
+| `odoo/import_/taxes.py` y `odoo/request_context.py` → `padron.fiscal.taxes` | Bajar el catálogo de impuestos a `odoo`, o recibirlo por argumento. |
+| `odoo/catalog_resolve.py` → `padron.fiscal.postgres` | Recibir la búsqueda por argumento. |
 
-`domain` ya está hecho (sacó 11). Sigue `persistence`, que tiene 9 de los 12. En cada paso, comparar la salida vieja y la nueva con los mismos datos.
+`domain` y `persistence` ya están hechos (sacaron 11 y 9). En cada paso, comparar la salida vieja y la nueva con los mismos datos.
 
 ## Si el test falla
 

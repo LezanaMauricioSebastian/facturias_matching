@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rapidfuzz import fuzz
 
-from facturia_matching.infra.normalization import normalize
+from facturia_matching.infra.normalization import normalize, resolve_from_list
 
 DecisionKey = Tuple[int, str]
 
@@ -77,7 +77,6 @@ def dominant_from_history(
     allowed: Sequence[str],
 ) -> str:
     """Valor más usado de esta columna para ese proveedor, si está en la lista."""
-    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
     from facturia_matching.padron.excel.excel import company_key
 
     prov_q = company_key(proveedor) or normalize(proveedor).upper()
@@ -102,7 +101,7 @@ def dominant_from_history(
         raw = _value_from_record(record, keys)
         if not raw:
             continue
-        canon = _resolve_from_list(raw, list(allowed)) if allowed else raw
+        canon = resolve_from_list(raw, list(allowed)) if allowed else raw
         if allowed and not canon:
             continue
         label = canon or raw
@@ -185,9 +184,7 @@ def fuzzy_lookup_value(
     piped = pipeline_suggestion(col, header_excel, line_excel)
     if not piped:
         return ""
-    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
-
-    resolved = _resolve_from_list(piped, list(options)) or ""
+    resolved = resolve_from_list(piped, list(options)) or ""
     kept = _keep(resolved)
     if role == "proveedor" and resolved and not kept:
         _log_proveedor_drop(raw, resolved, "pipeline")
@@ -227,7 +224,6 @@ def suggest_lookup_columns(
     from facturia_matching.padron.excel.concept_ai import (
         _call_deepseek,
         _parse_json_array,
-        _resolve_from_list,
         is_concept_ai_enabled,
     )
 
@@ -259,7 +255,7 @@ def suggest_lookup_columns(
                     options = opts
                     break
         answer = str(obj.get("valor") or obj.get("value") or "")
-        value = _resolve_from_list(answer, options)
+        value = resolve_from_list(answer, options)
         if not value and options:
             value = _snap_listed_value(answer, options)
         if name and value:
@@ -768,9 +764,7 @@ def _apply_ai_picks(
         # La celda solo puede mostrar un valor de ESTA lista. «Bebidas» o
         # «Insumos» son conceptos: si llegaron acá, se ajustan a la categoría.
         if options and value:
-            from facturia_matching.padron.excel.concept_ai import _resolve_from_list
-
-            if not _resolve_from_list(value, options):
+            if not resolve_from_list(value, options):
                 value = _snap_listed_value(value, options) or (
                     closest_proveedor_option(query, options)
                     if str(query or "").strip()

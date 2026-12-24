@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from facturia_matching.infra.cache import TtlCache
-from facturia_matching.odoo.env import get_conversion_template_id
 from facturia_matching.persistence.product_label_memory import (
     DEFAULT_CONVERSION_LIMIT,
     fetch_recent_conversion_row_lists,
@@ -193,25 +192,28 @@ def invalidate_header_index_cache(
     *,
     template_id: Optional[int] = None,
 ) -> None:
-    """Invalida cache. Sin args → todo; con company_id → esa empresa (y template)."""
+    """Invalida cache. Sin args → todo; con company_id → esa empresa (y template, si viene)."""
     if company_id is None:
         _cache.clear()
         return
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
-    _cache.discard(lambda key: key == (int(company_id), tid))
+    cid = int(company_id)
+    if template_id is None:
+        _cache.discard(lambda key: key[0] == cid)
+        return
+    _cache.discard(lambda key: key == (cid, int(template_id)))
 
 
 def build_header_index_for_company(
     company_id: Optional[int],
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
     limit: int = DEFAULT_CONVERSION_LIMIT,
     use_cache: bool = True,
 ) -> HeaderIndex:
     """Arma índice desde conversiones recientes. Cache por (company, template)."""
     if company_id is None:
         return {}
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    tid = int(template_id)
     cache_key = (int(company_id), tid)
 
     if use_cache:

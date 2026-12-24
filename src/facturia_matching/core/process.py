@@ -22,7 +22,7 @@ from facturia_matching.odoo.catalog import (
     ensure_catalog_partners_for_cuits,
     get_catalog,
 )
-from facturia_matching.odoo.env import supports_rubro_field
+from facturia_matching.odoo.env import get_conversion_template_id, supports_rubro_field
 from facturia_matching.padron.fiscal.postgres import match_proveedor
 from facturia_matching.padron.fiscal.taxes import (
     PadronTaxMatchCache,
@@ -187,7 +187,9 @@ def parse_process_json(
                 build_header_index_for_company,
             )
 
-            header_index = build_header_index_for_company(company_id)
+            header_index = build_header_index_for_company(
+                company_id, template_id=get_conversion_template_id()
+            )
         except Exception as e:
             logger.warning(
                 "partner_header_memory: índice no disponible company_id=%s: %s",
