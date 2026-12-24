@@ -650,30 +650,15 @@ select.selectLoading {
   flex: 0 0 auto;
   overflow-x: auto;
   overflow-y: hidden;
-  height: 14px;
+  height: 18px;
   margin-top: 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f1f5f9;
-  scrollbar-width: thin;
-  scrollbar-color: #64748b #e2e8f0;
+  background: #e2e8f0;
 }
 
 .tableHScroll[hidden] {
   display: none !important;
-}
-
-.tableHScroll::-webkit-scrollbar {
-  height: 12px;
-}
-
-.tableHScroll::-webkit-scrollbar-thumb {
-  background: #64748b;
-  border-radius: 999px;
-}
-
-.tableHScroll::-webkit-scrollbar-track {
-  background: #e2e8f0;
 }
 
 .tableHScrollInner {
@@ -1389,6 +1374,49 @@ td.chromeHeaderBlank {
   display: none;
   height: 0;
   width: 0;
+}
+
+/* Barras horizontales bien visibles: la fija de Odoo y la de cada comprobante en Miguitas
+   (que no tiene barra fija). Chrome ignora ::-webkit-scrollbar si hay scrollbar-width/color. */
+.miguitasLineMount,
+.miguitasItemsMount {
+  scrollbar-width: auto;
+}
+
+.tableHScroll::-webkit-scrollbar,
+.miguitasLineMount::-webkit-scrollbar,
+.miguitasItemsMount::-webkit-scrollbar {
+  display: block;
+  height: 16px;
+}
+
+.tableHScroll::-webkit-scrollbar-track,
+.miguitasLineMount::-webkit-scrollbar-track,
+.miguitasItemsMount::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+
+.tableHScroll::-webkit-scrollbar-thumb,
+.miguitasLineMount::-webkit-scrollbar-thumb,
+.miguitasItemsMount::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border: 2px solid #e2e8f0;
+  border-radius: 999px;
+}
+
+.tableHScroll::-webkit-scrollbar-thumb:hover,
+.miguitasLineMount::-webkit-scrollbar-thumb:hover,
+.miguitasItemsMount::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .tableHScroll,
+  .miguitasLineMount,
+  .miguitasItemsMount {
+    scrollbar-color: #64748b #e2e8f0;
+  }
 }
 
 .comprobanteTableMount--unified table,

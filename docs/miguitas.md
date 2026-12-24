@@ -181,6 +181,7 @@ Las credenciales se compartieron por chat: conviene pedir al cliente que las rot
 | FacturIA no marca el import como completado | Faltan `import_id`/`token` en la URL del iframe, o el webhook falló (ver `facturia_webhook` en la respuesta) |
 | `422` al importar | Algún campo requerido faltó o los importes no cierran (ver `errors[].detail`) |
 | Fecha de emisión muy lejana en facturas existentes | Datos de prueba del cliente; el dedupe usa la fecha real del comprobante |
+| No se ve la barra para mover un comprobante de izquierda a derecha | `.comprobanteTableMount` la oculta (Odoo usa `#tableHScroll`); `.miguitasLineMount` / `.miguitasItemsMount` la vuelven a mostrar en `styles.css`, después de esa regla |
 
 ## Qué no hace
 
