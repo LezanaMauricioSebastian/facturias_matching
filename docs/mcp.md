@@ -293,7 +293,7 @@ facturia-mcp
 | `mcp/tools_miguitas.py` | `preview_miguitas` / `import_miguitas` (llaman `/api/miguitas/*` en proceso) |
 | `mcp/tools_holistor.py` | `export_holistor_asientos` (atajo sin preview) |
 | `mcp/tools_search.py` | Salud Odoo y búsqueda de proveedor, producto y cuenta |
-| `mcp/session_company.py` | Empresa de la sesión y mapa a perfil Odoo |
+| `mcp/session_company.py` | Empresa de la sesión, su formato de números y mapa a perfil Odoo |
 | `mcp/api_client.py` | HTTP al matching UI (proceso, Odoo, CSV, Sheets, Holistor). Con base `127.0.0.1` / `localhost`, esas llamadas van en proceso y no se llama a sí mismo |
 | `mcp/facturia_client.py` | HTTP a FacturIA (`POST /api/process`, `POST /api/process/arca`, `GET /api/process`, `erp-import/init`) |
 | `mcp/upload_routes.py` | Página de subida que abre `prepare_invoice_upload` |

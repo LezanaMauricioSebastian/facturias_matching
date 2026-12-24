@@ -78,16 +78,3 @@ def load_company_number_format(company_id: Any) -> Dict[str, str]:
 
     _cache.set(cid, dict(fmt))
     return dict(fmt)
-
-
-def session_company_number_format() -> Dict[str, str]:
-    """Formato de la empresa de la sesión MCP. Sin sesión: default FacturIA."""
-    try:
-        from facturia_matching.mcp.auth_context import facturia_cookie_header
-        from facturia_matching.mcp.session_company import session_company_id
-
-        if not facturia_cookie_header():
-            return dict(DEFAULT_NUMBER_FORMAT)
-        return load_company_number_format(session_company_id())
-    except Exception:
-        return dict(DEFAULT_NUMBER_FORMAT)

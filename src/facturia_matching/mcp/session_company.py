@@ -35,6 +35,20 @@ def session_company_id() -> Optional[str]:
     return text or None
 
 
+def session_company_number_format() -> Dict[str, str]:
+    """Formato de números de la empresa de la sesión. Sin sesión: default FacturIA."""
+    from facturia_matching.core.number_format import DEFAULT_NUMBER_FORMAT
+    from facturia_matching.mcp.auth_context import facturia_cookie_header
+    from facturia_matching.persistence.number_format_settings import load_company_number_format
+
+    try:
+        if not facturia_cookie_header():
+            return dict(DEFAULT_NUMBER_FORMAT)
+        return load_company_number_format(session_company_id())
+    except Exception:
+        return dict(DEFAULT_NUMBER_FORMAT)
+
+
 def company_label(profile: Optional[str], empresa: Optional[str]) -> str:
     names = {"default": "Dinner", "aliare": "Aliare", "sudata": "Sudata"}
     name = names.get(str(profile or "").strip(), str(profile or "").strip() or "Odoo")

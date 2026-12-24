@@ -350,10 +350,8 @@ def tool_export_holistor_asientos(
     )
     payload = build_preview_payload(result)
     from facturia_matching.padron.holistor.asientos_export import apply_preview_number_format
-    from facturia_matching.persistence.number_format_settings import (
-        load_company_number_format,
-        session_company_number_format,
-    )
+    from facturia_matching.mcp.session_company import session_company_number_format
+    from facturia_matching.persistence.number_format_settings import load_company_number_format
 
     company_for_fmt = cid or _optional_session_company_int()
     number_fmt = (
