@@ -1,4 +1,4 @@
-"""Catálogo account.tax e resolución de IVA. El padrón PG queda en taxes.py."""
+"""Catálogo account.tax y resolución de IVA. El padrón PG queda en padron/fiscal/taxes.py."""
 
 from __future__ import annotations
 

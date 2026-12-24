@@ -14,7 +14,7 @@ from facturia_matching.core.constants import (
     output_headers_for_profile,
 )
 from facturia_matching.domain.iva_options import IVA_OPTIONS
-from facturia_matching.odoo.catalog import get_catalog
+from facturia_matching.core.catalog import get_catalog
 from facturia_matching.padron.fiscal.postgres import (
     detect_line_label_column,
     detect_padron_fields,
@@ -91,7 +91,7 @@ def otros_impuestos_options_from_odoo() -> Optional[List[str]]:
     traducción ES para nombres EN tipo Internal taxes → Impuestos internos).
     Orden alfabético.
     """
-    from facturia_matching.padron.fiscal.taxes import (
+    from facturia_matching.odoo.tax_catalog import (
         display_otros_impuesto_label,
         get_tax_name_by_id,
     )

@@ -9,15 +9,14 @@ from facturia_matching.odoo.import_ import (
     group_rows_into_invoices,
 )
 from facturia_matching.odoo.request_context import odoo_profile_context
-from facturia_matching.padron.fiscal.taxes import (
-    build_csv_tax_ids_dot_id,
-    clear_tax_padron_cache,
+from facturia_matching.odoo.row_tax_ids import build_csv_tax_ids_dot_id, tax_id_for_csv_export
+from facturia_matching.odoo.tax_catalog import (
     _build_iva_semantics_from_taxes,
     iva_pct_from_tax_id,
     resolve_iva_tax_id_for_pct,
     resolve_tax_label_to_id,
-    tax_id_for_csv_export,
 )
+from facturia_matching.padron.fiscal.taxes import clear_tax_padron_cache
 
 DINNER_IVA_TAXES = [
     {"id": 55, "name": "IVA No Corresp", "amount": 0.0},
@@ -84,29 +83,29 @@ class TestIvaTaxResolve(unittest.TestCase):
         clear_tax_padron_cache()
 
     def test_dinner_21_maps_to_63(self):
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=DINNER_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=DINNER_IVA_TAXES):
             self.assertEqual(resolve_iva_tax_id_for_pct("21"), 63)
             self.assertEqual(tax_id_for_csv_export({"iva_pct": "21"}), "63")
 
     def test_aliare_21_maps_to_65_not_63(self):
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             self.assertEqual(resolve_iva_tax_id_for_pct("21"), 65)
             self.assertEqual(tax_id_for_csv_export({"iva_pct": "21"}), "65")
 
     def test_aliare_10_5_maps_to_63(self):
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             self.assertEqual(resolve_iva_tax_id_for_pct("10,5"), 63)
             self.assertEqual(resolve_iva_tax_id_for_pct("10.5"), 63)
 
     def test_legacy_fallback_without_odoo(self):
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=[]):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=[]):
             self.assertEqual(resolve_iva_tax_id_for_pct("21"), 63)
             self.assertEqual(resolve_iva_tax_id_for_pct("10,5"), 61)
 
     def test_sudata_english_names_21_maps_to_65_not_63(self):
         """Testing Elias 13/8: Sudata devuelve 'VAT 21%' y llegaba IVA 10,5% (id 63 Dinner)."""
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=SUDATA_IVA_TAXES,
         ):
             self.assertEqual(resolve_iva_tax_id_for_pct("21"), 65)
@@ -116,7 +115,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_sudata_english_zero_rate_labels(self):
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=SUDATA_IVA_TAXES,
         ):
             self.assertEqual(resolve_iva_tax_id_for_pct("IVA Exento"), 59)
@@ -125,7 +124,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_sudata_english_names_give_iva_pct_semantics(self):
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=SUDATA_IVA_TAXES,
         ):
             self.assertEqual(iva_pct_from_tax_id(65), "21")
@@ -134,7 +133,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_no_dinner_fallback_when_profile_is_not_default(self):
         """Sin catálogo del tenant es mejor no mandar impuesto que mandar el de Dinner."""
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=[]):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=[]):
             with odoo_profile_context("sudata"):
                 self.assertIsNone(resolve_iva_tax_id_for_pct("21"))
                 self.assertIsNone(resolve_iva_tax_id_for_pct("IVA Exento"))
@@ -143,7 +142,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_sudata_english_percepcion_labels_resolve(self):
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            "facturia_matching.odoo.tax_catalog.get_tax_name_by_id",
             return_value=SUDATA_TAX_NAMES,
         ):
             self.assertEqual(resolve_tax_label_to_id("Percepción IVA Sufrida"), 72)
@@ -154,7 +153,7 @@ class TestIvaTaxResolve(unittest.TestCase):
     def test_saved_english_labels_resolve_against_spanish_catalog(self):
         """Conversiones guardadas con el catálogo en inglés siguen resolviendo tras pasar a es_419."""
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            "facturia_matching.odoo.tax_catalog.get_tax_name_by_id",
             return_value=SUDATA_TAX_NAMES_ES,
         ):
             self.assertEqual(resolve_tax_label_to_id("Perc VAT"), 72)
@@ -174,7 +173,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             )
         ]
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=spanish_taxes,
         ):
             self.assertEqual(resolve_iva_tax_id_for_pct("21"), 65)
@@ -182,8 +181,8 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_padron_primary_remaps_dinner_27_on_aliare(self):
         dinner_semantics = _build_iva_semantics_from_taxes(DINNER_IVA_TAXES)
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
-            "facturia_matching.padron.fiscal.tax_catalog._padron_source_iva_semantics_by_id",
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
+            "facturia_matching.odoo.tax_catalog._padron_source_iva_semantics_by_id",
             return_value=dinner_semantics,
         ):
             row = {"_padron_tax_id_primary": "65"}
@@ -191,8 +190,8 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_padron_primary_remaps_dinner_id_on_aliare(self):
         dinner_semantics = _build_iva_semantics_from_taxes(DINNER_IVA_TAXES)
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
-            "facturia_matching.padron.fiscal.tax_catalog._padron_source_iva_semantics_by_id",
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
+            "facturia_matching.odoo.tax_catalog._padron_source_iva_semantics_by_id",
             return_value=dinner_semantics,
         ):
             row = {"_padron_tax_id_primary": "63"}
@@ -205,12 +204,12 @@ class TestIvaTaxResolve(unittest.TestCase):
         self.assertEqual(semantics[67], "27")
 
     def test_iva_pct_wins_over_padron_primary(self):
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             row = {"iva_pct": "21", "_padron_tax_id_primary": "63"}
             self.assertEqual(tax_id_for_csv_export(row), "65")
 
     def test_iva_pct_requires_line_tax(self):
-        from facturia_matching.padron.fiscal.taxes import iva_pct_requires_line_tax
+        from facturia_matching.odoo.tax_catalog import iva_pct_requires_line_tax
 
         self.assertTrue(iva_pct_requires_line_tax("IVA Exento"))
         self.assertTrue(iva_pct_requires_line_tax("IVA No Gravado"))
@@ -225,7 +224,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "100",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=DINNER_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=DINNER_IVA_TAXES):
             groups = [propagate_invoice_headers(g) for g in group_rows_into_invoices([row])]
             group = groups[0]
             tax_ids = _tax_ids_for_odoo_line(group[0], group)
@@ -239,7 +238,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "272644.68",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             groups = [propagate_invoice_headers(g) for g in group_rows_into_invoices([row])]
             group = groups[0]
             tax_ids = _tax_ids_for_odoo_line(group[0], group)
@@ -263,8 +262,8 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "272644.68",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
-            "facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=101
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES), patch(
+            "facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", return_value=101
         ), patch(
             "facturia_matching.odoo.import_.taxes.is_iva_tax_id",
             side_effect=lambda tid: int(tid) in {55, 57, 59, 61, 63, 65, 67},
@@ -291,7 +290,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "272644.68",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             groups = [propagate_invoice_headers(g) for g in group_rows_into_invoices([row])]
             group = groups[0]
             reconcile_fac_iva_for_import(group)
@@ -311,7 +310,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "272644.68",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             groups = [propagate_invoice_headers(g) for g in group_rows_into_invoices([row])]
             group = groups[0]
             reconcile_fac_iva_for_import(group)
@@ -335,7 +334,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/quantity": "1",
         }
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=SUDATA_IVA_TAXES,
         ):
             group = propagate_invoice_headers(group_rows_into_invoices([row])[0])
@@ -354,7 +353,7 @@ class TestIvaTaxResolve(unittest.TestCase):
             "invoice_line_ids/price_unit": "272644.68",
             "invoice_line_ids/quantity": "1",
         }
-        with patch("facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
+        with patch("facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes", return_value=ALIARE_IVA_TAXES):
             groups = [propagate_invoice_headers(g) for g in group_rows_into_invoices([row])]
             group = groups[0]
             amounts = collect_expected_tax_amounts_from_group(group)

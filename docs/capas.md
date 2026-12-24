@@ -1,10 +1,10 @@
 # Capas y dirección de los imports
 
-Quién puede importar a quién, cómo está hoy y a dónde va. Qué hace cada paquete: [arquitectura.md](arquitectura.md).
+Quién puede importar a quién y cómo se controla. Qué hace cada paquete: [arquitectura.md](arquitectura.md).
 
 **Regla:** un paquete usa los de abajo, nunca los de arriba. La controla `tests/test_layers.py` en cada push. También cuentan los imports dentro de funciones: esconden el ciclo, no lo sacan.
 
-## Hoy
+## El gráfico
 
 ```
      Navegador (static/js)      Claude / ChatGPT
@@ -16,19 +16,19 @@ Quién puede importar a quién, cómo está hoy y a dónde va. Qué hace cada pa
             ├──────────────┬──────────┘
             ▼              ▼
      ┌──────────┐    ┌───────────┐
-     │ miguitas │ ─► │   core    │
+     │ miguitas │ ─► │   core    │  carga un proceso y coordina lo de abajo
      └──────────┘    └─────┬─────┘
                            ▼
                      ┌───────────┐
-                     │  padron   │ ◄─┐
-                     └─────┬─────┘   │  3 imports al revés:
-                           ▼         │  los únicos que quedan
-                     ┌───────────┐   │
-                     │   odoo    │ ──┘
+                     │  padron   │  proveedores, impuestos, Excel, Holistor
                      └─────┬─────┘
                            ▼
                      ┌───────────┐
-                     │persistence│
+                     │   odoo    │  catálogo, órdenes de compra, import
+                     └─────┬─────┘
+                           ▼
+                     ┌───────────┐
+                     │persistence│  conversiones guardadas, memoria aprendida
                      └─────┬─────┘
                            ▼
                      ┌───────────┐
@@ -46,46 +46,11 @@ Cada capa puede usar cualquiera de las de abajo, no solo la siguiente.
 
 Fuera del dibujo, por chicos: `facturia` (puente con la app FacturIA, entre `persistence` y `odoo`) y `export` (CSV, a la altura de `miguitas`).
 
-## Objetivo
+## Cómo se llegó
 
-Todas las flechas hacia abajo:
-
-```
-          api  ◄───────────  mcp
-           │                  │
-           ├─► miguitas ─┐    │
-           ▼             ▼    ▼
-     ┌─────────────────────────────┐
-     │ core: carga un proceso y    │
-     │ coordina todo lo de abajo   │
-     └──────────────┬──────────────┘
-                    ▼
-                 padron          proveedores, impuestos, Excel, Holistor
-                    ▼
-                  odoo           catálogo, órdenes de compra, import
-                    ▼
-               persistence       conversiones guardadas, memoria aprendida
-                    ▼
-                 domain          montos, reglas de impuestos, formato de números
-                    ▼
-                  infra          settings, cache, bases de datos
-```
-
-El orden del medio puede ajustarse al mover el código.
-
-## Qué falta
-
-Quedan 3 imports hacia arriba, listados en `KNOWN_UPWARD` (`tests/test_layers.py`), todos de `odoo` a `padron`:
-
-| Import | Cómo sale |
-|--------|-----------|
-| `odoo/import_/taxes.py` y `odoo/request_context.py` → `padron.fiscal.taxes` | Bajar el catálogo de impuestos a `odoo`, o recibirlo por argumento. |
-| `odoo/catalog_resolve.py` → `padron.fiscal.postgres` | Recibir la búsqueda por argumento. |
-
-`domain` y `persistence` ya están hechos (sacaron 11 y 9). En cada paso, comparar la salida vieja y la nueva con los mismos datos.
+Había 23 imports hacia arriba. Salieron en tres pasos: `domain` (11), `persistence` (9) y `odoo` → `padron` (3). Ya no quedan excepciones: el test falla con cualquiera.
 
 ## Si el test falla
 
-- **Import nuevo hacia arriba:** pasar el dato por argumento, o mover la función a la capa que la usa. No agregarlo a `KNOWN_UPWARD`.
-- **Sobra una entrada en `KNOWN_UPWARD`:** se arregló un import; borrar la línea.
+- **Import hacia arriba:** pasar el dato (o la función) por argumento, o mover el código a la capa que lo usa. Ejemplo: `odoo.catalog.get_catalog` recibe `rubro_fallback`, y `core/catalog.py` le pasa el del padrón.
 - **Paquete sin capa:** agregarlo a `LAYERS` y a este documento.

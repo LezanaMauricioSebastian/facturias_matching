@@ -72,7 +72,7 @@ class TestOdooImport(unittest.TestCase):
             },
             {"iva_pct": "0", "invoice_line_ids/name": "B", "invoice_line_ids/price_unit": "50"},
         ]
-        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=27):
+        with patch("facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", return_value=27):
             line_a = _tax_ids_for_odoo_line(group[0], group)
             line_b = _tax_ids_for_odoo_line(group[1], group)
         self.assertEqual(line_a, [63, 27])
@@ -111,7 +111,7 @@ class TestOdooImport(unittest.TestCase):
                 "Percepción IVA Sufrida": 103,
             }.get(label)
 
-        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", side_effect=_resolve):
+        with patch("facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", side_effect=_resolve):
             first = _tax_ids_for_odoo_line(group[0], group)
             second = _tax_ids_for_odoo_line(group[1], group)
             third = _tax_ids_for_odoo_line(group[2], group)
@@ -165,14 +165,11 @@ class TestOdooImport(unittest.TestCase):
         def _is_iva(tid):
             return int(tid) == 63
 
-        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", side_effect=_resolve), patch(
+        with patch("facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", side_effect=_resolve), patch(
             "facturia_matching.odoo.import_.taxes.is_iva_tax_id",
             side_effect=_is_iva,
         ), patch(
-            "facturia_matching.padron.fiscal.taxes.is_iva_tax_id",
-            side_effect=_is_iva,
-        ), patch(
-            "facturia_matching.padron.fiscal.taxes.tax_id_for_csv_export",
+            "facturia_matching.odoo.row_tax_ids.tax_id_for_csv_export",
             return_value="63",
         ):
             updates, warnings = plan_line_tax_updates(product_lines, group)
@@ -194,7 +191,7 @@ class TestOdooImport(unittest.TestCase):
             {"iva_pct": "0", "invoice_line_ids/name": "B", "invoice_line_ids/price_unit": "50"},
         ]
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_purchase_iva_taxes",
+            "facturia_matching.odoo.tax_catalog.get_purchase_iva_taxes",
             return_value=[
                 {"id": 59, "name": "IVA Exen", "amount": 0.0},
                 {"id": 63, "name": "IVA 21%", "amount": 21.0},
@@ -265,11 +262,11 @@ class TestOdooImport(unittest.TestCase):
             }
         ]
         with patch(
-            "facturia_matching.padron.fiscal.taxes.resolve_iva_tax_id_for_pct",
+            "facturia_matching.odoo.row_tax_ids.resolve_iva_tax_id_for_pct",
             return_value=65,
         ):
-            with patch("facturia_matching.padron.fiscal.taxes.is_iva_tax_id", return_value=True):
-                with patch("facturia_matching.padron.fiscal.taxes.tax_id_for_csv_export", return_value="65"):
+            with patch("facturia_matching.odoo.import_.taxes.is_iva_tax_id", return_value=True):
+                with patch("facturia_matching.odoo.row_tax_ids.tax_id_for_csv_export", return_value="65"):
                     cfg = get_odoo_import_config()
                     groups, _ = _prepare_rows_for_import(cfg, rows)
                     amounts = collect_expected_tax_amounts_from_group(groups[0])
@@ -511,7 +508,7 @@ class TestOdooImport(unittest.TestCase):
                 "invoice_line_ids/price_unit": "10000",
             },
         ]
-        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=1):
+        with patch("facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", return_value=1):
             first_line = _tax_ids_for_odoo_line(group[1], group)
         self.assertEqual(first_line, [1])
 
@@ -535,7 +532,7 @@ class TestOdooImport(unittest.TestCase):
             {"id": 10, "name": "Producto", "tax_ids": []},
             {"id": 11, "name": "Otro", "tax_ids": [1]},
         ]
-        with patch("facturia_matching.padron.fiscal.taxes.resolve_tax_label_to_id", return_value=1):
+        with patch("facturia_matching.odoo.row_tax_ids.resolve_tax_label_to_id", return_value=1):
             updates, warnings = plan_line_tax_updates(product_lines, rows)
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0]["line_id"], 10)

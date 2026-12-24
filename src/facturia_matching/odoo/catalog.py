@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
 from facturia_matching.infra.cache import registered_cache
@@ -29,7 +29,6 @@ from facturia_matching.odoo.catalog_resolve import (
     build_name_to_id_map,
     _digits_only,
     _catalog_id_value,
-    _padron_rubro_options,
     build_doc_type_label_map,
     build_partner_cuit_to_id,
     resolve_partner_id,  # noqa: F401 (re-export)
@@ -46,6 +45,9 @@ from facturia_matching.odoo.catalog_resolve import (
 
 
 DOC_TYPE_LABELS = ("FACTURAS A", "FACTURAS B", "FACTURAS C", "OC-X")
+
+# Rubros a usar si Odoo no tiene el modelo x_rubros.
+RubroFallback = Callable[[], List[Dict[str, Any]]]
 
 _cache_by_profile: Dict[str, Dict[str, Any]] = {}
 # Single-flight: bootstrap ∥ proceso no deben cold-fetch el mismo perfil a la vez.
@@ -65,7 +67,9 @@ def _catalog_fetch_lock(profile: str) -> threading.Lock:
         return lock
 
 
-def _schedule_catalog_background_refresh(profile: str, config: Dict[str, Any]) -> None:
+def _schedule_catalog_background_refresh(
+    profile: str, config: Dict[str, Any], rubro_fallback: RubroFallback
+) -> None:
     """Tras TTL: devolver cache stale y refrescar sin bloquear el request."""
     with _bg_refresh_guard:
         if _bg_refresh_inflight.get(profile):
@@ -78,7 +82,7 @@ def _schedule_catalog_background_refresh(profile: str, config: Dict[str, Any]) -
         try:
             with _catalog_fetch_lock(profile):
                 try:
-                    raw = _fetch_catalog_raw(config, profile)
+                    raw = _fetch_catalog_raw(config, profile, rubro_fallback)
                 except Exception as e:
                     logger.warning(
                         "Refresh background catálogo Odoo (%s) falló: %s", profile, e
@@ -181,7 +185,9 @@ def _fetch_partners_for_catalog(config: Dict[str, Any], profile: str) -> List[Di
     return partners or []
 
 
-def _fetch_rubros_for_catalog(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _fetch_rubros_for_catalog(
+    config: Dict[str, Any], rubro_fallback: RubroFallback
+) -> List[Dict[str, Any]]:
     rubros: List[Dict[str, Any]] = []
     if not supports_rubro_field():
         return rubros
@@ -206,7 +212,10 @@ def _fetch_rubros_for_catalog(config: Dict[str, Any]) -> List[Dict[str, Any]]:
     except Exception:
         pass
     if not rubros:
-        rubros = _padron_rubro_options()
+        try:
+            rubros = rubro_fallback()
+        except Exception:
+            rubros = []
         if rubros:
             logger.info(
                 "Rubros: usando padrón Postgres (%d); instalá facturia_x_rubros en Odoo para IDs reales.",
@@ -215,7 +224,9 @@ def _fetch_rubros_for_catalog(config: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rubros
 
 
-def _fetch_catalog_raw(config: Dict[str, Any], profile: str) -> Dict[str, List[Dict[str, Any]]]:
+def _fetch_catalog_raw(
+    config: Dict[str, Any], profile: str, rubro_fallback: RubroFallback
+) -> Dict[str, List[Dict[str, Any]]]:
     # Paralelizar RPCs independientes. Un ContextVar Context no se puede
     # ctx.run() en paralelo desde varios threads (RuntimeError: already entered);
     # copiar el contexto *por* submit.
@@ -266,7 +277,7 @@ def _fetch_catalog_raw(config: Dict[str, Any], profile: str) -> Dict[str, List[D
         fut_products = _submit(pool, _products)
         fut_docs = _submit(pool, _doc_types)
         # Rubros: retries de modelo; en paralelo con el resto pero un solo worker.
-        fut_rubros = _submit(pool, _fetch_rubros_for_catalog, config)
+        fut_rubros = _submit(pool, _fetch_rubros_for_catalog, config, rubro_fallback)
 
         journals = fut_journals.result()
         partners = fut_partners.result()
@@ -439,9 +450,14 @@ def _build_catalog_from_raw(raw: Dict[str, List[Dict[str, Any]]]) -> Dict[str, A
     }
 
 
-def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], bool]:
+def get_catalog(
+    force: bool = False,
+    profile: Optional[str] = None,
+    *,
+    rubro_fallback: RubroFallback,
+) -> Tuple[Optional[Dict[str, Any]], bool]:
     """
-    Retorna (catalog, from_odoo).
+    Retorna (catalog, from_odoo). El resto de la app usa ``core.catalog.get_catalog``.
     catalog incluye listas + mapas name->id + proveedores_cuit_map por partner id.
 
     Cache en memoria (TTL). Fast-path **sin RPC a Odoo** si el cache está fresco
@@ -472,7 +488,7 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
     # Stale: servir ya; refresh sin bloquear (uid local, sin probe).
     if cached is not None:
         if get_odoo_uid_from_config(config) is not None:
-            _schedule_catalog_background_refresh(profile, config)
+            _schedule_catalog_background_refresh(profile, config, rubro_fallback)
         return cached, True
 
     if get_odoo_uid_from_config(config) is None:
@@ -498,11 +514,11 @@ def get_catalog(force: bool = False, profile: Optional[str] = None) -> Tuple[Opt
         if cached is not None:
             # Otro thread llenó el cache mientras esperábamos el lock.
             if age >= ODOO_CATALOG_CACHE_TTL:
-                _schedule_catalog_background_refresh(profile, config)
+                _schedule_catalog_background_refresh(profile, config, rubro_fallback)
             return cached, True
 
         try:
-            raw = _fetch_catalog_raw(config, profile)
+            raw = _fetch_catalog_raw(config, profile, rubro_fallback)
         except Exception as e:
             logger.warning("No se pudo cargar catálogo Odoo: %s", e)
             return None, False

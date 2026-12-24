@@ -37,7 +37,7 @@ Función central en `taxes.py`. Usada en:
 
 Implementación:
 
-- `_filter_iva_tax_ids_for_row` + `iva_pct_requires_line_tax` (`padron/fiscal/taxes.py`)
+- `_filter_iva_tax_ids_for_row` + `iva_pct_requires_line_tax` (`odoo/tax_catalog.py`)
 - `_merge_header_only_non_iva_tax_ids` + `_header_only_non_iva_tax_ids` (solo filas sin producto)
 
 ### Otros impuestos por línea
@@ -137,7 +137,7 @@ Sin esto, `collect_expected_tax_amounts_from_group` podría leer montos viejos y
 Los ids en filas UI deben corresponder al **perfil activo** (`odoo_profile` en URL/request).
 
 - IVA: `resolve_iva_tax_id_for_pct`, `tax_id_for_csv_export`
-- Padrón con ids Dinner en Aliare: `PADRON_TAX_SOURCE_PROFILE` + remapeo en `padron/fiscal/taxes.py`
+- Padrón con ids Dinner en Aliare: `PADRON_TAX_SOURCE_PROFILE` + remapeo en `odoo/tax_catalog.py`
 - **Idioma del catálogo:** los nombres son traducibles. `resolve_odoo_lang` pide el primer idioma instalado (`es_AR`, si no `es_419`); con `lang` inválido Odoo devuelve el texto fuente en inglés (`VAT 21%`, `0% EXEMPT`, `Perc VAT`). La resolución acepta prefijos `IVA `/`VAT ` y alias EN de alícuotas cero; sin eso el catálogo IVA quedaba vacío y el 21 % caía al id fijo de Dinner (= 10,5 % en Sudata).
 - El fallback a ids fijos de Dinner corre **solo** con perfil `default` (`_legacy_dinner_fallback_allowed`); en otro tenant devuelve `None` en lugar de un impuesto ajeno.
 

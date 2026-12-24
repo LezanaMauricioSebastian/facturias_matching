@@ -74,6 +74,7 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` (`pip install -e
 | Archivo | Rol |
 |---------|-----|
 | `row_contract.py` | Constantes de las claves de fila (`invoice_line_ids/…`, `__fac_*`, OC, `__solo_encabezado`) y `UiRow`. `otros_impuesto_key` / `otros_impuesto_monto_key`. Espejo JS: `static/js/core/rowKeys.js`. |
+| `catalog.py` | **`get_catalog`**: el de `odoo`, con los rubros del padrón Postgres como respaldo si el tenant no tiene `x_rubros`. |
 | `load_session.py` | **`load_process_rows`**: lee el perfil del request y delega en `load_session`. Orquestación de la sesión (`profile` y `empresa` explícitos). Camino guardado y camino generado. El match de proveedor queda en el parse. En conversión guardada, `backfill_empty_header_line_amounts_from_process` completa cantidad/precio de líneas ARCA vacías sin pisar ediciones. |
 | `saved_row_remap.py` | **`remap_saved_rows_to_catalog`**: al abrir conversión guardada, actualiza IDs de producto/tipo doc/etc. si el catálogo cambió. Partner: CUIT de la factura (incluye lookup live si no está en cache). Si el `partner_id` guardado tiene otro CUIT, se reemplaza o se limpia. |
 | `process_rows.py` | **`build_process_rows`**: arma las filas sin I/O a partir de `ProcessSources` / `ExcelSources`. Se testea con fakes, sin `patch`. |
@@ -126,8 +127,7 @@ Cálculo puro, sin base de datos, red ni configuración (lo controla `tests/test
 | `excel/catalog_excel.py` | Arma el padrón estructurado desde config (URL + archivos subidos). |
 | `excel/padron_config_store.py` | JSON en `data/padrones/` (mapeo, URL, paths de upload). |
 | `excel/excel_store.py` | JSON de facturas cargadas en la UI Excel (`data/facturas_excel.json`). |
-| `fiscal/taxes.py` | Padrón fiscal PG; **`match_padron_taxes`**, **`apply_padron_taxes_to_row`** (solo slot 1 en UI; `_padron_other_tax_ids` para import); CSV. Reexporta también el catálogo. |
-| `fiscal/tax_catalog.py` | Catálogo `account.tax` e IVA: `get_tax_id_by_name`, `resolve_tax_label_to_id`, `resolve_iva_tax_id_for_pct`, `get_purchase_iva_taxes`. Reexportado por `fiscal/taxes.py`. |
+| `fiscal/taxes.py` | Padrón fiscal PG; **`match_padron_taxes`**, **`apply_padron_taxes_to_row`** (solo slot 1 en UI; `_padron_other_tax_ids` para import). |
 | `__init__.py` | Marcador. |
 
 `excel/excel_concepts.py`, `excel/gastos_history.py` y `excel/concept_ai.py` (sugerencia de concepto por IA) completan el subpaquete. Sheets está partido en `sheet_client` (auth y HTTP), `drive_xlsx` (el `.xlsx` de Drive) y `google_sheets` (pestañas y append).
@@ -142,7 +142,9 @@ La raíz de `padron/` no tiene módulos: se importa siempre desde `padron.fiscal
 |---------|-----|
 | `env.py` | Perfiles, URLs, DB name resolution, `build_odoo_*_config`, `get_conversion_template_id`, flags `is_odoo_aliare_profile`, `uses_odoo_padron_first`, idioma RPC `resolve_odoo_lang` (env → primer idioma instalado de `ODOO_LANG_CANDIDATES` → default por perfil). |
 | `catalog_create.py` | Alta Aliare: **`create_supplier_partner`** (`name`, `supplier_rank=1`, `vat` opcional) y **`create_purchase_product`** (`purchase_ok`, UM Unidades). **`supplier_partner_vals`**, **`product_create_vals`**, **`pick_unidades_uom`**. Otro perfil → `CatalogCreateError`. |
-| `catalog.py` | **`get_catalog`** (cache TTL `ODOO_CATALOG_CACHE_TTL`, default 600s): single-flight por perfil; RPCs independientes en paralelo (partners, products, journals, accounts, docs, rubros). Partners en **páginas** (ya no tope duro 20k). `invalidate_catalog_cache`. Cache **fresco** → return sin RPC (ni probe); TTL expirado → stale + refresh background; sin cache → probe + sync. `force` no bypasea TTL. Perfil **aliare** (Central Ticket): todos los contactos; union extra de `supplier_rank > 0` **solo** si el listado se truncó. Dinner/Sudata: `supplier_rank > 0` **o** `vat` cargado (proveedor de factura con rank 0). **`ensure_catalog_partners_for_cuits`**: si el CUIT de la factura no está en el cache, lookup live y merge. Reexporta `catalog_resolve`. |
+| `tax_catalog.py` | Catálogo `account.tax` e IVA: `get_tax_id_by_name`, `resolve_tax_label_to_id`, `resolve_iva_tax_id_for_pct`, `get_purchase_iva_taxes`. |
+| `row_tax_ids.py` | Ids de impuesto de una fila para CSV e import: **`build_csv_tax_ids_dot_id`**, `tax_id_for_csv_export`, `build_csv_additional_taxes`. |
+| `catalog.py` | **`get_catalog`** (recibe `rubro_fallback`; el resto de la app usa `core/catalog.py`; cache TTL `ODOO_CATALOG_CACHE_TTL`, default 600s): single-flight por perfil; RPCs independientes en paralelo (partners, products, journals, accounts, docs, rubros). Partners en **páginas** (ya no tope duro 20k). `invalidate_catalog_cache`. Cache **fresco** → return sin RPC (ni probe); TTL expirado → stale + refresh background; sin cache → probe + sync. `force` no bypasea TTL. Perfil **aliare** (Central Ticket): todos los contactos; union extra de `supplier_rank > 0` **solo** si el listado se truncó. Dinner/Sudata: `supplier_rank > 0` **o** `vat` cargado (proveedor de factura con rank 0). **`ensure_catalog_partners_for_cuits`**: si el CUIT de la factura no está en el cache, lookup live y merge. Reexporta `catalog_resolve`. |
 | `catalog_resolve.py` | Resolve (`resolve_partner_id`: CUIT primero; fuzzy de nombre **no** asigna un partner con otro CUIT) y búsqueda live (`search_partners_by_query`, `find_partner_by_cuit`, `search_products_by_query`, `search_accounts_by_query`). |
 | `request_context.py` | `contextvars` para `odoo_profile` / `empresa`. Catálogo de taxes Odoo: invalidar **solo** al cambiar profile/empresa (no en cada request). |
 | `api.py` | Conexión XML-RPC/JSON-RPC: `get_odoo_uid` (cache de uid si login es email), `odoo_search_read`, `get_active_odoo_config`, health checks, `odoo_model_field_names` / `odoo_available_fields` (campos existentes por tenant+modelo: pedir uno inexistente falla el `search_read` completo). |
@@ -227,7 +229,7 @@ Destino Miguitas Gastos (maestros por API + alta de facturas). Doc: [miguitas.md
 ```
 parse_process_json (core/process.py)
   ├── get_process (persistence/back_check)
-  ├── get_catalog (odoo/catalog)
+  ├── get_catalog (core/catalog)
   ├── match_proveedor (padron/fiscal/postgres)
   ├── apply_padron_taxes_to_row (padron/fiscal/taxes)
   └── sanitize_inflated_line_amounts (domain/comprobante_tax)

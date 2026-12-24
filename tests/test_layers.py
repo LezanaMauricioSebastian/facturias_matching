@@ -27,13 +27,6 @@ LAYERS = (
 )
 RANK = {name: i for i, row in enumerate(LAYERS) for name in row}
 
-# Imports hacia arriba que ya existían. Esta lista solo se achica: no agregar.
-KNOWN_UPWARD = {
-    ("odoo/catalog_resolve.py", "padron.fiscal.postgres"),
-    ("odoo/import_/taxes.py", "padron.fiscal.taxes"),
-    ("odoo/request_context.py", "padron.fiscal.taxes"),
-}
-
 
 def _imported_modules(tree, module_parts):
     """Módulos del proyecto que importa un archivo, como ``paquete.modulo``."""
@@ -73,11 +66,11 @@ class LayerDirectionTests(unittest.TestCase):
         packages = {p.name for p in ROOT.iterdir() if p.is_dir() and any(p.rglob("*.py"))}
         self.assertEqual(packages - set(RANK), set(), "Agregá el paquete nuevo a LAYERS")
 
-    def test_no_new_upward_imports(self):
-        new = sorted(upward_imports() - KNOWN_UPWARD)
-        detail = "\n".join(f"  {path} importa {target}" for path, target in new)
+    def test_no_upward_imports(self):
+        found = sorted(upward_imports())
+        detail = "\n".join(f"  {path} importa {target}" for path, target in found)
         self.assertEqual(
-            new, [], f"Import hacia una capa de arriba (ver docs/capas.md):\n{detail}"
+            found, [], f"Import hacia una capa de arriba (ver docs/capas.md):\n{detail}"
         )
 
     def test_domain_is_pure(self):
@@ -88,10 +81,6 @@ class LayerDirectionTests(unittest.TestCase):
             for target in _imported_modules(tree, rel.with_suffix("").parts):
                 with self.subTest(path=rel.as_posix(), target=target):
                     self.assertTrue(target.startswith("domain.") or target == "infra.normalization")
-
-    def test_known_list_has_no_leftovers(self):
-        gone = sorted(KNOWN_UPWARD - upward_imports())
-        self.assertEqual(gone, [], "Ya no existen: borralos de KNOWN_UPWARD")
 
 
 if __name__ == "__main__":

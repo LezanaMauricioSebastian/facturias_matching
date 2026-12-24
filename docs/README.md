@@ -86,7 +86,7 @@ Usuario ingresa process_number
         (CUIT de la factura; lookup live si el contacto no está en cache)
       → si no → parse_process_json() [core/process.py]
         → get_process() [MySQL]
-        → get_catalog() [odoo/catalog.py]
+        → get_catalog() [core/catalog.py → odoo/catalog.py]
         → CUIT de factura → partner (live si falta en catálogo)
         → match_proveedor() [padron/fiscal/postgres.py]
         → apply_padron_taxes_to_row() [padron/fiscal/taxes.py]
@@ -113,7 +113,7 @@ Contexto por request: `odoo/request_context.py` + `odoo/env.py`.
 
 **Importante:** los ids de `account.tax` no son portables entre tenants. En Aliare/Sudata la URL y el import deben incluir `odoo_profile` (ej. `?empresa=1&proceso=48&odoo_profile=aliare`). Ver [iva-y-import-odoo.md](iva-y-import-odoo.md).
 
-El padrón Postgres puede traer tax ids de Dinner; `PADRON_TAX_SOURCE_PROFILE` (default `default`) define el tenant fuente para remapear a ids del perfil activo (`padron/fiscal/taxes.py`).
+El padrón Postgres puede traer tax ids de Dinner; `PADRON_TAX_SOURCE_PROFILE` (default `default`) define el tenant fuente para remapear a ids del perfil activo (`odoo/tax_catalog.py`).
 
 ## Matching de producto (memoria → OC → fuzzy)
 
@@ -172,7 +172,7 @@ Guía de operador: [guia-usuario.md § Aprendizaje](guia-usuario.md#aprendizaje-
 |-----------|-----------|
 | [guia-usuario.md](guia-usuario.md) | **Guía para operadores**: URL, perfil Odoo, pie IVA, import, problemas frecuentes |
 | [arquitectura.md](arquitectura.md) | Estilo layered, canales UI/MCP, capas, destinos, deps, filas |
-| [capas.md](capas.md) | Quién puede importar a quién: gráfico actual, objetivo y qué falta |
+| [capas.md](capas.md) | Quién puede importar a quién: gráfico y regla |
 | [propuesta-arquitectura.md](propuesta-arquitectura.md) | Diagnóstico, limpieza hecha y hoja de ruta (módulos grandes, settings, caches, `core` sin I/O) |
 | [modulos-python.md](modulos-python.md) | Cada paquete y archivo `.py` del backend |
 | [modulos-frontend.md](modulos-frontend.md) | Módulos ES6 en `static/js/` |
@@ -196,7 +196,7 @@ facturia-matching-ui/
 │   ├── core/               # sesión, armado de filas, remap de IDs, columnas y opciones
 │   ├── domain/             # cálculo puro: montos, IVA, formato de números
 │   ├── padron/
-│   │   ├── fiscal/         # PG + taxes Odoo
+│   │   ├── fiscal/         # padrón PG + impuestos por proveedor
 │   │   ├── excel/          # Sheets / Pepe / entrega
 │   │   └── holistor/       # asientos resumen
 │   ├── odoo/               # XML-RPC, catálogo, import_, OC
@@ -217,7 +217,7 @@ facturia-matching-ui/
 |---------|----------------|
 | Cambiar columnas de la tabla | `core/constants.py`, `static/js/table/columns.js` |
 | Arreglar matching de proveedor | `padron/fiscal/postgres.py`, `odoo/catalog.py` |
-| Impuestos / IVA / IIBB | `padron/fiscal/taxes.py`, `domain/comprobante_tax.py`, [import-odoo/](import-odoo/README.md), [iva-y-import-odoo.md](iva-y-import-odoo.md), [guia-usuario.md](guia-usuario.md) |
+| Impuestos / IVA / IIBB | `odoo/tax_catalog.py`, `odoo/row_tax_ids.py`, `padron/fiscal/taxes.py`, `domain/comprobante_tax.py`, [import-odoo/](import-odoo/README.md), [iva-y-import-odoo.md](iva-y-import-odoo.md), [guia-usuario.md](guia-usuario.md) |
 | Import a Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | Matching de producto (Odoo) | `odoo/purchase_matching/`, [import-odoo/purchase-oc.md](import-odoo/purchase-oc.md) |
 | Miguitas Gastos (matching + alta por API) | [miguitas.md](miguitas.md), `miguitas/`, `api/route_miguitas.py` |
