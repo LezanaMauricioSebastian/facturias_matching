@@ -10,13 +10,13 @@ from facturia_matching.infra.config import (
 from facturia_matching.odoo.catalog import (
     build_partner_cuit_to_id,
     ensure_catalog_partners_for_cuits,
-    get_catalog,
     partner_vat_conflicts_with_cuit,
     resolve_account_id,
     resolve_doc_type_id,
     resolve_id_fuzzy,
     resolve_partner_id,
 )
+from facturia_matching.core.catalog import get_catalog
 from facturia_matching.odoo.env import supports_rubro_field
 from facturia_matching.padron.fiscal.postgres import match_proveedor
 from facturia_matching.odoo.purchase_matching import (

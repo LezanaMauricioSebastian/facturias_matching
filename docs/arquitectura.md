@@ -127,7 +127,7 @@ Tres subpaquetes; la raíz de `padron/` no tiene módulos propios:
 
 | Subpaquete | Rol | Doc |
 |------------|-----|-----|
-| `fiscal/` | Vista PG, padrón desde Odoo, taxes + catálogo `account.tax` | [iva-y-import-odoo.md](iva-y-import-odoo.md) |
+| `fiscal/` | Vista PG, padrón desde Odoo, impuestos por proveedor | [iva-y-import-odoo.md](iva-y-import-odoo.md) |
 | `excel/` | Sheets/CSV/XLSX, Pepe, template entrega, column suggest, Drive | [padron-excel.md](padron-excel.md) |
 | `holistor/` | Plan de cuentas + asiento resumen mensual | [holistor-asientos.md](holistor-asientos.md) |
 
@@ -135,6 +135,7 @@ Tres subpaquetes; la raíz de `padron/` no tiene módulos propios:
 
 - `env.py` / `request_context.py` / `empresa_profile.py`: perfiles y contexto por request.
 - `api.py`: XML-RPC / JSON-RPC.
+- `tax_catalog.py` / `row_tax_ids.py`: catálogo `account.tax`, y qué impuestos lleva cada fila.
 - `catalog.py` + `catalog_resolve.py` + `catalog_create.py`: catálogo cacheado, búsqueda, alta Aliare.
 - `import_/`: pipeline create/sync impuestos/OC. Ver [import-odoo/arquitectura.md](import-odoo/arquitectura.md).
 - `purchase_matching/`: OC + UM + scoring. Ver [import-odoo/purchase-matching.md](import-odoo/purchase-matching.md).
@@ -269,7 +270,7 @@ Flujo agente (preview → confirm → mismo destino): [mcp.md](mcp.md#flujo).
 | Padrón PG | `padron/fiscal/postgres.py` | `reset_padron_cache()` |
 | Padrón Odoo | `padron/fiscal/odoo.py` | `reset_padron_odoo_cache()` |
 | Impuestos padrón | `padron/fiscal/taxes.py` | `clear_tax_padron_cache()` |
-| Tax names Odoo | `padron/fiscal/tax_catalog.py` | `clear_odoo_tax_catalog_cache()` |
+| Tax names Odoo | `odoo/tax_catalog.py` | `clear_odoo_tax_catalog_cache()` |
 
 En desarrollo con `--reload`, los procesos hijos de uvicorn resetean caches al reiniciar.
 
@@ -289,7 +290,7 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 
 ### Impuestos multi-tenant
 
-- Resolución de IVA y percepciones: catálogo `account.tax` del perfil activo (`padron/fiscal/tax_catalog.py`, reexportado por `padron/fiscal/taxes.py`).
+- Resolución de IVA y percepciones: catálogo `account.tax` del perfil activo (`odoo/tax_catalog.py`).
 - Padrón Postgres con ids numéricos legacy: remapeo con `PADRON_TAX_SOURCE_PROFILE` (tenant fuente, default Dinner).
 - Import: pie del comprobante manda en header/mixed; sobreescritura de montos en líneas `display_type=tax` al final de `sync_move_taxes_from_group`. En la UI, un `iva_monto` fijo en línea no se recalcula al cambiar precio (ver [iva-y-import-odoo.md](iva-y-import-odoo.md#iva-fijo-al-cambiar-precio-o-cantidad)). Detalle en [iva-y-import-odoo.md](iva-y-import-odoo.md).
 
@@ -302,7 +303,7 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 
 ## Dependencias entre paquetes
 
-Un paquete usa los de abajo, nunca los de arriba; lo controla `tests/test_layers.py`. Gráfico actual, objetivo y excepciones: **[capas.md](capas.md)**.
+Un paquete usa los de abajo, nunca los de arriba; lo controla `tests/test_layers.py`. Gráfico: **[capas.md](capas.md)**.
 
 - Importar siempre desde el subpaquete (`padron.fiscal.taxes`, `padron.excel.google_sheets`, …). `padron/excel/__init__.py` reexporta el fuzzy match de `padron/excel/excel.py`.
 - El perfil Odoo entra por argumento en código nuevo (`load_session`); el `ContextVar` queda en el borde HTTP / MCP.

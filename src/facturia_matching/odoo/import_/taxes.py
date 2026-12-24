@@ -17,12 +17,11 @@ from facturia_matching.domain.comprobante_tax import (
     line_iva_monto,
 )
 from facturia_matching.odoo.api import odoo_execute_kw_with_config
-from facturia_matching.padron.fiscal.taxes import (
-    build_csv_tax_ids_dot_id,
+from facturia_matching.odoo.row_tax_ids import build_csv_tax_ids_dot_id, tax_id_for_csv_export
+from facturia_matching.odoo.tax_catalog import (
     is_iva_tax_id,
     iva_pct_requires_line_tax,
     resolve_tax_label_to_id,
-    tax_id_for_csv_export,
 )
 
 from facturia_matching.odoo.import_._utils import (

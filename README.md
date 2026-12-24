@@ -89,7 +89,7 @@ docs/                    # documentación técnica
 - **[Guía de usuario](docs/guia-usuario.md)** — URL, perfil Odoo, selector OC por factura, sobreescritura opcional de precio, pie IVA, import y problemas frecuentes
 - **[OC y purchase matching](docs/import-odoo/purchase-oc.md)** — botón dinámico, Sin OC, checkbox de precio, matching y pipeline
 - [Arquitectura y flujo de datos](docs/arquitectura.md)
-- [Capas e imports](docs/capas.md) — gráfico actual y objetivo
+- [Capas e imports](docs/capas.md) — gráfico y regla
 - [Propuesta de arquitectura](docs/propuesta-arquitectura.md) — hoja de ruta
 - [Módulos Python](docs/modulos-python.md)
 - [Módulos frontend](docs/modulos-frontend.md)

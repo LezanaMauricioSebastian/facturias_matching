@@ -269,6 +269,12 @@ def get_padron_cached() -> List[Dict[str, Any]]:
     return _PADRON_CACHE
 
 
+def padron_rubro_options() -> List[Dict[str, Any]]:
+    """Rubros del padrón Postgres, para cuando el tenant no tiene el modelo x_rubros."""
+    names = {normalize(r.get("rubro")).upper() for r in get_padron_cached()}
+    return [{"id": name, "name": name} for name in sorted(names) if name]
+
+
 def get_padron_fallback_cached() -> List[Dict[str, Any]]:
     global _PADRON_FALLBACK_CACHE
     if _PADRON_FALLBACK_CACHE is None:

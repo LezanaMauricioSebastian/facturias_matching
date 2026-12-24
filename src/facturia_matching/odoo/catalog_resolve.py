@@ -63,20 +63,6 @@ def _catalog_id_value(raw: Any) -> Any:
     return s
 
 
-def _padron_rubro_options() -> List[Dict[str, Any]]:
-    """Rubros del padrón Postgres cuando el tenant no tiene modelo x_rubros (p. ej. Aliare sin addon)."""
-    try:
-        from facturia_matching.padron.fiscal.postgres import get_padron_cached
-
-        padron = get_padron_cached() or []
-        names = sorted(
-            {_normalize_label(r.get("rubro")) for r in padron if _normalize_label(r.get("rubro"))}
-        )
-        return [{"id": name, "name": name} for name in names]
-    except Exception:
-        return []
-
-
 def _score_doc_type_candidate(name_u: str, code_u: str, letter: str) -> int:
     """
     Prioriza FACTURAS A/B/C clásicas (no FCE MiPyMEs, notas de crédito, tiques).

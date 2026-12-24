@@ -20,15 +20,15 @@ from facturia_matching.infra.config import (
 )
 from facturia_matching.odoo.catalog import (
     ensure_catalog_partners_for_cuits,
-    get_catalog,
 )
+from facturia_matching.core.catalog import get_catalog
 from facturia_matching.odoo.env import get_conversion_template_id, supports_rubro_field
 from facturia_matching.padron.fiscal.postgres import match_proveedor
 from facturia_matching.padron.fiscal.taxes import (
     PadronTaxMatchCache,
     apply_padron_taxes_to_row,
-    get_tax_name_by_id,
 )
+from facturia_matching.odoo.tax_catalog import get_tax_name_by_id
 from facturia_matching.core.process_rows import ExcelSources, ProcessSources, build_process_rows
 from facturia_matching.domain.comprobante_tax import (
     propagate_single_footer_iva_to_lines,

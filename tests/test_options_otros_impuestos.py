@@ -3,12 +3,12 @@ import unittest
 from unittest.mock import patch
 
 from facturia_matching.core.options import otros_impuestos_options_from_odoo
-from facturia_matching.padron.fiscal.taxes import clear_odoo_tax_catalog_cache, resolve_tax_label_to_id
+from facturia_matching.odoo.tax_catalog import clear_odoo_tax_catalog_cache, resolve_tax_label_to_id
 
 
 class TestOtrosImpuestosOptionsFromOdoo(unittest.TestCase):
     def test_returns_none_without_odoo_catalog(self):
-        with patch("facturia_matching.padron.fiscal.taxes.get_tax_name_by_id", return_value={}):
+        with patch("facturia_matching.odoo.tax_catalog.get_tax_name_by_id", return_value={}):
             self.assertIsNone(otros_impuestos_options_from_odoo())
 
     def test_lists_all_taxes_alphabetically_with_es_display(self):
@@ -22,7 +22,7 @@ class TestOtrosImpuestosOptionsFromOdoo(unittest.TestCase):
             55: "IVA No Gravado",
         }
 
-        with patch("facturia_matching.padron.fiscal.taxes.get_tax_name_by_id", return_value=name_by_id):
+        with patch("facturia_matching.odoo.tax_catalog.get_tax_name_by_id", return_value=name_by_id):
             out = otros_impuestos_options_from_odoo()
 
         self.assertEqual(
@@ -45,7 +45,7 @@ class TestOtrosImpuestosOptionsFromOdoo(unittest.TestCase):
 
     def test_dedupes_same_display_label(self):
         name_by_id = {1: "IVA 21%", 2: "iva 21%"}
-        with patch("facturia_matching.padron.fiscal.taxes.get_tax_name_by_id", return_value=name_by_id):
+        with patch("facturia_matching.odoo.tax_catalog.get_tax_name_by_id", return_value=name_by_id):
             out = otros_impuestos_options_from_odoo()
         self.assertEqual(len(out), 1)
 
@@ -61,7 +61,7 @@ class TestResolveTaxLabelAliases(unittest.TestCase):
             1: "P. IIBB CABA",
         }
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            "facturia_matching.odoo.tax_catalog.get_tax_name_by_id",
             return_value=by_id,
         ):
             clear_odoo_tax_catalog_cache()
@@ -73,7 +73,7 @@ class TestResolveTaxLabelAliases(unittest.TestCase):
     def test_english_odoo_names_resolve_from_spanish_labels(self):
         by_id = {25: "Other taxes", 26: "Internal taxes"}
         with patch(
-            "facturia_matching.padron.fiscal.tax_catalog.get_tax_name_by_id",
+            "facturia_matching.odoo.tax_catalog.get_tax_name_by_id",
             return_value=by_id,
         ):
             clear_odoo_tax_catalog_cache()

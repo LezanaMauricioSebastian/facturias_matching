@@ -10,7 +10,7 @@ from facturia_matching.odoo.request_context import (
     odoo_profile_context,
     reset_tax_cache_scope,
 )
-from facturia_matching.padron.fiscal.taxes import clear_odoo_tax_catalog_cache
+from facturia_matching.odoo.tax_catalog import clear_odoo_tax_catalog_cache
 
 
 class TestCatalogSingleFlight(unittest.TestCase):
@@ -41,7 +41,7 @@ class TestCatalogSingleFlight(unittest.TestCase):
         fetch_count = {"n": 0}
         gate = threading.Event()
 
-        def slow_fetch(_cfg, _profile):
+        def slow_fetch(_cfg, _profile, _rubro_fallback):
             fetch_count["n"] += 1
             gate.wait(timeout=2)
             time.sleep(0.05)
@@ -50,7 +50,7 @@ class TestCatalogSingleFlight(unittest.TestCase):
         results = []
 
         def caller():
-            cat, ok = catalog_mod.get_catalog(profile="default")
+            cat, ok = catalog_mod.get_catalog(profile="default", rubro_fallback=list)
             results.append((cat is not None, ok))
 
         with patch(
@@ -111,7 +111,7 @@ class TestCatalogParallelContext(unittest.TestCase):
         ), patch(
             "facturia_matching.odoo.catalog.supports_rubro_field", return_value=False
         ):
-            raw = catalog_mod._fetch_catalog_raw(config, "default")
+            raw = catalog_mod._fetch_catalog_raw(config, "default", list)
 
         self.assertEqual(len(raw.get("proveedores") or []), 1)
         self.assertEqual(len(raw.get("productos") or []), 1)
@@ -153,7 +153,7 @@ class TestCatalogStaleWhileRevalidate(unittest.TestCase):
         }
         scheduled = {"n": 0}
 
-        def fake_schedule(profile, cfg):
+        def fake_schedule(profile, cfg, _rubro_fallback):
             scheduled["n"] += 1
 
         with patch(
@@ -173,7 +173,7 @@ class TestCatalogStaleWhileRevalidate(unittest.TestCase):
         ), patch(
             "facturia_matching.odoo.catalog._fetch_catalog_raw"
         ) as fetch_raw:
-            cat, ok = catalog_mod.get_catalog(profile="default")
+            cat, ok = catalog_mod.get_catalog(profile="default", rubro_fallback=list)
 
         self.assertTrue(ok)
         self.assertIs(cat, stale)
@@ -207,7 +207,7 @@ class TestCatalogStaleWhileRevalidate(unittest.TestCase):
         }
         scheduled = {"n": 0}
 
-        def fake_schedule(profile, cfg):
+        def fake_schedule(profile, cfg, _rubro_fallback):
             scheduled["n"] += 1
 
         with patch(
@@ -227,7 +227,9 @@ class TestCatalogStaleWhileRevalidate(unittest.TestCase):
         ), patch(
             "facturia_matching.odoo.catalog._fetch_catalog_raw"
         ) as fetch_raw:
-            cat, ok = catalog_mod.get_catalog(force=True, profile="default")
+            cat, ok = catalog_mod.get_catalog(
+                force=True, profile="default", rubro_fallback=list
+            )
 
         self.assertTrue(ok)
         self.assertIs(cat, warm)
@@ -246,7 +248,7 @@ class TestTaxCacheScope(unittest.TestCase):
         reset_tax_cache_scope()
 
     def test_repeated_context_reuses_tax_cache_globals(self):
-        from facturia_matching.padron.fiscal import tax_catalog as taxes
+        from facturia_matching.odoo import tax_catalog as taxes
 
         sentinel = {1: "IVA 21"}
         with odoo_profile_context("default"):
