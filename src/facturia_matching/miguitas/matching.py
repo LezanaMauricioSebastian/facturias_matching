@@ -412,56 +412,65 @@ def iva_rows(draft: Dict[str, Any], alic: Dict[str, Any], alicuotas: List[Dict[s
     return [{**r, "importe_iva": montos.get(pct[r["alicuota_iva_id"]], 0.0)} for r in rows]
 
 
+def _iva_of(neto: Optional[Decimal], pct: Any) -> Decimal:
+    return ((neto or Decimal(0)) * Decimal(str(pct or 0)) / 100).quantize(_CENT, ROUND_HALF_UP)
+
+
+def align_iva(draft: Dict[str, Any], alic: Dict[str, Any], alicuotas: List[Dict[str, Any]]) -> None:
+    """Si el IVA de la factura no es neto × alícuota, usa el calculado y avisa.
+
+    Miguitas rechaza (422) una diferencia mayor a $0,02. El total se corre lo mismo.
+    """
+    rows = alic["alicuotas_iva"]
+    if not rows or alic["issues"]:
+        return
+    pct = {int(a["id"]): float(a.get("porcentaje") or 0) for a in alicuotas}
+    montos = {pct[r["alicuota_iva_id"]]: _iva_of(_decimal(r["importe_neto"]), pct[r["alicuota_iva_id"]]) for r in rows}
+    iva = float(sum(montos.values()))
+    original = float(draft.get("importe_iva") or 0)
+    if abs(round(iva - original, 2)) <= float(2 * _CENT):
+        return
+    draft["importe_iva"] = iva
+    if draft.get("iva_por_tasa"):
+        draft["iva_por_tasa"] = {k: float(v) for k, v in montos.items() if k}
+    if draft.get("importe_total") is not None:
+        draft["importe_total"] = round(float(draft["importe_total"]) + iva - original, 2)
+    alic["warnings"].append(
+        f"El IVA de la factura ({original:.2f}) no coincide con neto × alícuota; "
+        f"se usa {iva:.2f}, que es lo que acepta Miguitas."
+    )
+
+
 def apply_alicuotas_override(
     draft: Dict[str, Any],
     rows: List[Any],
     alicuotas: List[Dict[str, Any]],
-    importe_neto: Any = None,
 ) -> Dict[str, Any]:
-    """IVA elegido por el operador: ``[{alicuota_iva_id, importe_neto, importe_iva?}]``.
+    """Alícuotas elegidas por el operador: ``[{alicuota_iva_id, importe_neto}]``.
 
-    El monto de IVA es el que escribió; sin ``importe_iva`` sale de neto × alícuota.
-    ``importe_neto`` es el neto de la factura (default: la suma de las filas). Pisa neto,
-    IVA y total del ``draft`` y devuelve lo mismo que ``resolve_alicuotas`` más ``rows``.
+    El IVA siempre es neto × alícuota: Miguitas rechaza otro monto. Pisa neto, IVA y
+    total del ``draft`` y devuelve lo mismo que ``resolve_alicuotas`` más ``rows``.
     """
     by_id = {str(a["id"]): a for a in alicuotas}
     out: List[Dict[str, Any]] = []
     issues: List[str] = []
-    suma = iva = Decimal(0)
-
-    def add_issue(text: str) -> None:
-        if text not in issues:
-            issues.append(text)
-
+    neto = iva = Decimal(0)
     for raw in rows:
         row = raw if isinstance(raw, dict) else {}
         base = _decimal(row.get("importe_neto"))
         alicuota = by_id.get(str(row.get("alicuota_iva_id")))
-        pct = Decimal(str((alicuota or {}).get("porcentaje") or 0))
-        if "importe_iva" in row:
-            monto = _decimal(row["importe_iva"])
-        else:
-            monto = ((base or 0) * pct / 100).quantize(_CENT, ROUND_HALF_UP)
-        if alicuota is None:
-            add_issue("Elegí la alícuota de IVA.")
-        elif monto is None or monto < 0 or (pct > 0 and monto == 0):
-            add_issue("Escribí el monto de IVA de cada alícuota.")
-        elif pct == 0 and monto != 0:
-            add_issue("Exento y No gravado no llevan IVA.")
-        suma += base or 0
-        iva += monto or 0
+        if alicuota is None and not issues:
+            issues.append("Elegí la alícuota de IVA.")
+        monto = _iva_of(base, (alicuota or {}).get("porcentaje"))
+        neto += base or 0
+        iva += monto
         out.append(
             {
                 "alicuota_iva_id": int(alicuota["id"]) if alicuota else None,
                 "importe_neto": float(base) if base is not None else None,
-                "importe_iva": float(monto) if monto is not None else None,
+                "importe_iva": float(monto),
             }
         )
-    neto = _decimal(importe_neto)
-    if neto is None:
-        neto = suma
-    elif abs(neto - suma) > 2 * _CENT:
-        add_issue("Los montos de IVA no cierran con el neto de la factura.")
     draft["importe_neto"], draft["importe_iva"] = float(neto), float(iva)
     draft["importe_total"] = round(
         float(neto + iva)
@@ -478,6 +487,23 @@ def apply_alicuotas_override(
         "warnings": [],
         "issues": issues,
     }
+
+
+def usable_alicuotas(rows: Any, importe_neto: Any = None) -> List[Any]:
+    """Filas de IVA a aplicar; vacío si no hay o si no cierran con ``importe_neto``.
+
+    La pantalla manda el neto de la factura. Un desglose guardado a medio cargar (de cuando
+    se podían agregar filas) no se puede corregir ahí: se descarta y vuelve el detectado.
+    """
+    if not isinstance(rows, list):
+        return []
+    neto = _decimal(importe_neto)
+    if neto is None or len(rows) < 2:
+        return rows
+    netos = [_decimal(r.get("importe_neto")) if isinstance(r, dict) else None for r in rows]
+    if abs(neto - sum((n or Decimal(0)) for n in netos)) > 2 * _CENT:
+        return []
+    return [r for r, n in zip(rows, netos) if n]
 
 
 # -- categoría / centro de costo -------------------------------------------

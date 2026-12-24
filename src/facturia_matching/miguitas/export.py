@@ -309,13 +309,15 @@ def resolve_comprobante(
         warnings.append("Sin centro de costo: elegilo antes de importar para los reportes.")
 
     # El desglose del pie manda sobre las líneas: es lo que se envía a Miguitas.
-    if isinstance(ov.get("alicuotas_iva"), list) and ov["alicuotas_iva"]:
-        alic = matching.apply_alicuotas_override(
-            draft, ov["alicuotas_iva"], catalog["alicuotas_iva"], ov.get("importe_neto")
-        )
+    edited = matching.usable_alicuotas(ov.get("alicuotas_iva"), ov.get("importe_neto"))
+    if edited:
+        alic = matching.apply_alicuotas_override(draft, edited, catalog["alicuotas_iva"])
         iva_rows = alic["rows"]
     else:
         alic = matching.resolve_alicuotas(draft, catalog["alicuotas_iva"])
+        if ov.get("alicuotas_iva"):
+            alic["warnings"].append("Se descartó un desglose de IVA guardado que no cerraba con el neto.")
+        matching.align_iva(draft, alic, catalog["alicuotas_iva"])
         iva_rows = matching.iva_rows(draft, alic, catalog["alicuotas_iva"])
     payload = build_payload(
         draft,

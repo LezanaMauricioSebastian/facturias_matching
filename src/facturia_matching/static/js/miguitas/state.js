@@ -1,6 +1,5 @@
 /** @module miguitas/state — proceso abierto, comprobantes y ediciones del operador. */
 import { loadViewMode } from "../core/state.js";
-import { refreshIvaIssues } from "./iva.js";
 import { preserveRemovedFromPreview } from "./previewRemove.js";
 
 export var qs = new URLSearchParams(location.search);
@@ -128,10 +127,7 @@ export function applyComps(list, keepFlags) {
   state.comps = (list || []).map(function (c) {
     if (prevExcluded[c.index]) c.excluded = true;
     if (prevDirty[c.index]) c.itemsDirty = true;
-    if (prevAlicuotas[c.index]) {
-      c.alicuotasDirty = true;
-      refreshIvaIssues(c, (state.catalog || {}).alicuotas_iva);
-    }
+    if (prevAlicuotas[c.index]) c.alicuotasDirty = true;
     if (prevImported[c.index]) {
       c.imported = prevImported[c.index];
       dropOwnDupWarning(c);
