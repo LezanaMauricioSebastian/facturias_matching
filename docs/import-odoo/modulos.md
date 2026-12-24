@@ -78,7 +78,7 @@ Orden de compra: refresh, validación en Odoo, dedupe, plan de vínculos y sobre
 | `group_wants_overwrite_oc_price` | Detecta `__overwrite_oc_price` a nivel comprobante |
 | `apply_purchase_order_price_overwrites` | Escribe el precio UI en `purchase.order.line.price_unit`; tolerancia 0.001, errores como warnings |
 
-**Depende de:** `_utils`, `rows`, `core.comprobante_tax.reconcile_fac_iva_for_import`, lazy `purchase_matching`.
+**Depende de:** `_utils`, `rows`, `domain.comprobante_tax.reconcile_fac_iva_for_import`, lazy `purchase_matching`.
 
 Detalle: [purchase-oc.md](purchase-oc.md).
 
@@ -110,7 +110,7 @@ Resolución de `tax_ids`, montos esperados y escritura en líneas `display_type=
 | `_ensure_iibb_tax_lines_on_move` | Alias → `_ensure_missing_tax_lines_on_move` |
 | `_apply_tax_line_amount_overwrites` | Ejecuta plan + batch write |
 
-**Depende de:** `_utils`, `core.comprobante_tax`, `padron.taxes`, lazy `move_lines`.
+**Depende de:** `_utils`, `domain.comprobante_tax`, `padron.taxes`, lazy `move_lines`.
 
 Detalle: [impuestos.md](impuestos.md).
 

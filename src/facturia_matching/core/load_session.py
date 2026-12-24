@@ -88,7 +88,7 @@ def load_session(
     source is 'saved' or 'generated'.
     With excel_user=True always regenerates from json_data (Excel/Sheets padrón).
     """
-    from facturia_matching.core.comprobante_tax import (
+    from facturia_matching.domain.comprobante_tax import (
         propagate_single_footer_iva_to_lines,
         sanitize_inflated_line_amounts,
     )
@@ -140,7 +140,7 @@ def load_session(
             from facturia_matching.persistence.saved_row_remap import remap_saved_rows_to_catalog
 
             filas = remap_saved_rows_to_catalog(saved["rows"])
-            from facturia_matching.core.amounts import canonicalize_row_amounts
+            from facturia_matching.domain.amounts import canonicalize_row_amounts
 
             # Conversiones viejas: ``1.550`` / ``12.257,92`` → formato UI sin miles.
             canonicalize_row_amounts(filas)

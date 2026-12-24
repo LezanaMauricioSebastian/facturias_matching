@@ -39,7 +39,7 @@ La lógica de negocio (orden del sync, modos IVA, IIBB, OC, perfiles Odoo) está
 | Área | Ruta típica |
 |------|-------------|
 | Import / sync Odoo | `src/facturia_matching/odoo/import_/` (`sync.py`, `taxes.py`, `planning.py`) |
-| Dominio fiscal | `src/facturia_matching/core/comprobante_tax.py`, `padron/taxes.py` |
+| Dominio fiscal | `src/facturia_matching/domain/comprobante_tax.py`, `padron/taxes.py` |
 | UI impuestos | `src/facturia_matching/static/js/comprobanteTax/`, `comprobanteView/` |
 
 ## Al terminar un fix

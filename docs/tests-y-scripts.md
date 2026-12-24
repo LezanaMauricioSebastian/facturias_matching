@@ -25,9 +25,9 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 
 | Archivo | Qué cubre |
 |---------|-----------|
-| `test_fac_amounts.py` | `core/amounts.py` — parseo montos FacturIA, híbridos `350.0,00`, decimales US vs miles, `format_fac_amount_for_ui` |
+| `test_fac_amounts.py` | `domain/amounts.py` — parseo montos FacturIA, híbridos `350.0,00`, decimales US vs miles, `format_fac_amount_for_ui` |
 | `test_arca_empty_items.py` | ARCA/`items: []`: Factura A precio = subtotal; B y tique 109 precio = total; ítems reales no se pisan; backfill de conversión solo si qty/precio vacíos |
-| `test_comprobante_tax.py` | `core/comprobante_tax.py` — modos, totales, JSON es-AR en `__fac_iva_montos` |
+| `test_comprobante_tax.py` | `domain/comprobante_tax.py` — modos, totales, JSON es-AR en `__fac_iva_montos` |
 | `test_tax_pipeline.py` | Pipeline fiscal end-to-end en Python |
 | `test_iva_tax_resolve.py` | Resolución IVA → tax id; remapeo padrón Dinner → Aliare |
 | `test_js_python_parity.py` | Mismos escenarios que JS en fixtures |

@@ -7,13 +7,13 @@ from psycopg2.sql import Identifier, SQL
 from facturia_matching.core.constants import (
     COLUMN_LABELS,
     DOCUMENT_TYPES_OPTIONS,
-    IVA_OPTIONS,
     OTROS_IMPUESTOS_OPTIONS,
     UI_COLUMNS,
     append_purchase_columns,
     csv_export_headers,
     output_headers_for_profile,
 )
+from facturia_matching.domain.iva_options import IVA_OPTIONS
 from facturia_matching.odoo.catalog import get_catalog
 from facturia_matching.padron.fiscal.postgres import (
     detect_line_label_column,

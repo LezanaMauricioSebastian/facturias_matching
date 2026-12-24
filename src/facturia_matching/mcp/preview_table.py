@@ -63,7 +63,7 @@ def _preview_number_format() -> dict:
 
 
 def _fmt_money(raw: Any) -> str:
-    from facturia_matching.core.number_format import format_amount
+    from facturia_matching.domain.number_format import format_amount
 
     num = _parse_money(raw)
     if num is None:

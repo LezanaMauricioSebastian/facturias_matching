@@ -5,7 +5,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     _FAC_TOTAL_KEYS,
     fac_empty_items_qty_price,
     fac_header_amount_str,
@@ -30,7 +30,7 @@ from facturia_matching.padron.fiscal.taxes import (
     get_tax_name_by_id,
 )
 from facturia_matching.core.process_rows import ExcelSources, ProcessSources, build_process_rows
-from facturia_matching.core.comprobante_tax import (
+from facturia_matching.domain.comprobante_tax import (
     propagate_single_footer_iva_to_lines,
     sanitize_inflated_line_amounts,
 )
@@ -449,7 +449,7 @@ def backfill_fac_iva_montos_from_process(
     if not montos_by_idx:
         return rows
 
-    from facturia_matching.core.amounts import amount_to_str, parse_amount
+    from facturia_matching.domain.amounts import amount_to_str, parse_amount
 
     seen: set = set()
     for row in rows:

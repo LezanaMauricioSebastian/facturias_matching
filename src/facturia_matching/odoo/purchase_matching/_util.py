@@ -37,7 +37,7 @@ def _parse_amount(raw: Any) -> Optional[float]:
     s = _normalize(raw)
     if not s or s.lower() in {"nan", "none", "null"}:
         return None
-    from facturia_matching.core.amounts import parse_amount_loose
+    from facturia_matching.domain.amounts import parse_amount_loose
 
     return parse_amount_loose(s)
 

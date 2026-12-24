@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from facturia_matching.core.amounts import _FAC_SUBTOTAL_KEYS, parse_amount_loose
+from facturia_matching.domain.amounts import _FAC_SUBTOTAL_KEYS, parse_amount_loose
 from facturia_matching.infra.normalization import normalize, normalize_date_ddmmyyyy, pick
 from facturia_matching.padron.excel import match_many, match_proveedor_excel
 

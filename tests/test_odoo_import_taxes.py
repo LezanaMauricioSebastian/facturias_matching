@@ -3,7 +3,7 @@ import unittest
 
 from unittest.mock import patch
 
-from facturia_matching.core.comprobante_tax import classify_comprobante_tax_mode
+from facturia_matching.domain.comprobante_tax import classify_comprobante_tax_mode
 
 from facturia_matching.odoo.import_ import (
     _build_line_command,
@@ -644,7 +644,7 @@ class TestOdooImport(unittest.TestCase):
 
     def test_collect_expected_after_reconcile_keeps_footer_montos(self):
         """Montos del pie en mixed no se reemplazan por cálculo por línea antes del import."""
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+        from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 
         rows = [
             {

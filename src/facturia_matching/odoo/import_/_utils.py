@@ -77,7 +77,7 @@ def _floats_differ(left: float, right: float, tolerance: float = 0.001) -> bool:
 
 
 def _parse_amount_loose(raw: Any) -> Optional[float]:
-    from facturia_matching.core.amounts import parse_amount_loose
+    from facturia_matching.domain.amounts import parse_amount_loose
 
     return parse_amount_loose(raw)
 

@@ -227,7 +227,7 @@ def apply_preview_number_format(
     El XLSX no usa este payload: sigue exportando números. El JWT de descarga
     puede seguir firmando las filas en formato histórico; ``parse_money`` lee ambos.
     """
-    from facturia_matching.core.number_format import format_money, normalize_number_format
+    from facturia_matching.domain.number_format import format_money, normalize_number_format
 
     cfg = normalize_number_format(fmt)
     out = dict(payload or {})

@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     amount_key_for_odoo_label,
     default_fac_amount_key_for_slot,
 )
-from facturia_matching.core.comprobante_tax import (
+from facturia_matching.domain.comprobante_tax import (
     classify_comprobante_tax_mode,
     fac_iva_monto_manual,
     fac_iva_montos,

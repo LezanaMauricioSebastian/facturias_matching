@@ -37,7 +37,7 @@ def session_company_id() -> Optional[str]:
 
 def session_company_number_format() -> Dict[str, str]:
     """Formato de números de la empresa de la sesión. Sin sesión: default FacturIA."""
-    from facturia_matching.core.number_format import DEFAULT_NUMBER_FORMAT
+    from facturia_matching.domain.number_format import DEFAULT_NUMBER_FORMAT
     from facturia_matching.mcp.auth_context import facturia_cookie_header
     from facturia_matching.persistence.number_format_settings import load_company_number_format
 

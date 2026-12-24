@@ -105,13 +105,20 @@ Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla
 
 ### `core/` — Dominio de filas e impuestos UI
 
-Lógica de sesión y montos, independiente del transporte:
+Lógica de sesión, independiente del transporte:
 
 - `load_session.py`: conversión guardada vs parse generado + enrich OC.
 - `process.py`: borde del proceso. Lee MySQL, catálogo, padrón y Sheets, arma `ProcessSources` y llama a `process_rows.py`.
 - `process_rows.py`: JSON FacturIA → filas, **sin I/O** (`build_process_rows`). Lo externo entra por `ProcessSources` / `ExcelSources`.
-- `comprobante_tax.py` / `amounts.py`: modos IVA, sanitizado, paridad con JS.
 - `row_contract.py` / `constants.py` / `options.py`: contrato de columnas y dropdowns.
+
+### `domain/` — Cálculo puro
+
+Sin base de datos, red ni configuración:
+
+- `comprobante_tax.py` / `amounts.py`: modos IVA, sanitizado, paridad con JS.
+- `number_format.py`: separadores de números por empresa.
+- `iva_options.py`: alícuotas de IVA.
 
 ### `padron/` — Matching (tres subpaquetes)
 

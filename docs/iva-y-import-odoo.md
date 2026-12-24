@@ -48,7 +48,7 @@ Cada comprobante (grupo de filas con el mismo `__comprobante_idx` o número de d
 La clasificación vive en:
 
 - **JS:** `classifyComprobanteTaxMode` (`static/js/comprobanteTax/totals.js`)
-- **Python:** `classify_comprobante_tax_mode` (`core/comprobante_tax.py`)
+- **Python:** `classify_comprobante_tax_mode` (`domain/comprobante_tax.py`)
 
 Deben mantenerse alineados (tests en `tests/fixtures/tax_scenarios.json`, `tests/js/comprobante_tax.test.mjs`, `tests/test_js_python_parity.py`).
 
@@ -67,11 +67,11 @@ Deben mantenerse alineados (tests en `tests/fixtures/tax_scenarios.json`, `tests
 
 En **modo `line`**, los totales y el import usan `iva_monto` de cada fila.
 
-En **modo `header` / `mixed`**, el **pie** (`__fac_iva_monto` / `__fac_iva_montos`) es la fuente de verdad al importar. Si el total editado (`__fac_iva_monto`) no coincide con la suma del JSON de desglose, se prioriza el total del pie cuando hay una sola alícuota (`fac_iva_montos` en `core/comprobante_tax.py`).
+En **modo `header` / `mixed`**, el **pie** (`__fac_iva_monto` / `__fac_iva_montos`) es la fuente de verdad al importar. Si el total editado (`__fac_iva_monto`) no coincide con la suma del JSON de desglose, se prioriza el total del pie cuando hay una sola alícuota (`fac_iva_montos` en `domain/comprobante_tax.py`).
 
 ### Formato es-AR en `__fac_iva_montos`
 
-El pie guarda montos como strings en JSON, a menudo con formato argentino (`"53.515,40"`, `"17.099,36"`). El import **debe** parsearlos con `parse_amount_loose` (`_explicit_fac_iva_montos` en `core/comprobante_tax.py`).
+El pie guarda montos como strings en JSON, a menudo con formato argentino (`"53.515,40"`, `"17.099,36"`). El import **debe** parsearlos con `parse_amount_loose` (`_explicit_fac_iva_montos` en `domain/comprobante_tax.py`).
 
 **Regresión corregida:** si el parser usaba `float()` directo sobre esos strings, el JSON entero fallaba en silencio → `fac_iva_montos` caía al cálculo por línea → Odoo mostraba IVA calculado aunque el pie tuviera otros valores. Test: `test_explicit_fac_iva_montos_parses_ar_format_strings`.
 
@@ -324,7 +324,7 @@ Si un usuario ve ~19 columnas vacías: conversión guardada con versión antigua
 Montos tipo `350.0,00` (punto decimal + coma es-AR) se normalizan en:
 
 - **JS:** `sanitizeNumericString` (`static/js/utils/numbers.js`)
-- **Python:** `_sanitize_hybrid_amount_string` (`core/amounts.py`)
+- **Python:** `_sanitize_hybrid_amount_string` (`domain/amounts.py`)
 
 ### Cantidad/precio FacturIA con 3 decimales (ej. litros)
 
@@ -382,7 +382,7 @@ Archivos clave:
 
 | Área | Archivos |
 |------|----------|
-| Clasificación y totales Python | `core/comprobante_tax.py` |
+| Clasificación y totales Python | `domain/comprobante_tax.py` |
 | Resolución y remapeo impuestos | `padron/fiscal/taxes.py` |
 | Import Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | UI pie comprobante | `static/js/comprobanteView/footer.js` |

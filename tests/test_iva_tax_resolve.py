@@ -251,7 +251,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_meriti_exento_clears_stale_21_footer_amounts(self):
         """PDF Mauri 16/7: elegir IVA Exento no debe mandar IVA 21% residual del pie."""
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+        from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 
         row = {
             "iva_pct": "IVA Exento",
@@ -281,7 +281,7 @@ class TestIvaTaxResolve(unittest.TestCase):
         self.assertEqual(group[0].get("__fac_iva_monto"), "")
 
     def test_meriti_no_gravado_clears_stale_21_footer_amounts(self):
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+        from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 
         row = {
             "iva_pct": "IVA No Gravado",
@@ -301,7 +301,7 @@ class TestIvaTaxResolve(unittest.TestCase):
         self.assertEqual(amounts, {})
 
     def test_meriti_no_corresponde_clears_stale_21_footer_amounts(self):
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+        from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 
         row = {
             "iva_pct": "IVA No Corresponde",
@@ -323,7 +323,7 @@ class TestIvaTaxResolve(unittest.TestCase):
 
     def test_switching_line_rate_sends_new_iva_tax_id(self):
         """Testing Elías 13/8: cambiar 21 → 10,5 en la fila mandaba igual IVA 21% del pie."""
-        from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+        from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 
         row = {
             "iva_pct": "10,5",

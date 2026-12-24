@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     _FAC_TOTAL_KEYS,
     apply_fac_percepciones_to_row,
     fac_empty_items_qty_price,
@@ -20,7 +20,7 @@ from facturia_matching.core.amounts import (
     normalize_iva_pct_value,
     resolve_fac_item_qty_price,
 )
-from facturia_matching.core.constants import IVA_SPECIAL_OPTIONS
+from facturia_matching.domain.iva_options import IVA_SPECIAL_OPTIONS
 from facturia_matching.facturia.archivo import normalize_archivo_path, pick_archivo_raw
 from facturia_matching.infra.normalization import (
     doc_type_label,

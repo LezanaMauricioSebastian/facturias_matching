@@ -14,6 +14,7 @@ PACKAGE = "facturia_matching"
 # De abajo hacia arriba. Las de una misma fila no se importan entre sí.
 LAYERS = (
     ("infra",),
+    ("domain",),
     ("persistence",),
     ("facturia",),
     ("odoo",),
@@ -29,20 +30,9 @@ RANK = {name: i for i, row in enumerate(LAYERS) for name in row}
 # Imports hacia arriba que ya existían. Esta lista solo se achica: no agregar.
 KNOWN_UPWARD = {
     ("odoo/catalog_resolve.py", "padron.fiscal.postgres"),
-    ("odoo/import_/_utils.py", "core.amounts"),
-    ("odoo/import_/purchase.py", "core.comprobante_tax"),
-    ("odoo/import_/rows.py", "core.amounts"),
-    ("odoo/import_/taxes.py", "core.amounts"),
-    ("odoo/import_/taxes.py", "core.comprobante_tax"),
     ("odoo/import_/taxes.py", "padron.fiscal.taxes"),
-    ("odoo/purchase_matching/_util.py", "core.amounts"),
     ("odoo/request_context.py", "padron.fiscal.taxes"),
-    ("padron/excel/template_entrega.py", "core.number_format"),
-    ("padron/fiscal/tax_catalog.py", "core.comprobante_tax"),
-    ("padron/holistor/asientos_export.py", "core.number_format"),
-    ("persistence/number_format_settings.py", "core.number_format"),
     ("persistence/partner_header_memory.py", "odoo.env"),
-    ("persistence/process_conversions.py", "core.amounts"),
     ("persistence/process_conversions.py", "core.load_session"),
     ("persistence/process_conversions.py", "odoo.env"),
     ("persistence/product_label_memory.py", "odoo.env"),
@@ -98,6 +88,15 @@ class LayerDirectionTests(unittest.TestCase):
         self.assertEqual(
             new, [], f"Import hacia una capa de arriba (ver docs/capas.md):\n{detail}"
         )
+
+    def test_domain_is_pure(self):
+        """De ``infra`` solo usa la normalización de texto: nada de BD ni configuración."""
+        for path in sorted((ROOT / "domain").rglob("*.py")):
+            rel = path.relative_to(ROOT)
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for target in _imported_modules(tree, rel.with_suffix("").parts):
+                with self.subTest(path=rel.as_posix(), target=target):
+                    self.assertTrue(target.startswith("domain.") or target == "infra.normalization")
 
     def test_known_list_has_no_leftovers(self):
         gone = sorted(KNOWN_UPWARD - upward_imports())
