@@ -11,13 +11,14 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
+
+from facturia_matching.infra.settings import mcp_settings
 
 
 class ConfirmationError(ValueError):
@@ -71,7 +72,7 @@ class PreviewRecord:
 class ConfirmStore:
     """Preview cache + HMAC confirmation tokens (portable for remote MCP)."""
 
-    secret: str = field(default_factory=lambda: os.environ.get("FACTURIA_MCP_SECRET") or secrets.token_hex(32))
+    secret: str = field(default_factory=lambda: mcp_settings().secret or secrets.token_hex(32))
     preview_ttl_sec: float = 30 * 60
     confirm_ttl_sec: float = 10 * 60
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
-import os
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 import requests
+
+from facturia_matching.infra.settings import mcp_settings
 
 
 class MatchingApiError(RuntimeError):
@@ -27,9 +28,7 @@ class MatchingApiClient:
         timeout: float = 120.0,
         session: Optional[requests.Session] = None,
     ):
-        self.base_url = (base_url or os.environ.get("FACTURIA_MATCHING_URL") or "http://127.0.0.1:8080").rstrip(
-            "/"
-        )
+        self.base_url = (base_url or mcp_settings().matching_url or "http://127.0.0.1:8080").rstrip("/")
         self.timeout = timeout
         self.session = session or requests.Session()
 
@@ -462,10 +461,10 @@ class MatchingApiClient:
         if id_template is not None:
             body["id_template"] = int(id_template)
         if self.is_loopback():
-            from facturia_matching.api.route_padron_excel import (
-                SheetsAppendRequest,
+            from facturia_matching.api.route_padron_sheets import (
                 append_gastos,
                 append_sheet_rows,
+                SheetsAppendRequest,
             )
 
             req = SheetsAppendRequest(
@@ -489,7 +488,7 @@ class MatchingApiClient:
     ) -> Dict[str, Any]:
         cid = int(company_id) if company_id not in (None, "") else None
         if self.is_loopback():
-            from facturia_matching.api.route_padron_excel import holistor_planes
+            from facturia_matching.api.route_holistor import holistor_planes
 
             return self._call_route(
                 "GET /api/padron-excel/holistor/planes",
@@ -530,7 +529,7 @@ class MatchingApiClient:
         q_list = [str(item).strip() for item in (queries or []) if str(item or "").strip()]
         queries_param = _json.dumps(q_list, ensure_ascii=False) if q_list else ""
         if self.is_loopback():
-            from facturia_matching.api.route_padron_excel import holistor_plan_cuentas
+            from facturia_matching.api.route_holistor import holistor_plan_cuentas
 
             return self._call_route(
                 "GET /api/padron-excel/holistor/plan-cuentas",
@@ -611,9 +610,9 @@ class MatchingApiClient:
         if company_id not in (None, ""):
             body["company_id"] = int(company_id)
         if self.is_loopback():
-            from facturia_matching.api.route_padron_excel import (
-                HolistorAsientoRequest,
+            from facturia_matching.api.route_holistor import (
                 export_holistor_asiento_parts,
+                HolistorAsientoRequest,
             )
 
             req = HolistorAsientoRequest(**body)

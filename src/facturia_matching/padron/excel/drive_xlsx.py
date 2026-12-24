@@ -12,6 +12,7 @@ import time
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.padron.excel import sheet_client
 from facturia_matching.padron.excel.header_row import headers_from_rows
 
@@ -29,6 +30,7 @@ _spreadsheet_kind: Dict[str, str] = {}
 _office_bytes_cache: Dict[str, Tuple[float, str, bytes]] = {}
 
 
+@registered_cache("excel.drive_xlsx")
 def clear_spreadsheet_kind_cache() -> None:
     """Drop Drive-vs-Sheets detection and the downloaded workbook cache."""
     _spreadsheet_kind.clear()

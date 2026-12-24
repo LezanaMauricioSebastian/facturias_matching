@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from facturia_matching.api.route_padron_excel import router
+from facturia_matching.api.route_padron_sheets import router
 
 
 def _app_client() -> TestClient:
@@ -43,7 +43,7 @@ class TestSheetsAppendRoute(unittest.TestCase):
     def test_empty_rows_400(self):
         client = _app_client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ):
             res = client.post(
@@ -56,10 +56,10 @@ class TestSheetsAppendRoute(unittest.TestCase):
     def test_missing_tab_400(self):
         client = _app_client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ):
             res = client.post(
@@ -72,7 +72,7 @@ class TestSheetsAppendRoute(unittest.TestCase):
     def test_sa_missing_400(self):
         client = _app_client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=False,
         ):
             res = client.post(
@@ -89,13 +89,13 @@ class TestSheetsAppendRoute(unittest.TestCase):
     def test_happy_path_with_tab(self):
         client = _app_client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ), patch(
-            "facturia_matching.api.route_padron_excel.append_gastos_rows",
+            "facturia_matching.api.route_padron_sheets.append_gastos_rows",
             return_value={
                 "spreadsheet_id": _CFG["spreadsheet_id"],
                 "sheet_title": "Gastos 2026",
@@ -104,11 +104,11 @@ class TestSheetsAppendRoute(unittest.TestCase):
                 "start_row": 2442,
             },
         ) as append_mock, patch(
-            "facturia_matching.api.route_padron_excel.reset_cache"
+            "facturia_matching.api.route_padron_sheets.reset_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.clear_gastos_history_cache"
+            "facturia_matching.api.route_padron_sheets.clear_gastos_history_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.invalidate_data_cache"
+            "facturia_matching.api.route_padron_sheets.invalidate_data_cache"
         ):
             res = client.post(
                 "/api/padron-excel/sheets/append",
@@ -147,16 +147,16 @@ class TestSheetsAppendRoute(unittest.TestCase):
             ],
         }
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ), patch(
             "facturia_matching.persistence.export_template_store.load_export_template",
             return_value=template,
         ), patch(
-            "facturia_matching.api.route_padron_excel.append_gastos_rows",
+            "facturia_matching.api.route_padron_sheets.append_gastos_rows",
             return_value={
                 "spreadsheet_id": _CFG["spreadsheet_id"],
                 "sheet_title": "Gastos 2026",
@@ -165,11 +165,11 @@ class TestSheetsAppendRoute(unittest.TestCase):
                 "start_row": 10,
             },
         ) as append_mock, patch(
-            "facturia_matching.api.route_padron_excel.reset_cache"
+            "facturia_matching.api.route_padron_sheets.reset_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.clear_gastos_history_cache"
+            "facturia_matching.api.route_padron_sheets.clear_gastos_history_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.invalidate_data_cache"
+            "facturia_matching.api.route_padron_sheets.invalidate_data_cache"
         ):
             res = client.post(
                 "/api/padron-excel/sheets/append",
@@ -189,13 +189,13 @@ class TestSheetsAppendRoute(unittest.TestCase):
     def test_gastos_alias_falls_back_to_config_gid(self):
         client = _app_client()
         with patch(
-            "facturia_matching.api.route_padron_excel.service_account_configured",
+            "facturia_matching.api.route_padron_sheets.service_account_configured",
             return_value=True,
         ), patch(
-            "facturia_matching.api.route_padron_excel.cfg_store.get_config",
+            "facturia_matching.api.route_padron_sheets.cfg_store.get_config",
             return_value=_CFG,
         ), patch(
-            "facturia_matching.api.route_padron_excel.append_gastos_rows",
+            "facturia_matching.api.route_padron_sheets.append_gastos_rows",
             return_value={
                 "spreadsheet_id": _CFG["spreadsheet_id"],
                 "sheet_title": "Gastos",
@@ -203,11 +203,11 @@ class TestSheetsAppendRoute(unittest.TestCase):
                 "updated_range": "Gastos!A2442:L2442",
             },
         ) as append_mock, patch(
-            "facturia_matching.api.route_padron_excel.reset_cache"
+            "facturia_matching.api.route_padron_sheets.reset_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.clear_gastos_history_cache"
+            "facturia_matching.api.route_padron_sheets.clear_gastos_history_cache"
         ), patch(
-            "facturia_matching.api.route_padron_excel.invalidate_data_cache"
+            "facturia_matching.api.route_padron_sheets.invalidate_data_cache"
         ):
             res = client.post(
                 "/api/padron-excel/gastos/append",

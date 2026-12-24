@@ -16,7 +16,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
 import secrets
 import time
@@ -27,6 +26,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 import requests
 
 from facturia_matching.facturia.erp_import_webhook import resolve_facturia_base_url
+from facturia_matching.infra.settings import firebase_settings, mcp_settings
 
 logger = logging.getLogger(__name__)
 
@@ -56,19 +56,11 @@ _FIREBASE_OFF = {"off", "0", "false", "none", "no"}
 
 
 def oauth_enabled() -> bool:
-    return (os.environ.get("FACTURIA_MCP_OAUTH") or "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+    return mcp_settings().oauth
 
 
 def oauth_secret() -> str:
-    secret = (
-        (os.environ.get("FACTURIA_MCP_OAUTH_SECRET") or "").strip()
-        or (os.environ.get("FACTURIA_MCP_SECRET") or "").strip()
-    )
+    secret = mcp_settings().oauth_secret
     if not secret:
         # Dev fallback; production deploy always sets FACTURIA_MCP_SECRET.
         secret = "dev-insecure-mcp-oauth-secret"
@@ -82,12 +74,7 @@ def _normalize_base(url: str) -> str:
 
 def configured_public_bases() -> List[str]:
     """Explicit public bases. ``PUBLIC_BASE_URL`` wins over the legacy alias."""
-    out: List[str] = []
-    for name in ("PUBLIC_BASE_URL", "FACTURIA_MCP_PUBLIC_URL"):
-        val = _normalize_base(os.environ.get(name) or "")
-        if val and val not in out:
-            out.append(val)
-    return out
+    return list(mcp_settings().public_bases)
 
 
 def public_base_url(request_base: str) -> str:
@@ -311,19 +298,16 @@ def verify_facturia_credentials(
 
 def firebase_web_config() -> Dict[str, str]:
     """Config del botón Google. Vacío si está apagado (``FACTURIA_FIREBASE_API_KEY=off``)."""
-    spec = (
-        ("apiKey", "FACTURIA_FIREBASE_API_KEY"),
-        ("authDomain", "FACTURIA_FIREBASE_AUTH_DOMAIN"),
-        ("projectId", "FACTURIA_FIREBASE_PROJECT_ID"),
-        ("appId", "FACTURIA_FIREBASE_APP_ID"),
-    )
+    cfg = firebase_settings()
+    configured = {
+        "apiKey": cfg.api_key,
+        "authDomain": cfg.auth_domain,
+        "projectId": cfg.project_id,
+        "appId": cfg.app_id,
+    }
     out: Dict[str, str] = {}
-    for key, env_name in spec:
-        raw = os.environ.get(env_name)
-        if raw is None or not str(raw).strip():
-            val = _FIREBASE_DEFAULTS[key]
-        else:
-            val = str(raw).strip()
+    for key, raw in configured.items():
+        val = raw or _FIREBASE_DEFAULTS[key]
         if val.lower() in _FIREBASE_OFF:
             return {}
         out[key] = val

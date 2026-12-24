@@ -1,6 +1,6 @@
 # API REST
 
-Base URL local: `http://localhost:8080`. Router compuesto: `api/routes.py` (`route_meta` + `route_odoo` + `route_proceso` + `route_padron_excel`).
+Base URL local: `http://localhost:8080`. Router compuesto: `api/routes.py` (`route_meta` + `route_odoo` + `route_proceso` + `route_padron_*` + `route_holistor`).
 
 ## Parámetros comunes
 

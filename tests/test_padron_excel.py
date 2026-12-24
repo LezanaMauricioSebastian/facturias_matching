@@ -55,6 +55,22 @@ class TestMatchProveedorExcel(unittest.TestCase):
         self.assertIsNone(match_proveedor_excel("La Alemana", "30708790598", padron))
         self.assertIsNone(match_proveedor_excel("LA ALEMANA S.R.L.", "30708790598", padron))
 
+    def test_compartir_srl_no_acerca_dos_empresas(self):
+        padron = [{"razon_social": "Cw S.R.L.", "nombre_fantasia": "", "cuit": "30712345678"}]
+        for nombre in ("GW S.R.L.", "ZZ S.R.L.", "PAN S.R.L."):
+            self.assertIsNone(match_proveedor_excel(nombre, "", padron), nombre)
+
+    def test_nombre_corto_no_gana_por_estar_contenido(self):
+        padron = [{"razon_social": "CW LOGISTICA S.A.", "nombre_fantasia": "", "cuit": "30712345678"}]
+        self.assertIsNone(match_proveedor_excel("CW S.R.L.", "", padron))
+
+    def test_siglas_con_puntos_siguen_siendo_la_misma(self):
+        padron = [{"razon_social": "Cw S.R.L.", "nombre_fantasia": "", "cuit": "30712345678"}]
+        for nombre in ("C.W. S.R.L.", "CW SRL", "Cw"):
+            hit = match_proveedor_excel(nombre, "", padron)
+            self.assertIsNotNone(hit, nombre)
+            self.assertEqual(hit["score"], 100.0, nombre)
+
 
 class TestMatchProducto(unittest.TestCase):
     def setUp(self):

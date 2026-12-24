@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional, Tuple
 import requests
 
 from facturia_matching.infra.config import PROCESS_SCHEMA, resolve_process_schema
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.settings import facturia_settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +31,9 @@ _WEBHOOK_PATH = "/api/erp-imports/webhook"
 
 def resolve_facturia_base_url(process_schema: Optional[str] = None) -> str:
     """Base URL FacturIA según env o PROCESS_SCHEMA (staging vs prod)."""
-    explicit = env_strip("FACTURIA_BASE_URL")
+    explicit = facturia_settings().base_url
     if explicit:
-        return explicit.rstrip("/")
+        return explicit
 
     schema = resolve_process_schema(process_schema or PROCESS_SCHEMA)
     if "staging" in (schema or "").lower():
@@ -43,7 +43,7 @@ def resolve_facturia_base_url(process_schema: Optional[str] = None) -> str:
 
 def resolve_erp_import_webhook_url(process_schema: Optional[str] = None) -> str:
     """URL completa del webhook; override con FACTURIA_ERP_WEBHOOK_URL."""
-    explicit = env_strip("FACTURIA_ERP_WEBHOOK_URL")
+    explicit = facturia_settings().erp_webhook_url
     if explicit:
         return explicit
     return f"{resolve_facturia_base_url(process_schema)}{_WEBHOOK_PATH}"

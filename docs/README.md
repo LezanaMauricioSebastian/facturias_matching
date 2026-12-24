@@ -219,7 +219,7 @@ facturia-matching-ui/
 | Import a Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | Matching de producto (Odoo) | `odoo/purchase_matching/`, [import-odoo/purchase-oc.md](import-odoo/purchase-oc.md) |
 | Miguitas Gastos (matching + alta por API) | [miguitas.md](miguitas.md), `miguitas/`, `api/route_miguitas.py` |
-| Padrón Excel / Sheets (clientes sin Odoo) | [padron-excel.md](padron-excel.md), `padron/excel/excel.py`, `padron/excel/excel_user.py`, `api/route_padron_excel.py`, `?excel_user=1` en UI principal |
+| Padrón Excel / Sheets (clientes sin Odoo) | [padron-excel.md](padron-excel.md), `padron/excel/excel.py`, `padron/excel/excel_user.py`, `api/route_padron_*.py`, `?excel_user=1` en UI principal |
 | Guardar / cargar ediciones | `persistence/process_conversions.py`, `static/js/api/autoSave.js` |
 | Nuevo endpoint | `api/route_meta.py` / `route_odoo.py` / `route_proceso.py` (+ facade `routes.py`) |
 | Variables de entorno | `.env.example`, `infra/config.py`, `odoo/env.py` |

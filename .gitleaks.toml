@@ -1,0 +1,12 @@
+# Escaneo de secretos (job "secrets" de tests.yml). Local: gitleaks git .
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Cliente web público de Firebase del login de FacturIA (restringido por dominio)"
+regexes = ['AIzaSyA3YbYoee61wyZH2pIGx4WYxZyMwkk5fdQ']
+
+[[allowlists]]
+description = "Nombre de variable en el código, no un valor"
+regexTarget = "match"
+regexes = ['^confirmation_token, ']

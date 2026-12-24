@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
-import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 from rapidfuzz import fuzz
 
+from facturia_matching.infra.cache import TtlCache
 from facturia_matching.infra.config import PROCESS_SCHEMA, _mysql_table_ref, get_mysql_connection
 from facturia_matching.infra.normalization import normalize
 
@@ -26,10 +25,8 @@ DEFAULT_LIMIT = 80
 # column_header_norm → concept_key → value
 SheetMemoryIndex = Dict[str, Dict[str, str]]
 
-_cache_lock = threading.Lock()
 # FacturIA escribe process_conversions sin pasar por nuestro save → TTL corto.
-_CACHE: Dict[Tuple[int, int], Tuple[float, SheetMemoryIndex]] = {}
-_CACHE_TTL_SEC = 45.0
+_cache: TtlCache[SheetMemoryIndex] = TtlCache("persistence.template_sheet_memory", ttl=45.0)
 
 _CONCEPT_ALIASES = (
     "descripcion linea 1",
@@ -235,12 +232,10 @@ def fetch_sheet_memory_index(
     if cid <= 0 or tid <= 0:
         return {}
     cache_key = (cid, tid)
-    now = time.time()
     if not force:
-        with _cache_lock:
-            cached = _CACHE.get(cache_key)
-            if cached is not None and (now - cached[0]) < _CACHE_TTL_SEC:
-                return {k: dict(v) for k, v in cached[1].items()}
+        cached = _cache.get(cache_key)
+        if cached is not None:
+            return {k: dict(v) for k, v in cached.items()}
     rows: List[Dict[str, Any]] = []
     try:
         conv_ref = _mysql_table_ref(PROCESS_SCHEMA, "process_conversions")
@@ -278,8 +273,7 @@ def fetch_sheet_memory_index(
         )
         return {}
     index = build_sheet_memory_index(rows)
-    with _cache_lock:
-        _CACHE[cache_key] = (now, {k: dict(v) for k, v in index.items()})
+    _cache.set(cache_key, {k: dict(v) for k, v in index.items()})
     return {k: dict(v) for k, v in index.items()}
 
 
@@ -287,15 +281,7 @@ def invalidate_sheet_memory_cache(
     company_id: Optional[int] = None,
     template_id: Optional[int] = None,
 ) -> None:
-    with _cache_lock:
-        if company_id is None and template_id is None:
-            _CACHE.clear()
-            return
-        drop = [
-            key
-            for key in _CACHE
-            if (company_id is None or key[0] == int(company_id))
-            and (template_id is None or key[1] == int(template_id))
-        ]
-        for key in drop:
-            _CACHE.pop(key, None)
+    _cache.discard(
+        lambda key: (company_id is None or key[0] == int(company_id))
+        and (template_id is None or key[1] == int(template_id))
+    )

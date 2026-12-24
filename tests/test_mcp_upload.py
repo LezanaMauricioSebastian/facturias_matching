@@ -582,7 +582,7 @@ class TestHolistorSkipsMatchingDb(unittest.TestCase):
         ), mock.patch(
             "facturia_matching.mcp.tools_upload.facturia_process_view",
             return_value={"status": "success", "rows": [row], "record": {}, "records": []},
-        ), mock.patch("facturia_matching.mcp.tools_preview._api") as api:
+        ), mock.patch("facturia_matching.mcp.preview_store._api") as api:
             out = mcp_server.tool_preview_invoice_match("13", destination="holistor")
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["row_count"], 1)
@@ -664,6 +664,15 @@ class TestHolistorSkipsMatchingDb(unittest.TestCase):
         self.assertIn("csv", out["next_step"])
 
 
+def _sheet_values(content: bytes) -> list:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    book = load_workbook(BytesIO(content))
+    return [[cell.value for cell in row] for row in book.active.iter_rows()]
+
+
 class TestHolistorDownloadLink(unittest.TestCase):
     def setUp(self):
         from facturia_matching.mcp.holistor_download import clear_short_links
@@ -726,11 +735,7 @@ class TestHolistorDownloadLink(unittest.TestCase):
         self.assertIn("attachment", first.headers["content-disposition"])
         self.assertTrue(first.content.startswith(b"PK"))
 
-        def _sheet(content: bytes):
-            book = load_workbook(BytesIO(content))
-            return [[cell.value for cell in row] for row in book.active.iter_rows()]
-
-        self.assertEqual(_sheet(first.content), _sheet(second.content))
+        self.assertEqual(_sheet_values(first.content), _sheet_values(second.content))
 
         # Holistor Validar: fecha Excel, cuenta sin puntos, montos numéricos ≥ 0
         # (no volcar as_dict crudo: fecha texto / 1.1.5… / "174.309,84").
@@ -784,7 +789,8 @@ class TestHolistorDownloadLink(unittest.TestCase):
         sid = register_short_link(token)
         short = client.get(f"/api/holistor/asientos/d/{sid}")
         self.assertEqual(short.status_code, 200)
-        self.assertEqual(short.content, resp.content)
+        # Por contenido: el zip del XLSX lleva la hora y los bytes pueden diferir.
+        self.assertEqual(_sheet_values(short.content), _sheet_values(resp.content))
 
 
 class TestProcessListShape(unittest.TestCase):
@@ -930,7 +936,7 @@ class TestLoopbackSkipsSelfHttp(unittest.TestCase):
             "facturia_matching.export.csv_export.build_csv_bytes",
             return_value=b"a,b\n",
         ), mock.patch(
-            "facturia_matching.api.route_padron_excel.export_holistor_asiento_parts",
+            "facturia_matching.api.route_holistor.export_holistor_asiento_parts",
             return_value=({"lines": []}, None, "application/json", {}),
         ):
             self.assertTrue(client.import_odoo([{"a": 1}], empresa="1")["ok"])

@@ -12,17 +12,17 @@ Or after ``pip install 'facturia-matching[mcp]'``:
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict, Optional
 
 
+from facturia_matching.infra.settings import mcp_settings
 from facturia_matching.mcp.api_client import MatchingApiClient, MatchingApiError
 from facturia_matching.mcp.confirm import ConfirmStore
 from facturia_matching.mcp.facturia_client import (
     FacturiaApiClient,
 )
 from facturia_matching.mcp.oauth_as import MCP_CONNECTOR_NAME
-from facturia_matching.mcp.preview import build_label_indexes
+from facturia_matching.mcp.preview_catalog import build_label_indexes
 
 logger = logging.getLogger(__name__)
 
@@ -333,7 +333,18 @@ def _persist_preview_rows(rec) -> Optional[str]:
 
 
 from facturia_matching.mcp.tools_search import tool_odoo_health, tool_search_proveedor, tool_search_producto, tool_search_cuenta, tool_search_diario, tool_search_otros_impuestos
-from facturia_matching.mcp.tools_preview import tool_assign_line_fields, tool_assign_comprobante_header, tool_assign_comprobante_cuenta, tool_fill_missing_accounts, tool_init_erp_import, tool_preview_invoice_match, tool_confirm_invoice_preview, tool_import_odoo_draft
+from facturia_matching.mcp.tools_assign import (
+    tool_assign_comprobante_cuenta,
+    tool_assign_comprobante_header,
+    tool_assign_line_fields,
+    tool_fill_missing_accounts,
+)
+from facturia_matching.mcp.tools_confirm import (
+    tool_confirm_invoice_preview,
+    tool_import_odoo_draft,
+    tool_init_erp_import,
+)
+from facturia_matching.mcp.tools_preview import tool_preview_invoice_match
 from facturia_matching.mcp.tools_miguitas import tool_import_miguitas, tool_preview_miguitas
 from facturia_matching.mcp.tools_upload import tool_prepare_invoice_upload, tool_start_arca_process, tool_upload_invoice_process, tool_wait_process_ready
 from facturia_matching.mcp.tools_holistor import (
@@ -483,9 +494,7 @@ def _oauth_resource_asgi(app):
         verify_payload,
     )
 
-    static_bearer = (os.environ.get("FACTURIA_MCP_BEARER") or "").strip()
-    if static_bearer.lower() in ("off", "none", "0", "false"):
-        static_bearer = ""
+    static_bearer = mcp_settings().bearer
 
     async def middleware(scope, receive, send):
         if scope["type"] != "http":
@@ -571,15 +580,16 @@ def prepare_remote_mcp(*, path: str = "/"):
 
     Returns ``(asgi_app, session_manager)``.
     """
-    if os.environ.get("FACTURIA_MATCHING_URL"):
+    cfg = mcp_settings()
+    if cfg.matching_url:
         global _client
-        _client = MatchingApiClient(os.environ["FACTURIA_MATCHING_URL"])
+        _client = MatchingApiClient(cfg.matching_url)
 
     mcp = create_mcp_server()
     kwargs = {
         "streamable_http_path": path if path.startswith("/") else f"/{path}",
         "stateless_http": True,
-        "host": os.environ.get("FACTURIA_MCP_HOST", "0.0.0.0"),
+        "host": cfg.host,
     }
     if not hasattr(mcp, "streamable_http_app"):
         raise SystemExit(
@@ -593,9 +603,8 @@ def prepare_remote_mcp(*, path: str = "/"):
     if oauth_enabled():
         asgi = _oauth_resource_asgi(asgi)
     else:
-        bearer = (os.environ.get("FACTURIA_MCP_BEARER") or "").strip()
-        if bearer and bearer.lower() not in ("off", "none", "0", "false"):
-            asgi = _bearer_auth_asgi(asgi, bearer)
+        if cfg.bearer:
+            asgi = _bearer_auth_asgi(asgi, cfg.bearer)
     return asgi, session_manager
 
 
@@ -607,21 +616,19 @@ def build_streamable_http_app(*, path: str = "/mcp"):
 
 def main() -> None:
     # Allow override before first request
-    if os.environ.get("FACTURIA_MATCHING_URL"):
+    cfg = mcp_settings()
+    if cfg.matching_url:
         global _client
-        _client = MatchingApiClient(os.environ["FACTURIA_MATCHING_URL"])
+        _client = MatchingApiClient(cfg.matching_url)
     mcp = create_mcp_server()
-    transport = (os.environ.get("FACTURIA_MCP_TRANSPORT") or "stdio").strip().lower()
+    transport = cfg.transport
     if transport in ("streamable-http", "http", "sse"):
-        host = os.environ.get("FACTURIA_MCP_HOST", "0.0.0.0")
-        port = int(os.environ.get("FACTURIA_MCP_PORT") or os.environ.get("PORT") or "8081")
-        path = os.environ.get("FACTURIA_MCP_PATH", "/mcp")
         if transport == "http":
             transport = "streamable-http"
-        run_kwargs: Dict[str, Any] = {"transport": transport, "host": host, "port": port}
+        run_kwargs: Dict[str, Any] = {"transport": transport, "host": cfg.host, "port": cfg.port}
         if transport == "streamable-http":
             run_kwargs["stateless_http"] = True
-            run_kwargs["streamable_http_path"] = path
+            run_kwargs["streamable_http_path"] = cfg.path
         mcp.run(**run_kwargs)
         return
     mcp.run(transport="stdio")

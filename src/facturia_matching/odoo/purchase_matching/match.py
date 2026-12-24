@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.odoo.purchase_matching._util import (
     _is_content_row,
     _normalize,
@@ -664,6 +665,7 @@ def rematch_comprobante_purchase(
     return enrich_rows_with_purchase_data(rows)
 
 
+@registered_cache("odoo.purchase_matching")
 def clear_purchase_cache() -> None:
     _po_cache.clear()
     _product_uom_cache.clear()

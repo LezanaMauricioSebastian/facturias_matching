@@ -9,11 +9,15 @@ pip install -r requirements.txt     # = pip install -e '.[mcp,dev]'
 python -m pytest -q --ignore=tests/integration
 ```
 
+`tests/conftest.py` hace que los unitarios no lean `.env` ni salgan a la red: corren igual que en CI. Para paralelizar, repartir los archivos entre varios procesos de pytest.
+
 Integración (requieren credenciales reales):
 
 ```bash
 python -m pytest -q tests/integration   # FACTURIA_IT_EMPRESA / FACTURIA_IT_PROCESS_NUMBERS opcionales
 ```
+
+En CI: workflow manual **Integration (staging)** (secrets `STAGING_*`). El job `secrets` de cada push corre gitleaks; excepciones en `.gitleaks.toml`.
 
 Se omiten o fallan gracefully si no hay `.env` con BDs.
 

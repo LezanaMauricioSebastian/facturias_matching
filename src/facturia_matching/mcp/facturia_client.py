@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import mimetypes
-import os
 import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -13,6 +12,7 @@ from urllib.parse import urljoin
 import requests
 
 from facturia_matching.facturia.erp_import_webhook import resolve_facturia_base_url
+from facturia_matching.infra.settings import facturia_settings
 from facturia_matching.mcp.auth_context import facturia_cookie_header
 
 # Contrato Ga: jpg/jpeg/png/pdf, máx 5 MB, field name files[]
@@ -54,11 +54,12 @@ class FacturiaApiClient:
 
     def _auth_headers(self, *, accept: str = "application/json") -> Dict[str, str]:
         headers: Dict[str, str] = {"Accept": accept}
-        bearer = (os.environ.get("FACTURIA_API_TOKEN") or "").strip()
+        cfg = facturia_settings()
+        bearer = cfg.api_token
         if bearer:
             headers["Authorization"] = f"Bearer {bearer}"
         # Prefer cookie de la sesión OAuth del contador; fallback env.
-        cookie = facturia_cookie_header() or (os.environ.get("FACTURIA_API_COOKIE") or "").strip()
+        cookie = facturia_cookie_header() or cfg.api_cookie
         if cookie:
             if not cookie.lower().startswith("ci_session=") and "=" not in cookie.split(";")[0]:
                 cookie = f"ci_session={cookie}"

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import time
-from typing import Any, Dict, Tuple
+from typing import Any, Dict
 
 from facturia_matching.core.number_format import (
     DEFAULT_NUMBER_FORMAT,
     normalize_number_format,
 )
+from facturia_matching.infra.cache import TtlCache
 from facturia_matching.infra.config import PROCESS_SCHEMA, _mysql_table_ref, get_mysql_connection
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,11 @@ SETTINGS_CLASS = "Facturia"
 KEY_DECIMAL = "number_decimal_sep"
 KEY_THOUSANDS = "number_thousands_sep"
 
-_CACHE_TTL_S = 10.0
-_CACHE: Dict[int, Tuple[float, Dict[str, str]]] = {}
+_cache: TtlCache[Dict[str, str]] = TtlCache("persistence.number_format", ttl=10.0)
 
 
 def clear_number_format_cache() -> None:
-    _CACHE.clear()
+    _cache.clear()
 
 
 def load_company_number_format(company_id: Any) -> Dict[str, str]:
@@ -36,10 +35,9 @@ def load_company_number_format(company_id: Any) -> Dict[str, str]:
     if cid <= 0:
         return dict(DEFAULT_NUMBER_FORMAT)
 
-    now = time.monotonic()
-    cached = _CACHE.get(cid)
-    if cached is not None and (now - cached[0]) < _CACHE_TTL_S:
-        return dict(cached[1])
+    cached = _cache.get(cid)
+    if cached is not None:
+        return dict(cached)
 
     fmt = dict(DEFAULT_NUMBER_FORMAT)
     try:
@@ -78,7 +76,7 @@ def load_company_number_format(company_id: Any) -> Dict[str, str]:
         logger.warning("No se pudo leer el formato de números de la empresa %s: %s", cid, exc)
         fmt = dict(DEFAULT_NUMBER_FORMAT)
 
-    _CACHE[cid] = (now, dict(fmt))
+    _cache.set(cid, dict(fmt))
     return dict(fmt)
 
 

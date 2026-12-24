@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.odoo.env import (
     build_odoo_import_config,
     current_odoo_profile,
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 _uid_by_login_cache: Dict[str, int] = {}
 
 
+@registered_cache("odoo.uid")
 def clear_odoo_uid_cache() -> None:
     _uid_by_login_cache.clear()
 

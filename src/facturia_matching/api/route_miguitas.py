@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from facturia_matching.miguitas import drafts as mig_drafts
 from facturia_matching.miguitas import export as mig_export
 from facturia_matching.miguitas.access import allowed_empresas, empresa_allowed
 from facturia_matching.miguitas.catalog import invalidate_catalog_cache, load_catalog
@@ -49,6 +50,17 @@ class ImportRequest(BaseModel):
         default=None, description="Callback FacturIA (deep-link ?import_id=&token=)"
     )
     token: Optional[str] = None
+
+
+class DraftComprobante(ComprobanteOverride):
+    excluded: Optional[bool] = None
+    removed: Optional[bool] = None
+    imported: Optional[Dict[str, Any]] = None
+
+
+class DraftRequest(BaseModel):
+    empresa: Optional[str] = None
+    comprobantes: List[DraftComprobante] = Field(default_factory=list)
 
 
 def _overrides_by_index(items: List[ComprobanteOverride]) -> Dict[int, Dict[str, Any]]:
@@ -135,14 +147,70 @@ def miguitas_proceso(
     process_number: int,
     empresa: Optional[str] = Query(None),
     use_history: bool = Query(True),
+    regenerate: bool = Query(False, description="Si true, ignora las ediciones guardadas."),
 ):
-    """Preview: matchea cada comprobante del proceso contra Miguitas. No escribe."""
+    """Preview: matchea cada comprobante contra Miguitas y aplica las ediciones guardadas."""
     row = _process_row(process_number, empresa)
+    saved: Dict[int, Dict[str, Any]] = {}
+    draft_error = False
+    if regenerate is not True:
+        try:
+            saved = mig_drafts.load_draft(row)
+        except Exception:  # noqa: BLE001 — sin ediciones guardadas el preview igual sirve
+            logger.exception("miguitas: no se pudieron leer las ediciones pn=%s", process_number)
+            draft_error = True
     try:
-        prev = mig_export.preview_process(row, use_history=use_history)
+        prev = mig_export.preview_process(row, overrides=saved, use_history=use_history)
     except MiguitasError as exc:
         raise _http_error(exc) from exc
-    return {"process_number": process_number, "empresa": empresa, **prev}
+    for comp in prev["comprobantes"]:
+        comp["saved"] = saved.get(comp["index"])
+    return {
+        "process_number": process_number,
+        "empresa": empresa,
+        "draft_error": draft_error,
+        **prev,
+    }
+
+
+@router.put("/proceso/{process_number}/draft")
+def miguitas_save_draft(process_number: int, body: DraftRequest):
+    """Autosave: guarda las ediciones del operador. No escribe en Miguitas."""
+    row = _process_row(process_number, body.empresa)
+    try:
+        saved_at = mig_drafts.save_draft(
+            row, [c.model_dump(exclude_unset=True) for c in body.comprobantes]
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("miguitas: no se pudieron guardar las ediciones pn=%s", process_number)
+        raise HTTPException(status_code=503, detail="No se pudieron guardar los cambios.") from exc
+    return {"ok": True, "saved_at": saved_at}
+
+
+def with_saved_draft(body: ImportRequest) -> ImportRequest:
+    """Import sin pantalla (MCP): suma las ediciones guardadas, que son las que mostró el preview.
+
+    Mandan los overrides explícitos. Sin ``only``, no se envían excluidos ni borrados.
+    """
+    row = _process_row(body.process_number, body.empresa)
+    try:
+        saved = mig_drafts.load_draft(row)
+    except Exception as exc:  # noqa: BLE001 — no importar algo distinto de lo que se mostró
+        logger.exception("miguitas: no se pudieron leer las ediciones pn=%s", body.process_number)
+        raise HTTPException(status_code=503, detail="No se pudieron leer los cambios guardados.") from exc
+    if not saved:
+        return body
+    explicit = _overrides_by_index(body.comprobantes)
+    merged = [
+        ComprobanteOverride(**{**saved.get(i, {}), **explicit.get(i, {}), "index": i})
+        for i in sorted({*saved, *explicit})
+    ]
+    only = body.only
+    if only is None:
+        skip = {i for i, e in saved.items() if e.get("excluded") or e.get("removed")}
+        if skip:
+            only = [i for i in range(len(mig_export.drafts_from_process_row(row))) if i not in skip]
+    return body.model_copy(update={"comprobantes": merged, "only": only})
 
 
 @router.post("/proceso/{process_number}/preview")

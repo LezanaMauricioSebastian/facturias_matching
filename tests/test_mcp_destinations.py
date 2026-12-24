@@ -6,24 +6,26 @@ import unittest
 from unittest import mock
 
 from facturia_matching.mcp.confirm import ConfirmStore, ConfirmationError
-from facturia_matching.mcp.preview import (
+from facturia_matching.mcp.preview import build_match_preview
+from facturia_matching.mcp.preview_destinations import (
+    destination_choices,
     DESTINATION_EXCEL,
     DESTINATION_HOLISTOR,
     DESTINATION_ODOO,
-    VISTA_MES,
-    VISTA_PLANO,
-    browse_process_overview,
-    build_comprobantes_tabla,
-    build_match_preview,
-    destination_choices,
     next_step_after_confirm,
     normalize_destination,
-    normalize_vista,
     parse_destination_choice,
+)
+from facturia_matching.mcp.preview_table import (
+    browse_process_overview,
+    build_comprobantes_tabla,
+    normalize_vista,
+    VISTA_MES,
+    VISTA_PLANO,
 )
 from facturia_matching.mcp import server as mcp_server
 from facturia_matching.mcp import tools_export
-from facturia_matching.mcp import tools_preview
+from facturia_matching.mcp import tools_assign, tools_confirm, tools_preview
 
 
 def _odoo_row(**extra):
@@ -268,7 +270,7 @@ class TestPreviewTablaVistas(unittest.TestCase):
                 ),
                 destination=DESTINATION_HOLISTOR,
             )
-            out = tools_preview.tool_assign_comprobante_cuenta(
+            out = tools_assign.tool_assign_comprobante_cuenta(
                 rec.preview_id,
                 cuenta_cod="4.2.3.05.000",
                 comprobante_idx=0,
@@ -336,7 +338,7 @@ class TestConfirmNextStep(unittest.TestCase):
                 ),
                 destination=DESTINATION_EXCEL,
             )
-            out = tools_preview.tool_confirm_invoice_preview(rec.preview_id)
+            out = tools_confirm.tool_confirm_invoice_preview(rec.preview_id)
             self.assertTrue(out["ok"])
             self.assertEqual(out["destination"], DESTINATION_EXCEL)
             self.assertIn("append_gastos_sheet", out["next_step"])
@@ -354,7 +356,7 @@ class TestDestinationGate(unittest.TestCase):
                 destination=DESTINATION_EXCEL,
             )
             token = store.confirm(rec.preview_id)
-            out = tools_preview.tool_import_odoo_draft(token)
+            out = tools_confirm.tool_import_odoo_draft(token)
             self.assertFalse(out["ok"])
             self.assertIn("excel", out["error"].lower())
 
@@ -515,7 +517,7 @@ class TestDestinationGate(unittest.TestCase):
                 summary={},
                 destination=DESTINATION_HOLISTOR,
             )
-            out = tools_preview.tool_confirm_invoice_preview(rec.preview_id)
+            out = tools_confirm.tool_confirm_invoice_preview(rec.preview_id)
             self.assertTrue(out["ok"], out)
             self.assertTrue(out.get("skipped_confirm"))
             self.assertNotIn("confirmation_token", out)
@@ -565,7 +567,7 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
 
         from facturia_matching.mcp import tools_holistor
         from facturia_matching.mcp.api_client import MatchingApiClient
-        from facturia_matching.padron.holistor import holistor_plan as hp
+        from facturia_matching.padron.holistor import plan_integrations, plan_source
 
         fake_integrations = [
             {
@@ -610,11 +612,13 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": ""},
                 clear=False,
             ), mock.patch.object(
-                hp, "_CACHE_DIR", Path(tmp) / "cache"
+                plan_integrations, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations)
+                plan_source, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows[sid]
+                plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None: list(fake_integrations)
+            ), mock.patch.object(
+                plan_source, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: sheet_rows[sid]
             ), mock.patch(
                 "facturia_matching.mcp.session_company.session_company_id", return_value="37"
             ), mock.patch.object(
@@ -729,9 +733,9 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
 
         from facturia_matching.mcp import tools_holistor
         from facturia_matching.mcp.api_client import MatchingApiClient
-        from facturia_matching.padron.holistor import holistor_plan as hp
+        from facturia_matching.padron.holistor import plan_integrations, plan_source
 
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
         fetch_calls = {"count": 0}
         fake_integrations = [
             {
@@ -764,11 +768,13 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": "", "HOLISTOR_PLAN_CACHE_TTL": "300"},
                 clear=False,
             ), mock.patch.object(
-                hp, "_CACHE_DIR", Path(tmp) / "cache"
+                plan_integrations, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+                plan_source, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_fetch_sheet_rows", _fake_fetch
+                plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                plan_source, "_fetch_sheet_rows", _fake_fetch
             ), mock.patch(
                 "facturia_matching.mcp.session_company.session_company_id", return_value="37"
             ), mock.patch.object(
@@ -814,7 +820,7 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 bad = tools_export.tool_search_holistor_cuenta(empresa="gruca")
                 self.assertFalse(bad["ok"])
                 self.assertIn("next_step", bad)
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
 
     def test_excludes_plan_cuentas_imputables_and_env_exclude_and_cleans_session(self):
         import tempfile
@@ -826,9 +832,9 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
             get_active_holistor_plan,
             set_active_holistor_plan,
         )
-        from facturia_matching.padron.holistor import holistor_plan as hp
+        from facturia_matching.padron.holistor import plan_integrations, plan_source
 
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
         fake_integrations = [
             {
                 "id": 13,
@@ -887,11 +893,13 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 {"HOLISTOR_PLAN_SKIP_DRIVE": "", "HOLISTOR_PLAN_SKIP_SHEETS": "", "HOLISTOR_PLAN_EXCLUDE": ""},
                 clear=False,
             ), mock.patch.object(
-                hp, "_CACHE_DIR", Path(tmp) / "cache"
+                plan_integrations, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+                plan_source, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
+                plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                plan_source, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
             ), mock.patch(
                 "facturia_matching.mcp.session_company.session_company_id", return_value="37"
             ), mock.patch.object(
@@ -930,7 +938,7 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 with mock.patch.dict("os.environ", {"HOLISTOR_PLAN_EXCLUDE": "plan_cuentas_acme, gruca"}):
                     listed3 = tools_holistor.tool_list_holistor_planes()
                     self.assertEqual({p["slug"] for p in listed3["planes"]}, {"tambo"})
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
 
     def test_configure_url_for_unknown_empresa_and_empty_list(self):
         import tempfile
@@ -939,9 +947,9 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
         from facturia_matching.mcp import tools_holistor
         from facturia_matching.mcp.api_client import MatchingApiClient
         from facturia_matching.mcp.session_company import get_active_holistor_plan
-        from facturia_matching.padron.holistor import holistor_plan as hp
+        from facturia_matching.padron.holistor import plan_integrations, plan_selection, plan_source
 
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
         fake_integrations = [
             {
                 "id": 13,
@@ -980,11 +988,13 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 },
                 clear=False,
             ), mock.patch.object(
-                hp, "_CACHE_DIR", Path(tmp) / "cache"
+                plan_integrations, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+                plan_source, "_CACHE_DIR", Path(tmp) / "cache"
             ), mock.patch.object(
-                hp, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
+                plan_integrations, "_load_facturia_sheet_integrations", lambda company_id=None, force=False: list(fake_integrations)
+            ), mock.patch.object(
+                plan_source, "_fetch_sheet_rows", lambda sid, gid=None, sheet_title=None, force=False: list(sample_rows)
             ), mock.patch(
                 "facturia_matching.mcp.session_company.session_company_id", return_value="37"
             ), mock.patch.object(
@@ -1021,7 +1031,9 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                 self.assertIsNone(get_active_holistor_plan("La Alemana", company_id="37"))
 
                 # Lista completamente vacía (sin planes configurados) también devuelve configure_url
-                with mock.patch.object(hp, "list_planes", return_value=[]):
+                with mock.patch.object(plan_integrations, "list_planes", return_value=[]), mock.patch.object(
+                    plan_selection, "list_planes", return_value=[]
+                ):
                     empty_list = tools_holistor.tool_list_holistor_planes()
                     self.assertEqual(empty_list["count"], 0)
                     self.assertEqual(
@@ -1030,7 +1042,7 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
                     )
                     self.assertEqual(empty_list["expected_name"], "plan_cuentas_{empresa}")
 
-                    needs = hp.needs_empresa_payload()
+                    needs = plan_selection.needs_empresa_payload()
                     self.assertTrue(needs["needs_empresa"])
                     self.assertEqual(
                         needs["configure_url"],
@@ -1044,10 +1056,10 @@ class TestHolistorPlanSelectionMcp(unittest.TestCase):
             clear=False,
         ):
             self.assertEqual(
-                hp.facturia_integrations_url(),
+                plan_selection.facturia_integrations_url(),
                 "https://facturia.sudata.co/client/facturias/integrations",
             )
-        hp.clear_plan_cache()
+        plan_source.clear_plan_cache()
 
 
 if __name__ == "__main__":

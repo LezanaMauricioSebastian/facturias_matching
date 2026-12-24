@@ -51,7 +51,7 @@ Mapa FacturIA → Miguitas (`miguitas/export.py`):
 
 | Miguitas | FacturIA (`json.factura`) |
 |----------|---------------------------|
-| `proveedor_id` | CUIT exacto contra un único proveedor → seguro. Si no, `padron.excel.match_proveedor_excel` (nombre fuerte → CUIT → fuzzy) y solo es **seguro** con nombre ≥ 90 (CUIT distinto → warning). Un fuzzy menor (ej. 74%) **no se asigna**: queda como `proveedor_sugerido`, bloquea el import y el operador lo confirma en el selector |
+| `proveedor_id` | CUIT exacto contra un único proveedor → seguro. Si no, `padron.excel.match_proveedor_excel` (nombre fuerte → CUIT → fuzzy) y solo es **seguro** con nombre ≥ 90 (CUIT distinto → warning). La comparación ignora S.R.L. / S.A. / S.A.S. ([detalle](match-proveedor-sin-tipo-societario.md)). Un fuzzy menor (ej. 74%) **no se asigna**: queda como `proveedor_sugerido`, bloquea el import y el operador lo confirma en el selector |
 | `tipo_comprobante_id` | letra A/B/C (M→A) + tipo (factura / nota de crédito / débito) de `tipo_comprobante` |
 | `punto_venta` / `numero` | `numero_factura` (`00001-00000001`) |
 | `fecha_emision` / `fecha_vencimiento` | `fecha` / `fecha_de_vencimiento` (DD/MM/AAAA → ISO) |
@@ -82,15 +82,15 @@ matching-ui POST /api/miguitas/import {…, import_id, token}
 
 Incluye: maestros por API, matching, preview editable (proveedor, tipo, número, fecha, categoría, centro de costo), validación, dedupe, alta por API, `embed` + callback FacturIA, restricción por empresa y tools MCP.
 
-**UI:** `/static/miguitas.html` + [`/js/miguitas/app.js`](../src/facturia_matching/static/js/miguitas/app.js) (módulo ES). **Hijo Miguitas** del shell preview compartido con Odoo: `styles.css`, `facturia.viewMode` ([`core/state.js`](../src/facturia_matching/static/js/core/state.js)), [`archivoViewer.js`](../src/facturia_matching/static/js/comprobanteView/archivoViewer.js) y [`preview/rowDelete.js`](../src/facturia_matching/static/js/preview/rowDelete.js). Modelos de datos **separados** (Odoo: `state.rows`; Miguitas: `comps[].draft.items` + payload). Botón primario «Importar a Miguitas»; en embed se oculta la búsqueda. El cierre del panel Ver factura lo maneja `archivoViewer` (no hace falta `#btnCloseArchivo` en el HTML; el listener es opcional). Comprobantes con pill **En Miguitas** no cuentan como “listos” ni se reenvían.
+**UI:** `/static/miguitas.html` + [`/js/miguitas/app.js`](../src/facturia_matching/static/js/miguitas/app.js) (módulo ES; coordina carga, guardado, import y restaurar). `state.js`: comprobantes y ediciones. `render.js`: tarjetas; avisa los cambios por `connectActions`, sin importar `app.js`. `api.js`, `dom.js` y `providerCombobox.js` son auxiliares. **Hijo Miguitas** del shell preview compartido con Odoo: `styles.css`, `facturia.viewMode` ([`core/state.js`](../src/facturia_matching/static/js/core/state.js)), [`archivoViewer.js`](../src/facturia_matching/static/js/comprobanteView/archivoViewer.js) y [`preview/rowDelete.js`](../src/facturia_matching/static/js/preview/rowDelete.js). Modelos de datos **separados** (Odoo: `state.rows`; Miguitas: `comps[].draft.items` + payload). Botón primario «Importar a Miguitas»; en embed se oculta la búsqueda. El cierre del panel Ver factura lo maneja `archivoViewer` (no hace falta `#btnCloseArchivo` en el HTML; el listener es opcional). Comprobantes con pill **En Miguitas** no cuentan como “listos” ni se reenvían.
 
 **Lista / Carrusel** (mismo toggle y `localStorage` `facturia.viewMode` que Odoo):
 
 - **Lista** (default): tabla por líneas; encabezado solo en la 1ª fila; **cant / p.unit / descripción editables** (sin columna UM: Miguitas no la usa en el alta); header = pill + **No importar/Incluir** + Ver factura; columna **Acciones** = **Borrar** línea (`rowDeleteBtn`, misma semántica que Odoo) + **resizer** del panel. En el pie: IVA / percepciones / imp. internos ocultos si van en $0; si **neto = total**, solo se muestra Total.
 - **Carrusel**: un comprobante a la vez con chrome AFIP + matching debajo + líneas (misma Acciones por fila) + nav `‹ N / M ›` y flechas ←/→.
 - **Ampliar / Reducir** (`#btnExpandView`, `▢` / `▣`): mismo `body.view-expanded` y CSS que Odoo (`styles.css`); deja solo las tarjetas (oculta buscador, Lista/Carrusel, nav y Total del proceso). `Esc` reduce, salvo que esté abierto el panel Ver factura (ese `Esc` se cierra primero) o el foco esté en un campo. El stack usa `padding-bottom` generoso (como `#tableWrap` en Odoo) para que el pie Neto/IVA/Total no quede cortado al scrollear al máximo en embed.
-- **Borrar (Acciones):** quita **un ítem** de `draft.items`, marca `itemsDirty` y manda `items` en el override de preview/import (el server llama `rebuild_taxes_from_line_iva`). Si era la **última línea**, el comprobante sale de la lista del preview (`removedFromPreview`) y no se envía; el siguiente queda en su lugar. El flag vive en memoria del panel: Recalcular lo conserva por `index`, y al recargar el proceso el comprobante vuelve a aparecer. No borra en FacturIA ni en el ERP Miguitas.
-- **No importar / Incluir (header):** saca o vuelve a meter el **comprobante entero** del envío (`only`). La tarjeta sigue visible, atenuada. Independiente de Borrar línea.
+- **Borrar (Acciones):** quita **un ítem** de `draft.items`, marca `itemsDirty` y manda `items` en el override de preview/import (el server llama `rebuild_taxes_from_line_iva`). Si era la **última línea**, el comprobante sale de la lista del preview (`removedFromPreview`) y no se envía; el siguiente queda en su lugar. Recalcular lo conserva por `index` y el autosave lo guarda, así que al reabrir sigue borrado (como en Odoo); si se borraron **todos**, eso no se guarda. No borra en FacturIA ni en el ERP Miguitas.
+- **No importar / Incluir (header):** saca o vuelve a meter el **comprobante entero** del envío (`only`). La tarjeta sigue visible y **editable** (borde punteado; ninguna tarjeta se bloquea). Independiente de Borrar línea.
 
 No incluye (ideas posteriores): unificar el render de cards/tablas con Odoo, guardar las ediciones como conversión (`process_conversions`), repartir el total entre varias categorías o centros de costo, alta de proveedores desde la página.
 
@@ -103,7 +103,18 @@ echo -n '…clave…' | gcloud secrets create MIGUITAS_PASSWORD --data-file=- --
 ./deploy.sh          # o ./deploy.sh --dev
 ```
 
-`MIGUITAS_BASE_URL` / `MIGUITAS_EMPRESAS` van como env no sensibles (`.env.dinner` o `--set-env-vars`).
+`MIGUITAS_BASE_URL` va como env no sensible (`.env.dinner` o `--set-env-vars`).
+
+`MIGUITAS_EMPRESAS` lo fija `deploy.sh` por entorno y pisa `.env.dinner`: **solo la empresa Miguitas**, que tiene un id distinto en cada schema.
+
+| Servicio | Schema | `company_id` de Miguitas |
+|----------|--------|--------------------------|
+| `matching-ui-odoo` (prod) | `sudataco_facturia` | 41 |
+| `odoo-dev` (`--dev`) | `sudataco_staging` | 11 |
+
+El `company_id` 11 en prod es otra empresa: no copiar la lista de un entorno al otro.
+
+**Miguitas no usa Odoo.** Una empresa de `MIGUITAS_EMPRESAS` que no esté en el mapa empresa → perfil (`odoo/empresa_profile.py`) ni tenga integración Odoo cargada recibe `403` en las rutas Odoo (`miguitas/access.py::odoo_blocked`, aplicado en `api/profile.py`). Sin ese bloqueo caería al Odoo por defecto (`ODOO_BASE_URL`, Dinner). El resto de las empresas sin mapa ni integración **sigue** cayendo ahí. Test: `tests/test_miguitas_odoo_block.py`.
 
 ## Flujo
 
@@ -113,10 +124,25 @@ POST /api/miguitas/import          → valida, deduplica y POST /facturas (confi
 ```
 
 1. Preview: proveedor, tipo, alícuotas, categorías y centros de costo propuestos + `issues` por comprobante (campos faltantes o inválidos). Un comprobante con `issues` no se importa.
-2. Dedupe: antes de crear se lista `GET /facturas?proveedor_id=` (todas las del proveedor, sin filtrar por fecha para atrapar fechas mal cargadas) y se compara tipo + `punto_venta` + `numero` (como enteros). Las `anulada` no cuentan. Si existe → pill **En Miguitas #id** + warning (no es “otra” factura distinta: suele ser la misma ya cargada). **No** bloquea `importable` en preview. Tras un import OK, la UI **no** hace `load()` crudo (eso descartaba PV/número editados); hace preview con overrides y marca esas filas como ya en Miguitas / excluidas.
+2. Dedupe: antes de crear se lista `GET /facturas?proveedor_id=` (todas las del proveedor, sin filtrar por fecha para atrapar fechas mal cargadas) y se compara tipo + `punto_venta` + `numero` (como enteros). Las `anulada` no cuentan. Si existe → pill **En Miguitas #id** + warning (no es “otra” factura distinta: suele ser la misma ya cargada). **No** bloquea `importable` en preview. Tras un import OK, la UI **no** hace `load()` crudo (eso descartaba PV/número editados); hace preview con overrides y marca esas filas como importadas: cartel verde arriba, borde verde y pill **✓ Importada · Miguitas #id** si las creó ese import (sin el aviso «Ya está en Miguitas», que sería la misma factura), o **En Miguitas #id** si ya estaban. La tarjeta **no se bloquea**: la marca vale para esa combinación de proveedor + tipo + PV + número (`importedOf`); al cambiar alguno se puede importar como otra, y al volver al valor original la marca reaparece.
 3. Import: `POST /facturas` por comprobante importable. Devuelve `created` (ids), `skipped_duplicates`, `errors`. Un error de un comprobante no frena los demás. `ok` es `true` solo si se creó al menos uno y no hubo errores.
 
 El alta real (`POST /facturas`) **no** se ejercitó contra producción durante el desarrollo para no crear datos del cliente: los tests la cubren con HTTP mockeado y el payload replica el del front. La primera carga real conviene hacerla con un comprobante de prueba y revisarlo en el front de Miguitas.
+
+### Autosave (como Odoo)
+
+Las ediciones se guardan solas 1,5 s después del último cambio y también al cerrar el panel (`pagehide` con `keepalive`). Al reabrir el proceso, el preview vuelve con ellas. El resumen muestra «Guardando…» / «Cambios guardados» / «Error al guardar los cambios».
+
+- `PUT /api/miguitas/proceso/{n}/draft` → tabla `miguitas_drafts` (una fila por proceso, se crea sola; `miguitas/drafts.py`). No usa `process_conversions` porque exige una fila en `export_templates`, compartida con FacturIA.
+- Se guardan **solo los campos tocados**; el resto se vuelve a matchear al abrir. Cada comprobante lleva una huella (proveedor, CUIT, tipo, número original): si FacturIA reprocesa y cambia, esa edición se descarta.
+- La marca **✓ Importada** se restaura solo si Miguitas todavía tiene la factura (una anulada se puede volver a cargar).
+- **Restaurar** (`#btnRestore`, flecha redonda junto a Ampliar): vuelve **todo el proceso** a los datos originales, incluidas las líneas y comprobantes borrados o excluidos, y pisa lo guardado. Pide un segundo click («¿Descartar tus cambios?», vence a los 5 s). No toca lo ya cargado en Miguitas.
+- `GET /api/miguitas/proceso/{n}?regenerate=true` ignora lo guardado (lo usa Restaurar). Si no se puede leer lo guardado, el preview abre igual, avisa y no autoguarda.
+- MCP: `preview_miguitas` muestra las ediciones guardadas e `import_miguitas` las usa; sin `only`, no envía excluidos ni borrados.
+
+### Leyenda de PV y Número
+
+Debajo del campo aparece «Necesita de 1 a 5 números.» (PV) o «Necesita de 1 a 8 números.» (Número) mientras no cumple, y desaparece al tipear un valor válido. El estado de la tarjeta e Importar se actualizan en el momento. Código: `static/js/miguitas/draftSave.js` (`docNumberHint`); los límites son los de `validate_payload`.
 
 ### Selector de proveedor (buscable)
 

@@ -4,7 +4,7 @@ ES modules servidos en `/js/` sin bundler. Punto de entrada: `index.html` → `m
 
 ### Shell preview compartido (padre) vs hijos ERP
 
-Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js`) son **hijos** del mismo shell liviano. Reutilizan estilos, Lista/Carrusel, Ampliar (`view-expanded`), Ver factura y el botón de borrar fila; **no** comparten el modelo de filas.
+Odoo (`main.js` + `table/` + `comprobanteView/`) y Miguitas (`miguitas/app.js` + `state.js`, `render.js`, `api.js`, `dom.js`, `providerCombobox.js`) son **hijos** del mismo shell liviano. Reutilizan estilos, Lista/Carrusel, Ampliar (`view-expanded`), Ver factura y el botón de borrar fila; **no** comparten el modelo de filas.
 
 | Capa | Qué es |
 |------|--------|
@@ -86,7 +86,7 @@ Todas las llamadas deben propagar `odoo_profile` / `empresa` según `utils/url.j
 - **Solo encabezado**: el checkbox no debe heredar `min-width: 260px` de `input` (regla global `input[type=checkbox]`).
 - **Carrusel:** `hideChromeKeys: true` oculta encabezado, **Notas OC/UM**, **Cant. pedida/recibida**, **Rubros**, **Diario** y **Cuenta** (`CAROUSEL_HIDE_KEYS`); se editan en el chrome AFIP.
 - **Lista (multi-línea):** `headerKeysFirstRowOnly` — columnas de `CAROUSEL_CHROME_KEYS` solo en la 1ª fila del comprobante; el resto de filas deja celdas vacías (`chromeHeaderBlank`) para no replicar partner/CUIT/fechas/etc.
-- Cache bust de `/` (`route_meta.root`): `?v=` = max mtime de **todo** `static/js` + `static/css` (no solo `main.js` / `render.js`); si no, un cambio solo en `columns.js` deja el grafo ES viejo en el browser.
+- Cache: `/js`, `/css` y `/static` salen con `no-cache` + ETag (`main.RevalidatedStaticFiles`). Tras un deploy no queda grafo ES viejo y no hace falta `?v=`.
 - Flechas ←/→ cambian de comprobante si el foco no está en input/combobox.
 
 ---
@@ -227,8 +227,6 @@ flowchart LR
 | Carrusel | un `.comprobanteCard--factura` | nav `#carouselNav` fuera del scroll |
 
 En embed/deep-link: `html/body` con `overflow: hidden` + flex; solo scrollea `.tableScroll` en vertical. El Total del proceso y el scroller horizontal sticky quedan siempre visibles abajo de la tarjeta. En **Ampliar** (`view-expanded`) el sticky horizontal también debe permanecer visible (no ocultar `#tableHScroll` con el chrome).
-
-Cache bust: `routes.root()` reemplaza `?v=` con mtime de `styles.css`.
 
 ---
 

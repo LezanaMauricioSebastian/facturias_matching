@@ -2,28 +2,22 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from typing import Any, Dict, List, Optional
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.cache import TtlCache
+from facturia_matching.infra.settings import miguitas_settings
 from facturia_matching.miguitas.client import MiguitasClient, get_client
 
-_cache: Dict[str, Any] = {"data": None, "at": 0.0}
-_lock = threading.Lock()
+_CATALOG = "catalog"  # una sola cuenta de Miguitas por servicio
+_cache: TtlCache[Dict[str, List[Dict[str, Any]]]] = TtlCache("miguitas.catalog")
 
 
 def _ttl() -> float:
-    try:
-        return float(env_strip("MIGUITAS_CATALOG_TTL", "300"))
-    except ValueError:
-        return 300.0
+    return miguitas_settings().catalog_ttl
 
 
 def invalidate_catalog_cache() -> None:
-    with _lock:
-        _cache["data"] = None
-        _cache["at"] = 0.0
+    _cache.clear()
 
 
 def _active(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -46,12 +40,9 @@ def load_catalog(
     """Maestros de Miguitas. Un ``client`` explícito evita el cache (tests)."""
     if client is not None:
         return fetch_catalog(client)
-    with _lock:
-        fresh = _cache["data"] is not None and (time.time() - _cache["at"]) < _ttl()
-        if fresh and not force:
-            return _cache["data"]
+    cached = None if force else _cache.get(_CATALOG, ttl=_ttl())
+    if cached is not None:
+        return cached
     data = fetch_catalog(get_client())
-    with _lock:
-        _cache["data"] = data
-        _cache["at"] = time.time()
+    _cache.set(_CATALOG, data)
     return data

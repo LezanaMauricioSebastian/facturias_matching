@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Protocol
 
 
 class InvoiceInputLike(Protocol):
-    """Campos que hoy manda ``InvoiceInput`` (route_padron_excel)."""
+    """Campos que hoy manda ``InvoiceInput`` (route_padron_facturas)."""
 
     mes: str
     sucursal: str
@@ -29,7 +29,7 @@ class InvoiceInputLike(Protocol):
 
 
 def match_excel_invoice(inv: InvoiceInputLike, *, force_refresh: bool = True) -> Dict[str, Any]:
-    """Mismo dict que devolvía ``route_padron_excel._match_invoice``."""
+    """Mismo dict que devolvía ``route_padron_facturas._match_invoice``."""
     from facturia_matching.padron.excel.catalog_excel import load_padron
     from facturia_matching.padron.excel.excel import (
         match_forma_pago,

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, Optional, Tuple
 
+from facturia_matching.infra.cache import TtlCache
 from facturia_matching.odoo.empresa_profile import resolve_odoo_profile_from_empresa
 
-_SESSION_COMPANY_TTL = 300.0
-_SESSION_COMPANY_CACHE: Dict[str, Tuple[float, str]] = {}
+_session_company_cache: TtlCache[str] = TtlCache("mcp.session_company", ttl=300.0)
 
 
 def _facturia_api():
@@ -22,18 +21,17 @@ def session_company_id() -> Optional[str]:
     from facturia_matching.mcp.auth_context import facturia_cookie_header
 
     cookie = facturia_cookie_header()
-    now = time.monotonic()
     if cookie:
-        cached = _SESSION_COMPANY_CACHE.get(cookie)
-        if cached is not None and (now - cached[0]) < _SESSION_COMPANY_TTL:
-            return cached[1] or None
+        cached = _session_company_cache.get(cookie)
+        if cached is not None:
+            return cached
     try:
         raw = _facturia_api().session_company_id()
     except Exception:
         return None
     text = str(raw or "").strip()
     if cookie and text:
-        _SESSION_COMPANY_CACHE[cookie] = (now, text)
+        _session_company_cache.set(cookie, text)
     return text or None
 
 
@@ -96,7 +94,7 @@ def _session_plan_scope(company_id: Optional[str] = None) -> str:
 
 
 def _norm_empresa_key(empresa: str) -> str:
-    from facturia_matching.padron.holistor.holistor_plan import slugify
+    from facturia_matching.padron.holistor.plan_integrations import slugify
 
     return slugify(empresa or "")
 
@@ -118,7 +116,7 @@ def set_active_holistor_plan(
 
 
 def _is_excluded_active_plan(empresa_key: str, plan_name: str) -> bool:
-    from facturia_matching.padron.holistor.holistor_plan import (
+    from facturia_matching.padron.holistor.plan_integrations import (
         _parse_plan_name_parts,
         is_plan_excluded,
     )
@@ -192,4 +190,4 @@ def get_default_active_holistor_plan(
 def clear_active_holistor_plans() -> None:
     """Limpia selecciones activas y cache de company_id (útil en tests)."""
     _ACTIVE_HOLISTOR_PLANS.clear()
-    _SESSION_COMPANY_CACHE.clear()
+    _session_company_cache.clear()

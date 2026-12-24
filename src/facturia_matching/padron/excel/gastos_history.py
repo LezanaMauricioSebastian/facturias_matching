@@ -7,11 +7,11 @@ export de pestañas tipo «Gastos 2026»).
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from rapidfuzz import fuzz
 
+from facturia_matching.infra.cache import TtlCache
 from facturia_matching.infra.normalization import normalize
 from facturia_matching.padron.excel.sheet_loader import fetch_sheet_raw_rows
 
@@ -41,7 +41,7 @@ _HEADER_MARKERS = {
     ),
 }
 
-_CACHE: Dict[str, Dict[str, Any]] = {}
+_cache: TtlCache[List[Dict[str, str]]] = TtlCache("excel.gastos_history")
 _DEFAULT_TTL = 900
 
 
@@ -279,10 +279,9 @@ def load_gastos_history(
     if not sid:
         return []
     key = _cache_key(sid, g)
-    now = time.time()
-    cached = _CACHE.get(key)
-    if cached and not force and (now - float(cached.get("ts") or 0)) < ttl:
-        return list(cached.get("records") or [])
+    cached = None if force else _cache.get(key, ttl=ttl)
+    if cached is not None:
+        return list(cached)
     try:
         raw = fetch_sheet_raw_rows(
             spreadsheet_id=sid, gid=g, ttl=ttl, force=force
@@ -290,15 +289,16 @@ def load_gastos_history(
         records = parse_gastos_records(raw)
     except Exception as e:
         logger.warning("gastos_history: no se pudo leer sid=%s gid=%s: %s", sid, g, e)
-        if cached and cached.get("records"):
-            return list(cached.get("records") or [])
+        stale = _cache.get_stale(key)
+        if stale:
+            return list(stale)
         records = []
-    _CACHE[key] = {"records": records, "ts": now}
+    _cache.set(key, records)
     return list(records)
 
 
 def clear_gastos_history_cache() -> None:
-    _CACHE.clear()
+    _cache.clear()
 
 
 def top_k_examples(

@@ -12,7 +12,7 @@ from facturia_matching.core.number_format import (
     normalize_number_format,
     parse_display_amount,
 )
-from facturia_matching.padron.holistor.holistor_asientos import apply_preview_number_format
+from facturia_matching.padron.holistor.asientos_export import apply_preview_number_format
 from facturia_matching.persistence.number_format_settings import (
     clear_number_format_cache,
     load_company_number_format,

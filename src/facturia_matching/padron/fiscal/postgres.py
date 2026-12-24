@@ -6,6 +6,7 @@ from psycopg2.extras import RealDictCursor
 from psycopg2.sql import Identifier, SQL
 from rapidfuzz import fuzz, process as rf_process
 
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.config import (
     DB_SCHEMA,
     DB_TABLE_NAME,
@@ -41,6 +42,7 @@ _PADRON_CACHE: Optional[List[Dict[str, Any]]] = None
 _PADRON_FALLBACK_CACHE: Optional[List[Dict[str, Any]]] = None
 
 
+@registered_cache("fiscal.padron")
 def reset_padron_cache() -> None:
     global _PADRON_CACHE, _PADRON_FALLBACK_CACHE
     _PADRON_CACHE = None

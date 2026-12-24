@@ -13,13 +13,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from facturia_matching.infra.env import env_strip
+from facturia_matching.infra.cache import registered_cache
 from facturia_matching.infra.normalization import normalize
+from facturia_matching.infra.settings import ai_settings
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "deepseek-flash"
-_DEFAULT_BASE_URL = "https://api.deepseek.com"
 _FALLBACK_CATEGORIAS = ["Gastos Fijos", "Gastos Var"]
 
 # Cache: (company_id, proveedor_key, desc_key) -> {concepto, categoria} | None
@@ -27,12 +26,10 @@ _CACHE: Dict[Tuple[int, str, str], Optional[Dict[str, str]]] = {}
 
 
 def is_concept_ai_enabled() -> bool:
-    flag = env_strip("FACTURIA_CONCEPT_AI_ENABLED", "0").lower()
-    if flag not in ("1", "true", "yes", "on"):
-        return False
-    return bool(env_strip("DEEPSEEK_API_KEY"))
+    return ai_settings().concept_enabled
 
 
+@registered_cache("excel.concept_ai")
 def clear_concept_ai_cache() -> None:
     _CACHE.clear()
 
@@ -133,13 +130,10 @@ def _parse_json_array(text: str) -> List[Dict[str, Any]]:
 
 
 def _call_deepseek(prompt: str, *, max_tokens: int = 400) -> str:
-    api_key = env_strip("DEEPSEEK_API_KEY")
-    model = (
-        env_strip("FACTURIA_CONCEPT_AI_MODEL")
-        or env_strip("FACTURIA_UOM_AI_MODEL")
-        or _DEFAULT_MODEL
-    )
-    base = (env_strip("DEEPSEEK_BASE_URL") or _DEFAULT_BASE_URL).rstrip("/")
+    cfg = ai_settings()
+    api_key = cfg.api_key
+    model = cfg.concept_model
+    base = cfg.base_url
     url = f"{base}/chat/completions"
     payload = {
         "model": model,

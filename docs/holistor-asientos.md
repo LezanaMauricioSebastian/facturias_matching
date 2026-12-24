@@ -168,7 +168,9 @@ Fixture ejemplo: [`fixtures/holistor/padron_proveedores_cuentas.csv`](fixtures/h
 | Pieza | Ruta |
 |-------|------|
 | Schema + agregación + XLSX | `padron/holistor/holistor_asientos.py` |
-| Plan de cuentas loader | `padron/holistor/holistor_plan.py` |
+| Planes: qué hay / cuál aplica | `padron/holistor/plan_integrations.py`, `plan_selection.py` |
+| Plan: descarga y cache / filas / búsqueda / resumen | `padron/holistor/plan_source.py`, `plan_rows.py`, `plan_search.py`, `plan_summary.py` |
+| XLSX / CSV del asiento | `padron/holistor/asientos_export.py` |
 | Catálogo Drive | `padron/holistor/data/integrations.json` |
 | Paths (package/env/docs) | `padron/holistor/paths.py` |
 | Export HTTP | `POST /api/padron-excel/holistor/asientos` (`padron_rows`, `include_xlsx_base64`) |

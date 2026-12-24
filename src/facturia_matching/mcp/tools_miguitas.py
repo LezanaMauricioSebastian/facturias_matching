@@ -16,6 +16,7 @@ def _summarize(prev: Dict[str, Any]) -> Dict[str, Any]:
     for c in prev.get("comprobantes") or []:
         p = c.get("payload") or {}
         prov = c.get("proveedor") or {}
+        saved = c.get("saved") or {}
         comps.append(
             {
                 "index": c.get("index"),
@@ -31,6 +32,7 @@ def _summarize(prev: Dict[str, Any]) -> Dict[str, Any]:
                 "categoria_id": c.get("categoria_id"),
                 "centro_costo_id": c.get("centro_costo_id"),
                 "importable": c.get("importable"),
+                "excluido": bool(saved.get("excluded") or saved.get("removed")),
                 "duplicate": c.get("duplicate"),
                 "issues": c.get("issues"),
                 "warnings": c.get("warnings"),
@@ -41,7 +43,7 @@ def _summarize(prev: Dict[str, Any]) -> Dict[str, Any]:
         "ok": True,
         "process_number": prev.get("process_number"),
         "comprobantes": comps,
-        "ready_to_import": sum(1 for c in comps if c["importable"]),
+        "ready_to_import": sum(1 for c in comps if c["importable"] and not c["excluido"]),
         "categorias": [{"id": x["id"], "nombre": x["nombre"]} for x in cat.get("categorias", [])],
         "centros_costo": [{"id": x["id"], "nombre": x["nombre"]} for x in cat.get("centros_costo", [])],
     }
@@ -83,7 +85,7 @@ def tool_import_miguitas(
             only=only,
             comprobantes=[routes.ComprobanteOverride(**o) for o in (overrides or [])],
         )
-        return routes.miguitas_import(body)
+        return routes.miguitas_import(routes.with_saved_draft(body))
     except HTTPException as exc:
         return {"ok": False, "error": str(exc.detail), "status": exc.status_code}
     except (ValueError, TypeError) as exc:

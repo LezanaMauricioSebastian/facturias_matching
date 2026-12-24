@@ -22,7 +22,8 @@ set -euo pipefail
 # Secrets Odoo Sudata: ODOO_PASSWORD_SUDATA / ODOO_API_KEY_SUDATA en Secret Manager.
 # Holistor (estudios sin Odoo): HOLISTOR_WORKSPACE / HOLISTOR_USER / HOLISTOR_PASSWORD.
 # Miguitas Gastos: MIGUITAS_EMAIL / MIGUITAS_PASSWORD (cuenta Operador). Opcional en env:
-# MIGUITAS_BASE_URL, MIGUITAS_EMPRESAS (allowlist de company_id FacturIA).
+# MIGUITAS_BASE_URL. MIGUITAS_EMPRESAS (allowlist de company_id FacturIA) lo fija este
+# script por entorno (prod 41, --dev 11) y pisa lo que diga .env.dinner.
 #
 # Variables opcionales de entorno:
 #   PROJECT_ID          (default: fudo-481618)
@@ -91,6 +92,9 @@ DINNER_DEFAULT_DB_NAME_MYSQL="${DINNER_DEFAULT_DB_NAME_MYSQL:-sudataco_app}"
 DINNER_DEV_DEFAULT_DB_USER_MYSQL="${DINNER_DEV_DEFAULT_DB_USER_MYSQL:-sudataco_admin}"
 DINNER_DEV_PROCESS_SCHEMA="${DINNER_DEV_PROCESS_SCHEMA:-sudataco_staging}"
 DINNER_PROD_PROCESS_SCHEMA="${DINNER_PROD_PROCESS_SCHEMA:-sudataco_facturia}"
+# Solo la empresa Miguitas de cada schema (companies.id): el servicio guarda una única credencial.
+DINNER_DEV_MIGUITAS_EMPRESAS="${DINNER_DEV_MIGUITAS_EMPRESAS:-11}"
+DINNER_PROD_MIGUITAS_EMPRESAS="${DINNER_PROD_MIGUITAS_EMPRESAS:-41}"
 
 declare -a SECRET_ENV_KEYS=(
   DB_PASSWORD
@@ -864,6 +868,7 @@ build_deploy_env_vars() {
     ensure_mcp_credentials
     IFS=',' read -r -a dev_mcp <<< "$(default_mcp_env_pairs)"
     all_pairs+=("${dev_mcp[@]}")
+    all_pairs+=("MIGUITAS_EMPRESAS=${DINNER_DEV_MIGUITAS_EMPRESAS}")
   else
     IFS=',' read -r -a prod_dinner <<< "$(default_prod_dinner_env_pairs)"
     all_pairs+=("${prod_dinner[@]}")
@@ -876,6 +881,7 @@ build_deploy_env_vars() {
     ensure_mcp_credentials
     IFS=',' read -r -a prod_mcp <<< "$(default_mcp_env_pairs)"
     all_pairs+=("${prod_mcp[@]}")
+    all_pairs+=("MIGUITAS_EMPRESAS=${DINNER_PROD_MIGUITAS_EMPRESAS}")
   fi
 
   merge_env_pairs "${all_pairs[@]}"

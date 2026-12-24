@@ -100,14 +100,16 @@ Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla
 | `route_meta.py` | Bootstrap, options, padrón, CSV, alta partner/product (Aliare) |
 | `route_odoo.py` | Health + `POST /api/odoo/import` (+ webhook FacturIA) |
 | `route_proceso.py` | Load / conversión / OC / UM / revert |
-| `route_padron_excel.py` | Sheets, match Excel, Holistor, entrega |
+| `route_padron_config.py`, `route_padron_sheets.py`, `route_padron_facturas.py` | Padrón Excel: configuración, Sheets / entrega, match y facturas |
+| `route_holistor.py` | Planes y asientos Holistor |
 
 ### `core/` — Dominio de filas e impuestos UI
 
 Lógica de sesión y montos, independiente del transporte:
 
 - `load_session.py`: conversión guardada vs parse generado + enrich OC.
-- `process.py`: JSON FacturIA → filas; match proveedor; memoria de cabecera; impuestos padrón.
+- `process.py`: borde del proceso. Lee MySQL, catálogo, padrón y Sheets, arma `ProcessSources` y llama a `process_rows.py`.
+- `process_rows.py`: JSON FacturIA → filas, **sin I/O** (`build_process_rows`). Lo externo entra por `ProcessSources` / `ExcelSources`.
 - `comprobante_tax.py` / `amounts.py`: modos IVA, sanitizado, paridad con JS.
 - `row_contract.py` / `constants.py` / `options.py`: contrato de columnas y dropdowns.
 
@@ -153,7 +155,7 @@ Orquesta el mismo dominio vía tools (preview → confirm → destino). Puede mo
 
 ### `infra/` — Configuración transversal
 
-`config.py`, `env.py`, `db_resolve.py`, `paths.py`, `normalization.py`.
+`config.py`, `settings.py`, `cache.py`, `env.py`, `db_resolve.py`, `paths.py`, `normalization.py`.
 
 ### `static/` — UI
 
@@ -289,7 +291,7 @@ Si el perfil activo **no coincide** con el mapeo `empresa→perfil` (override ex
 - `main.py` en raíz: lee `PORT`, `HOST`, `RELOAD`.
 - `facturia_matching.main:app`: monta estáticos, router API, Holistor download; opcionalmente `/mcp`.
 - `deploy.sh` / `deploy_aliare.sh`: Cloud Run.
-- Assets estáticos montados en `/static`, `/css`, `/js` sin hash (cache bust manual con `?v=mtime` en `index.html`).
+- Assets estáticos en `/static`, `/css`, `/js` con `Cache-Control: no-cache` + ETag: el navegador revalida siempre y baja solo lo que cambió.
 
 ## Dependencias entre paquetes (regla práctica)
 
