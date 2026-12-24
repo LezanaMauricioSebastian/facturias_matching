@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from facturia_matching.infra.cache import registered_cache
-from facturia_matching.infra.normalization import normalize
+from facturia_matching.infra.normalization import normalize, resolve_from_list
 from facturia_matching.infra.settings import ai_settings
 
 logger = logging.getLogger(__name__)
@@ -36,16 +36,6 @@ def clear_concept_ai_cache() -> None:
 
 def _norm_key(s: str) -> str:
     return normalize(s).upper()
-
-
-def _resolve_from_list(raw: str, allowed: List[str]) -> str:
-    """Match exact / case-insensitive against allowed list."""
-    r = (raw or "").strip()
-    if not r or not allowed:
-        return ""
-    by_upper = {normalize(a).upper(): a for a in allowed if (a or "").strip()}
-    hit = by_upper.get(normalize(r).upper())
-    return hit or ""
 
 
 def _build_prompt(
@@ -276,15 +266,15 @@ def suggest_concepto_categoria_batch(
 
     for j, line_i in enumerate(need_idx):
         obj = by_i.get(j) or by_i.get(line_i) or {}
-        concepto = _resolve_from_list(
+        concepto = resolve_from_list(
             str(obj.get("concepto") or obj.get("concept") or ""), conc_list
         )
         cat_raw = str(obj.get("categoria") or obj.get("categoria_gasto") or "")
-        categoria = _resolve_from_list(cat_raw, cat_list)
+        categoria = resolve_from_list(cat_raw, cat_list)
         if not categoria and cat_raw:
             from facturia_matching.padron.excel.gastos_history import canonicalize_categoria
 
-            categoria = _resolve_from_list(canonicalize_categoria(cat_raw), cat_list)
+            categoria = resolve_from_list(canonicalize_categoria(cat_raw), cat_list)
         result: Optional[Dict[str, str]] = None
         if concepto:
             result = {"concepto": concepto, "categoria": categoria}

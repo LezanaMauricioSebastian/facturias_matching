@@ -108,6 +108,7 @@ Destinos de cierre (UI y MCP alineados): `odoo`, `csv`/`excel`/`pepe`, `planilla
 Lógica de sesión, independiente del transporte:
 
 - `load_session.py`: conversión guardada vs parse generado + enrich OC.
+- `saved_row_remap.py`: remap de IDs stale/cross-tenant **solo** si el id no vale en el tenant activo.
 - `process.py`: borde del proceso. Lee MySQL, catálogo, padrón y Sheets, arma `ProcessSources` y llama a `process_rows.py`.
 - `process_rows.py`: JSON FacturIA → filas, **sin I/O** (`build_process_rows`). Lo externo entra por `ProcessSources` / `ExcelSources`.
 - `row_contract.py` / `constants.py` / `options.py`: contrato de columnas y dropdowns.
@@ -141,8 +142,7 @@ Tres subpaquetes; la raíz de `padron/` no tiene módulos propios:
 ### `persistence/` — Estado en MySQL
 
 - `back_check.py`: leer `process` (ambiguity / baja lógica).
-- `process_conversions.py`: CRUD conversión; `load_process_rows` → `load_session`.
-- `saved_row_remap.py`: remap de IDs stale/cross-tenant **solo** si el id no vale en el tenant activo.
+- `process_conversions.py`: CRUD conversión. La plantilla (perfil) entra por argumento (`conversion_template.py`).
 - `partner_header_memory.py` / `product_label_memory.py`: aprendizaje cabecera y producto+UM.
 - `company_erp_credentials.py`: Odoo por `empresa` desde MySQL.
 - `export_template_store.py` / `template_sheet_memory.py`: plantillas de export / memoria forma de pago en planilla.
@@ -229,8 +229,8 @@ sequenceDiagram
 
   U->>UI: Buscar proceso
   UI->>API: GET /api/proceso/{n}
-  API->>PC: load_process_rows
-  PC->>LS: profile del request
+  API->>LS: load_process_rows (perfil del request)
+  LS->>PC: get_saved_conversion
   alt conversión guardada
     LS-->>API: rows + source=saved
   else regenerar

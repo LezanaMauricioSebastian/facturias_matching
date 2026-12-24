@@ -16,7 +16,7 @@ from rapidfuzz import fuzz
 
 from facturia_matching.infra.cache import TtlCache
 from facturia_matching.infra.config import PROCESS_SCHEMA, _mysql_table_ref, get_mysql_connection
-from facturia_matching.infra.normalization import normalize
+from facturia_matching.infra.normalization import normalize, resolve_from_list
 
 logger = logging.getLogger(__name__)
 
@@ -159,14 +159,13 @@ def lookup_sheet_memory(
     bucket = index.get(field) or {}
     if not bucket:
         return ""
-    from facturia_matching.padron.excel.concept_ai import _resolve_from_list
 
     def _accept(raw: str) -> str:
         text = str(raw or "").strip()
         if not text:
             return ""
         if allowed:
-            return _resolve_from_list(text, list(allowed)) or ""
+            return resolve_from_list(text, list(allowed)) or ""
         return text
 
     candidates: List[str] = []

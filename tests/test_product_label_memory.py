@@ -474,10 +474,9 @@ class TestProductLabelMemory(unittest.TestCase):
         self.assertEqual(rows[1].get("__product_suggested"), "memory")
         self.assertIn("aprendido", (rows[1].get("__oc_match_note") or "").lower())
 
-    @patch("facturia_matching.persistence.product_label_memory.get_conversion_template_id", return_value=99)
     @patch("facturia_matching.persistence.product_label_memory.ensure_product_label_memory_table")
     @patch("facturia_matching.persistence.product_label_memory.get_mysql_connection")
-    def test_upsert_writes_confirmed_choices(self, mock_conn_fn, _ensure, _tid):
+    def test_upsert_writes_confirmed_choices(self, mock_conn_fn, _ensure):
         from facturia_matching.persistence import product_label_memory as mem
 
         conn = MagicMock()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from facturia_matching.infra.cache import registered_cache
+from facturia_matching.odoo.env import get_conversion_template_id
 from facturia_matching.odoo.purchase_matching._util import (
     _is_content_row,
     _normalize,
@@ -384,7 +385,9 @@ def enrich_rows_with_purchase_data(
             build_memory_index_for_company,
         )
 
-        memory_index = build_memory_index_for_company(company_id)
+        memory_index = build_memory_index_for_company(
+            company_id, template_id=get_conversion_template_id()
+        )
 
     for comprobante_rows in _group_rows_by_comprobante(rows).values():
         content_rows = [r for r in comprobante_rows if _is_content_row(r)]
@@ -587,7 +590,9 @@ def apply_oc_selection(
             build_memory_index_for_company,
         )
 
-        memory_index = build_memory_index_for_company(company_id)
+        memory_index = build_memory_index_for_company(
+            company_id, template_id=get_conversion_template_id()
+        )
 
     if int(order_id) == 0:
         clear_comprobante_purchase_fields(comprobante_rows)

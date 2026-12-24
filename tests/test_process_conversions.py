@@ -10,13 +10,14 @@ from facturia_matching.core.process import backfill_fac_iva_montos_from_process
 from facturia_matching.odoo.env import (
     ODOO_TEMPLATE_ID_ALIARE,
     ODOO_TEMPLATE_ID_DEFAULT,
+    conversion_template,
     get_conversion_template_id,
 )
 from facturia_matching.persistence.process_conversions import (
     CONVERSION_FORMAT,
-    ODOO_TEMPLATE_ID,
     build_converted_payload,
     delete_conversion,
+    get_saved_conversion,
     infer_otro_impuesto_indices,
     parse_converted_payload,
     resolve_process_row,
@@ -33,11 +34,11 @@ class TestProcessConversionsPayload(unittest.TestCase):
                 "otros_impuestos_monto": "100",
             }
         ]
-        raw = build_converted_payload(rows)
+        raw = build_converted_payload(rows, "default")
         data = json.loads(raw)
         self.assertEqual(data["format"], CONVERSION_FORMAT)
         self.assertEqual(data["version"], 1)
-        self.assertIn("odoo_profile", data)
+        self.assertEqual(data["odoo_profile"], "default")
         self.assertEqual(parse_converted_payload(raw), rows)
 
     def test_conversion_template_id_aliare(self):
@@ -46,6 +47,26 @@ class TestProcessConversionsPayload(unittest.TestCase):
 
     def test_conversion_template_id_default(self):
         self.assertEqual(get_conversion_template_id(), ODOO_TEMPLATE_ID_DEFAULT)
+
+    def test_conversion_template_follows_request_profile(self):
+        for profile, expected in (
+            ("default", (99, "Odoo")),
+            ("aliare", (100, "Odoo Aliare")),
+            ("sudata", (101, "Odoo Cloud Sudata")),
+        ):
+            with self.subTest(profile=profile), odoo_profile_context(profile):
+                template = conversion_template()
+                self.assertEqual((template.id, template.name), expected)
+                self.assertEqual(template.odoo_profile, profile)
+
+    def test_template_is_required(self):
+        """Olvidar la plantilla falla: no cae en la conversión de otro perfil."""
+        with self.assertRaises(TypeError):
+            get_saved_conversion(1)
+        with self.assertRaises(TypeError):
+            save_conversion(1, 1, None, [])
+        with self.assertRaises(TypeError):
+            delete_conversion(1)
 
     def test_infer_otro_impuesto_indices(self):
         rows = [
@@ -130,11 +151,11 @@ class TestSaveConversion(unittest.TestCase):
         cur.fetchone.return_value = None
         cur.lastrowid = 42
 
-        result = save_conversion(10, 1, 3, [{"partner_id": "1"}])
+        result = save_conversion(10, 1, 3, [{"partner_id": "1"}], conversion_template("default"))
 
         self.assertEqual(result["id"], 42)
         self.assertEqual(result["process_id"], 10)
-        self.assertEqual(result["template_id"], ODOO_TEMPLATE_ID)
+        self.assertEqual(result["template_id"], ODOO_TEMPLATE_ID_DEFAULT)
         conn.commit.assert_called_once()
         insert_sql = cur.execute.call_args_list[-1][0][0]
         self.assertIn("INSERT INTO", insert_sql)
@@ -149,7 +170,7 @@ class TestSaveConversion(unittest.TestCase):
         conn.cursor.return_value = cur
         cur.fetchone.return_value = {"id": 7}
 
-        result = save_conversion(10, 1, None, [{"partner_id": "2"}])
+        result = save_conversion(10, 1, None, [{"partner_id": "2"}], conversion_template("default"))
 
         self.assertEqual(result["id"], 7)
         update_sql = cur.execute.call_args_list[-1][0][0]
@@ -165,7 +186,7 @@ class TestSaveConversion(unittest.TestCase):
         conn.cursor.return_value = cur
         cur.rowcount = 1
 
-        deleted = delete_conversion(10)
+        deleted = delete_conversion(10, 99)
 
         self.assertEqual(deleted, 1)
         delete_sql = cur.execute.call_args[0][0]
@@ -211,7 +232,7 @@ class TestConversionIvaMetadata(unittest.TestCase):
                 "__fac_iva_montos": '{"21": "20521.22"}',
             }
         ]
-        raw = build_converted_payload(rows)
+        raw = build_converted_payload(rows, "default")
         parsed = parse_converted_payload(raw)
         self.assertEqual(parsed[0]["__fac_iva_montos"], rows[0]["__fac_iva_montos"])
         self.assertEqual(parsed[0]["__fac_subtotal"], rows[0]["__fac_subtotal"])

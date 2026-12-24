@@ -1,36 +1,24 @@
-"""Persist edited rows in MySQL process_conversions (Odoo template 99)."""
+"""Persist edited rows in MySQL process_conversions (one per process and template)."""
 
 import json
 import logging
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from facturia_matching.persistence.back_check import get_process
 from facturia_matching.infra.config import PROCESS_SCHEMA, _mysql_table_ref, get_mysql_connection
-from facturia_matching.odoo.env import (
-    ODOO_TEMPLATE_ID_ALIARE,
-    ODOO_TEMPLATE_ID_DEFAULT,
-    ODOO_TEMPLATE_ID_SUDATA,
-    current_odoo_profile,
-    get_conversion_template_id,
-)
+from facturia_matching.persistence.conversion_template import ConversionTemplate
 
 logger = logging.getLogger(__name__)
 
 CONVERSIONS_TABLE = "process_conversions"
 EXPORT_TEMPLATES_TABLE = "export_templates"
-# Compat tests / referencias históricas (perfil default / Dinner).
-ODOO_TEMPLATE_ID = 99
 CONVERSION_FORMAT = "odoo_matching_ui"
 CONVERSION_VERSION = 1
 
-# Filas en export_templates (FK process_conversions.template_id).
-CONVERSION_TEMPLATE_META: Dict[int, Tuple[str, str]] = {
-    ODOO_TEMPLATE_ID_DEFAULT: ("Odoo", "odoo"),
-    ODOO_TEMPLATE_ID_ALIARE: ("Odoo Aliare", "odoo"),
-    ODOO_TEMPLATE_ID_SUDATA: ("Odoo Cloud Sudata", "odoo"),
-}
+# ``export_format`` de las filas que creamos en export_templates.
+EXPORT_FORMAT = "odoo"
 
 _OTRO_IMPUESTO_N_RE = re.compile(r"^otros_impuestos_(\d+)$")
 _OTRO_IMPUESTO_MONTO_N_RE = re.compile(r"^otros_impuestos_(\d+)_monto$")
@@ -114,11 +102,11 @@ def infer_otro_impuesto_indices(rows: List[Dict[str, Any]]) -> List[int]:
     return sorted(indices)
 
 
-def build_converted_payload(rows: List[Dict[str, Any]]) -> str:
+def build_converted_payload(rows: List[Dict[str, Any]], odoo_profile: str) -> str:
     payload = {
         "format": CONVERSION_FORMAT,
         "version": CONVERSION_VERSION,
-        "odoo_profile": current_odoo_profile(),
+        "odoo_profile": odoo_profile,
         "rows": rows,
     }
     return json.dumps(payload, ensure_ascii=False)
@@ -152,18 +140,14 @@ def parse_converted_payload(raw: Any) -> List[Dict[str, Any]]:
     return rows
 
 
-def ensure_export_template_exists(template_id: int) -> None:
+def ensure_export_template_exists(template: ConversionTemplate) -> None:
     """Crea export_templates.id si falta (FK al guardar process_conversions)."""
-    meta = CONVERSION_TEMPLATE_META.get(template_id)
-    if not meta:
-        return
-    name, export_format = meta
     table_ref = _mysql_table_ref(PROCESS_SCHEMA, EXPORT_TEMPLATES_TABLE)
     conn = get_mysql_connection()
     try:
         cur = conn.cursor()
         try:
-            cur.execute(f"SELECT id FROM {table_ref} WHERE id = %s", (template_id,))
+            cur.execute(f"SELECT id FROM {table_ref} WHERE id = %s", (template.id,))
             if cur.fetchone():
                 return
             now = datetime.now().replace(microsecond=0)
@@ -173,7 +157,7 @@ def ensure_export_template_exists(template_id: int) -> None:
                     (id, company_id, name, export_format, is_active, created_at, updated_at)
                 VALUES (%s, NULL, %s, %s, 1, %s, %s)
                 """,
-                (template_id, name, export_format, now, now),
+                (template.id, template.name, EXPORT_FORMAT, now, now),
             )
             conn.commit()
         finally:
@@ -182,8 +166,7 @@ def ensure_export_template_exists(template_id: int) -> None:
         conn.close()
 
 
-def get_saved_conversion(process_id: int) -> Optional[Dict[str, Any]]:
-    template_id = get_conversion_template_id()
+def get_saved_conversion(process_id: int, template_id: int) -> Optional[Dict[str, Any]]:
     table_ref = _mysql_table_ref(PROCESS_SCHEMA, CONVERSIONS_TABLE)
     conn = get_mysql_connection()
     try:
@@ -226,12 +209,13 @@ def save_conversion(
     company_id: int,
     user_id: Optional[Any],
     rows: List[Dict[str, Any]],
+    template: ConversionTemplate,
 ) -> Dict[str, Any]:
     if not isinstance(rows, list):
         raise ProcessConversionError("rows debe ser una lista.")
 
-    template_id = get_conversion_template_id()
-    converted_data = build_converted_payload(rows)
+    template_id = template.id
+    converted_data = build_converted_payload(rows, template.odoo_profile)
     now = datetime.now().replace(microsecond=0)
     table_ref = _mysql_table_ref(PROCESS_SCHEMA, CONVERSIONS_TABLE)
     conn = get_mysql_connection()
@@ -261,7 +245,7 @@ def save_conversion(
                     (converted_data, company_id, uid, now, conv_id),
                 )
             else:
-                ensure_export_template_exists(template_id)
+                ensure_export_template_exists(template)
                 cur.execute(
                     f"""
                     INSERT INTO {table_ref}
@@ -318,7 +302,7 @@ def save_conversion(
                 "id": conv_id,
                 "process_id": process_id,
                 "template_id": template_id,
-                "odoo_profile": current_odoo_profile(),
+                "odoo_profile": template.odoo_profile,
                 "saved_at": now.isoformat(sep=" "),
             }
         finally:
@@ -330,9 +314,8 @@ def save_conversion(
         if "template_id_foreign" in err or (
             "foreign key" in err and "template_id" in err
         ):
-            label = CONVERSION_TEMPLATE_META.get(template_id, (str(template_id), ""))[0]
             raise ProcessConversionError(
-                f"Falta export_templates.id={template_id} ({label}). "
+                f"Falta export_templates.id={template_id} ({template.name}). "
                 "Contactá a soporte o ejecutá ensure_export_template_exists."
             ) from e
         raise
@@ -340,8 +323,7 @@ def save_conversion(
         conn.close()
 
 
-def delete_conversion(process_id: int) -> int:
-    template_id = get_conversion_template_id()
+def delete_conversion(process_id: int, template_id: int) -> int:
     table_ref = _mysql_table_ref(PROCESS_SCHEMA, CONVERSIONS_TABLE)
     conn = get_mysql_connection()
     try:
@@ -358,27 +340,6 @@ def delete_conversion(process_id: int) -> int:
             cur.close()
     finally:
         conn.close()
-
-
-def load_process_rows(
-    process_number: str,
-    empresa: Optional[str] = None,
-    regenerate: bool = False,
-    *,
-    excel_user: bool = False,
-    excel_company_id: Optional[int] = None,
-) -> Tuple[List[Dict[str, Any]], List[str], Dict[str, Any], str, Optional[Dict[str, Any]]]:
-    """Borde HTTP/persistencia: lee el perfil del request y delega en load_session."""
-    from facturia_matching.core.load_session import load_session
-
-    return load_session(
-        process_number,
-        current_odoo_profile(),
-        empresa,
-        regenerate,
-        excel_user=excel_user,
-        excel_company_id=excel_company_id,
-    )
 
 
 def _format_dt(value: Any) -> Optional[str]:

@@ -20,7 +20,6 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 from rapidfuzz import fuzz
 
 from facturia_matching.infra.config import PROCESS_SCHEMA, _mysql_table_ref, get_mysql_connection
-from facturia_matching.odoo.env import get_conversion_template_id
 from facturia_matching.persistence.process_conversions import (
     CONVERSIONS_TABLE,
     parse_converted_payload,
@@ -351,11 +350,11 @@ def ensure_product_label_memory_table() -> None:
 def fetch_memory_index_from_table(
     company_id: int,
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
 ) -> ProductMemoryIndex:
     """Lee el índice desde la tabla dedicada."""
     ensure_product_label_memory_table()
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    tid = int(template_id)
     table_ref = _memory_table_ref()
     conn = get_mysql_connection()
     index: ProductMemoryIndex = {}
@@ -400,7 +399,7 @@ def upsert_product_memory_choices(
     company_id: int,
     rows: List[Dict[str, Any]],
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
     source_process_id: Optional[int] = None,
     source_conversion_id: Optional[int] = None,
 ) -> int:
@@ -412,7 +411,7 @@ def upsert_product_memory_choices(
         return 0
 
     ensure_product_label_memory_table()
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    tid = int(template_id)
     now = datetime.now().replace(microsecond=0)
     table_ref = _memory_table_ref()
     # Última aparición de cada clave en este save gana.
@@ -466,7 +465,7 @@ def upsert_product_memory_choices(
 def fetch_recent_conversion_row_lists(
     company_id: int,
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
     limit: int = DEFAULT_CONVERSION_LIMIT,
 ) -> List[List[Dict[str, Any]]]:
     """Fallback / seed: conversiones recientes (más nuevas primero).
@@ -475,7 +474,7 @@ def fetch_recent_conversion_row_lists(
     """
     if company_id is None:
         return []
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    tid = int(template_id)
     lim = max(1, min(int(limit or DEFAULT_CONVERSION_LIMIT), 200))
     conv_ref = _mysql_table_ref(PROCESS_SCHEMA, CONVERSIONS_TABLE)
     process_ref = _mysql_table_ref(PROCESS_SCHEMA, "process")
@@ -523,11 +522,11 @@ def fetch_recent_conversion_row_lists(
 def _seed_table_from_conversions(
     company_id: int,
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
     limit: int = DEFAULT_CONVERSION_LIMIT,
 ) -> ProductMemoryIndex:
     """Rellena la tabla desde conversiones recientes (lazy, una vez si está vacía)."""
-    tid = int(template_id) if template_id is not None else get_conversion_template_id()
+    tid = int(template_id)
     payloads = fetch_recent_conversion_row_lists(
         int(company_id), template_id=tid, limit=limit
     )
@@ -552,7 +551,7 @@ def _seed_table_from_conversions(
 def build_memory_index_for_company(
     company_id: Optional[int],
     *,
-    template_id: Optional[int] = None,
+    template_id: int,
     limit: int = DEFAULT_CONVERSION_LIMIT,
 ) -> ProductMemoryIndex:
     """Carga memoria desde la tabla. Si está vacía, seed desde conversiones."""

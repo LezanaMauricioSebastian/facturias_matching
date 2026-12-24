@@ -145,19 +145,23 @@ class TestPartnerHeaderMemory(unittest.TestCase):
             "facturia_matching.persistence.partner_header_memory.fetch_recent_conversion_row_lists",
             return_value=payloads,
         ) as fetch:
-            with patch(
-                "facturia_matching.persistence.partner_header_memory.get_conversion_template_id",
-                return_value=1,
-            ):
-                idx1 = build_header_index_for_company(1)
-                self.assertEqual(lookup_header(idx1, 1582).journal_id, "21")
-                idx2 = build_header_index_for_company(1)
-                self.assertIs(idx1, idx2)
-                fetch.assert_called_once()
+            idx1 = build_header_index_for_company(1, template_id=1)
+            self.assertEqual(lookup_header(idx1, 1582).journal_id, "21")
+            idx2 = build_header_index_for_company(1, template_id=1)
+            self.assertIs(idx1, idx2)
+            fetch.assert_called_once()
 
-                invalidate_header_index_cache(1, template_id=1)
-                build_header_index_for_company(1)
-                self.assertEqual(fetch.call_count, 2)
+            invalidate_header_index_cache(1, template_id=2)
+            build_header_index_for_company(1, template_id=1)
+            fetch.assert_called_once()
+
+            invalidate_header_index_cache(1, template_id=1)
+            build_header_index_for_company(1, template_id=1)
+            self.assertEqual(fetch.call_count, 2)
+
+            invalidate_header_index_cache(1)
+            build_header_index_for_company(1, template_id=1)
+            self.assertEqual(fetch.call_count, 3)
 
 
 if __name__ == "__main__":

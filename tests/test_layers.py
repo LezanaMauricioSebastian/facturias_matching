@@ -32,15 +32,6 @@ KNOWN_UPWARD = {
     ("odoo/catalog_resolve.py", "padron.fiscal.postgres"),
     ("odoo/import_/taxes.py", "padron.fiscal.taxes"),
     ("odoo/request_context.py", "padron.fiscal.taxes"),
-    ("persistence/partner_header_memory.py", "odoo.env"),
-    ("persistence/process_conversions.py", "core.load_session"),
-    ("persistence/process_conversions.py", "odoo.env"),
-    ("persistence/product_label_memory.py", "odoo.env"),
-    ("persistence/saved_row_remap.py", "odoo.catalog"),
-    ("persistence/saved_row_remap.py", "odoo.env"),
-    ("persistence/saved_row_remap.py", "odoo.purchase_matching"),
-    ("persistence/saved_row_remap.py", "padron.fiscal.postgres"),
-    ("persistence/template_sheet_memory.py", "padron.excel.concept_ai"),
 }
 
 
