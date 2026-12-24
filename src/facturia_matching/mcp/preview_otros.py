@@ -9,7 +9,7 @@ _MONTO_SLOT_RE = re.compile(r"^otros_impuestos_(\d+)_monto$")
 
 
 def _otros_snapshot(group: List[dict]) -> Tuple[List[Dict[str, Any]], List[str]]:
-    from facturia_matching.core.amounts import (
+    from facturia_matching.domain.amounts import (
         missing_fac_otros_assignments,
         otros_impuesto_label_key,
         otros_impuesto_monto_key,
@@ -75,7 +75,7 @@ def _slot_from_monto_key(raw: Any) -> Optional[int]:
 
 
 def _row_with_monto(group: List[dict], slot: int) -> Optional[dict]:
-    from facturia_matching.core.amounts import otros_impuesto_monto_key
+    from facturia_matching.domain.amounts import otros_impuesto_monto_key
 
     key = otros_impuesto_monto_key(slot)
     for row in group:
@@ -92,7 +92,7 @@ def otros_slot_for_label(
     label: str,
 ) -> Tuple[Optional[dict], Optional[int], Optional[str]]:
     """Fila + slot cuyo monto FacturIA cubre este label. Error si no corresponde."""
-    from facturia_matching.core.amounts import (
+    from facturia_matching.domain.amounts import (
         FAC_AMOUNT_LABELS,
         amount_key_for_odoo_label,
         missing_fac_otros_assignments,

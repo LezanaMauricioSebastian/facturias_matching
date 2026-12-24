@@ -6,12 +6,12 @@ import json
 import unittest
 from unittest.mock import patch
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     fac_empty_items_qty_price,
     fac_items_need_header_amount_fallback,
     parse_amount_loose,
 )
-from facturia_matching.core.comprobante_tax import line_base
+from facturia_matching.domain.comprobante_tax import line_base
 from facturia_matching.core.process import (
     backfill_empty_header_line_amounts_from_process,
     parse_process_json,

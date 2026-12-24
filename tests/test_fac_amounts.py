@@ -1,7 +1,7 @@
 """Unit tests: montos IVA y percepciones a nivel comprobante (muestra proceso 216)."""
 import unittest
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     apply_fac_percepciones_to_row,
     fac_iva_monto_str,
     format_amount_for_odoo_csv,
@@ -26,14 +26,14 @@ class TestFacAmounts(unittest.TestCase):
         self.assertAlmostEqual(parse_amount(57255.38), 57255.38)
 
     def test_parse_amount_loose_hybrid_dot_comma(self):
-        from facturia_matching.core.amounts import parse_amount_loose
+        from facturia_matching.domain.amounts import parse_amount_loose
 
         self.assertAlmostEqual(parse_amount_loose("350.0,00"), 350.0)
         self.assertAlmostEqual(parse_amount_loose("350,00"), 350.0)
         self.assertAlmostEqual(parse_amount_loose("350.00"), 350.0)
 
     def test_parse_amount_loose_us_decimal_vs_thousands(self):
-        from facturia_matching.core.amounts import parse_amount_loose
+        from facturia_matching.domain.amounts import parse_amount_loose
 
         # Decimal US con parte entera >3 dígitos (FacturIA): no colapsar como miles.
         self.assertAlmostEqual(parse_amount_loose("1457.256"), 1457.256)
@@ -49,7 +49,7 @@ class TestFacAmounts(unittest.TestCase):
         self.assertAlmostEqual(parse_amount_loose("$ 126 018.98"), 126018.98)
 
     def test_format_fac_amount_for_ui_uses_comma_decimal(self):
-        from facturia_matching.core.amounts import format_fac_amount_for_ui
+        from facturia_matching.domain.amounts import format_fac_amount_for_ui
 
         self.assertEqual(format_fac_amount_for_ui(15.175), "15,175")
         self.assertEqual(format_fac_amount_for_ui(1457.256), "1457,256")
@@ -58,7 +58,7 @@ class TestFacAmounts(unittest.TestCase):
 
     def test_format_fac_amount_collapses_es_ar_thousands(self):
         """CT 121: conversión guardó ``1.550``; no debe reparsearse como 1,55."""
-        from facturia_matching.core.amounts import (
+        from facturia_matching.domain.amounts import (
             canonicalize_row_amounts,
             format_fac_amount_for_ui,
             parse_amount_loose,
@@ -94,7 +94,7 @@ class TestFacAmounts(unittest.TestCase):
             }
         )
         self.assertEqual(price, "12257,92")
-        from facturia_matching.core.amounts import parse_amount_loose
+        from facturia_matching.domain.amounts import parse_amount_loose
 
         q = parse_amount_loose(qty)
         self.assertIsNotNone(q)
@@ -112,7 +112,7 @@ class TestFacAmounts(unittest.TestCase):
         self.assertEqual(len(row["__fac_percepciones"]), 1)
 
     def test_amount_key_for_odoo_label(self):
-        from facturia_matching.core.amounts import amount_key_for_odoo_label
+        from facturia_matching.domain.amounts import amount_key_for_odoo_label
 
         self.assertEqual(
             amount_key_for_odoo_label("Percepción IIBB Chaco Sufrida"), "percepcion_iibb"

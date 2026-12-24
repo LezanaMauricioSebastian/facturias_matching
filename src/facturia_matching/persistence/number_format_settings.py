@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from facturia_matching.core.number_format import (
+from facturia_matching.domain.number_format import (
     DEFAULT_NUMBER_FORMAT,
     normalize_number_format,
 )

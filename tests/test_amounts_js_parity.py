@@ -12,11 +12,11 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from facturia_matching.core.amounts import (
+from facturia_matching.domain.amounts import (
     missing_fac_otros_assignments,
     parse_amount_loose,
 )
-from facturia_matching.core.comprobante_tax import line_base, line_iva_suggested
+from facturia_matching.domain.comprobante_tax import line_base, line_iva_suggested
 
 ROOT = Path(__file__).resolve().parent.parent
 

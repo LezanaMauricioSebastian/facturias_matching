@@ -29,11 +29,12 @@ Diagnóstico del repo, lo hecho en `refactor/architecture-cleanup` (en dos etapa
 ## Tercera etapa: dirección de los imports
 
 - `infra` ya no importa `odoo`, y `persistence` ya no importa `mcp`.
+- Paquete `domain`: montos, IVA y formato de números, sin I/O.
 - `tests/test_layers.py` falla si aparece un import nuevo hacia una capa de arriba.
 
 ## Pendiente
 
-- Desenredar `core`, `padron`, `odoo` y `persistence`, empezando por el paquete `domain`: ver [capas.md](capas.md).
+- Desenredar `core`, `padron`, `odoo` y `persistence`, siguiendo por `persistence`: ver [capas.md](capas.md).
 - Funciones largas: `build_process_rows` (334 líneas), `build_asiento_resumen_compras` (323), `build_lookup_decisions` (270).
 - Cargar los secrets `STAGING_*` en GitHub para poder usar el workflow **Integration (staging)**, y confirmar que las BDs aceptan conexiones desde GitHub.
 - `core/options.py` y `core/load_session.py` todavía leen catálogo, padrón y MySQL: mismo tratamiento que `process.py`.

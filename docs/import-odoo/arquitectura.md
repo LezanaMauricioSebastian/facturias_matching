@@ -26,7 +26,7 @@ El subpaquete separa **por etapa del pipeline** y por **tipo de operación** (pl
 2. **Planificar antes de escribir** — funciones `plan_*` devuelven listas de updates + warnings; `sync.py` y `taxes.py` aplican vía `_batch_write_move_lines`.
 3. **Un write batch por concern cuando se puede** — contenido + `tax_ids` se fusionan en un solo batch; OC va aparte (puede fallar por FK); montos tax después de OC; precio/cantidad al final.
 4. **Sin dependencias circulares** — orden de import entre submódulos es acíclico (ver grafo abajo).
-5. **Paridad con documentación fiscal** — reglas de IVA/header/mixed viven en `core/comprobante_tax.py` y `padron/fiscal/taxes.py`; `import_/taxes.py` solo traduce filas UI → Odoo.
+5. **Paridad con documentación fiscal** — reglas de IVA/header/mixed viven en `domain/comprobante_tax.py` y `padron/fiscal/taxes.py`; `import_/taxes.py` solo traduce filas UI → Odoo.
 
 ---
 

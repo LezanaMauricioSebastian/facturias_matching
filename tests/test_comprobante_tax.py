@@ -7,8 +7,8 @@ from facturia_matching.odoo.import_ import (
     _tax_ids_for_odoo_line,
     collect_expected_tax_amounts_from_group,
 )
-from facturia_matching.core.amounts import parse_amount_loose
-from facturia_matching.core.comprobante_tax import (
+from facturia_matching.domain.amounts import parse_amount_loose
+from facturia_matching.domain.comprobante_tax import (
     _explicit_fac_iva_montos,
     classify_comprobante_tax_mode,
     compute_comprobante_totals,
@@ -150,7 +150,7 @@ class TestComprobanteTax(unittest.TestCase):
 
     def test_sanitize_keeps_fac_us_decimals_as_liters(self):
         """Proceso 196: 15.175 L × 1457.256 no debe colapsar a 1 × 1,46."""
-        from facturia_matching.core.amounts import format_fac_amount_for_ui, parse_amount_loose
+        from facturia_matching.domain.amounts import format_fac_amount_for_ui, parse_amount_loose
 
         rows = [
             {

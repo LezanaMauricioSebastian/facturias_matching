@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi.responses import StreamingResponse
 
-from facturia_matching.core.amounts import csv_export_cell, rows_prepared_for_odoo_csv
+from facturia_matching.domain.amounts import csv_export_cell, rows_prepared_for_odoo_csv
 from facturia_matching.core.constants import CSV_EXPORT_TAX_IDS_HEADER, csv_export_headers, output_headers_for_profile
 from facturia_matching.padron.fiscal.taxes import build_csv_tax_ids_dot_id
 from facturia_matching.infra.normalization import normalize

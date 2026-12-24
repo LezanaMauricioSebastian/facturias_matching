@@ -7,7 +7,7 @@ import re
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set
 
-from facturia_matching.core.amounts import amount_to_str, normalize_iva_pct_value, parse_amount_loose
+from facturia_matching.domain.amounts import amount_to_str, normalize_iva_pct_value, parse_amount_loose
 
 _TAX_TOLERANCE = 0.02
 _IVA_NO_CORRESPONDE = re.compile(r"no corresponde", re.I)

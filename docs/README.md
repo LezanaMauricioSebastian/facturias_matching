@@ -30,10 +30,10 @@ flowchart TB
     routes[/api/*]
   end
 
-  subgraph Core["Dominio (core/)"]
+  subgraph Core["Dominio (core/ y domain/)"]
     process[process.py]
-    tax[comprobante_tax.py]
-    amounts[amounts.py]
+    tax[domain/comprobante_tax.py]
+    amounts[domain/amounts.py]
     load[load_session.py]
   end
 
@@ -216,7 +216,7 @@ facturia-matching-ui/
 |---------|----------------|
 | Cambiar columnas de la tabla | `core/constants.py`, `static/js/table/columns.js` |
 | Arreglar matching de proveedor | `padron/fiscal/postgres.py`, `odoo/catalog.py` |
-| Impuestos / IVA / IIBB | `padron/fiscal/taxes.py`, `core/comprobante_tax.py`, [import-odoo/](import-odoo/README.md), [iva-y-import-odoo.md](iva-y-import-odoo.md), [guia-usuario.md](guia-usuario.md) |
+| Impuestos / IVA / IIBB | `padron/fiscal/taxes.py`, `domain/comprobante_tax.py`, [import-odoo/](import-odoo/README.md), [iva-y-import-odoo.md](iva-y-import-odoo.md), [guia-usuario.md](guia-usuario.md) |
 | Import a Odoo | [import-odoo/](import-odoo/README.md), `odoo/import_/` |
 | Matching de producto (Odoo) | `odoo/purchase_matching/`, [import-odoo/purchase-oc.md](import-odoo/purchase-oc.md) |
 | Miguitas Gastos (matching + alta por API) | [miguitas.md](miguitas.md), `miguitas/`, `api/route_miguitas.py` |

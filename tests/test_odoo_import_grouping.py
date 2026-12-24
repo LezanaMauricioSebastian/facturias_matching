@@ -3,7 +3,7 @@ import unittest
 
 from unittest.mock import patch
 
-from facturia_matching.core.amounts import missing_fac_otros_assignments
+from facturia_matching.domain.amounts import missing_fac_otros_assignments
 from facturia_matching.odoo.import_._utils import _date_ddmm_to_iso
 from facturia_matching.odoo.import_ import (
     _DOC_TYPE_INFO_CACHE,

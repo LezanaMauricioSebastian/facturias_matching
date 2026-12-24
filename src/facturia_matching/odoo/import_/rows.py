@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from facturia_matching.core.amounts import missing_fac_otros_assignments
+from facturia_matching.domain.amounts import missing_fac_otros_assignments
 from facturia_matching.odoo.import_._utils import (
     _date_ddmm_to_iso,
     _int_id,

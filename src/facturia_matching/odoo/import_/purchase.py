@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from facturia_matching.core.comprobante_tax import reconcile_fac_iva_for_import
+from facturia_matching.domain.comprobante_tax import reconcile_fac_iva_for_import
 from facturia_matching.odoo.api import odoo_execute_kw_with_config
 
 from facturia_matching.odoo.import_._utils import (

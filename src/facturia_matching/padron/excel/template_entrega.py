@@ -210,7 +210,7 @@ def _holistor_asiento_rows(
     dejaba Cuenta, Debe y Haber vacíos porque el template no mapea esos campos.
     Debe/Haber salen con el formato de números de la empresa (tabla settings).
     """
-    from facturia_matching.core.number_format import format_amount
+    from facturia_matching.domain.number_format import format_amount
     from facturia_matching.padron.holistor.holistor_asientos import (
         build_asiento_resumen_compras,
         resolve_padron,

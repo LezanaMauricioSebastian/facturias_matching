@@ -543,7 +543,7 @@ def _resolve_special_iva_tax_id(label: str) -> Optional[int]:
 
 def iva_pct_requires_line_tax(iva_pct: Any) -> bool:
     """True si la fila debe llevar account.tax IVA en Odoo (incl. Exento / No Gravado / No Corresponde)."""
-    from facturia_matching.core.comprobante_tax import iva_pct_to_rate
+    from facturia_matching.domain.comprobante_tax import iva_pct_to_rate
 
     label = _normalize(iva_pct)
     if label in _ATTACHABLE_ZERO_IVA_LABELS:

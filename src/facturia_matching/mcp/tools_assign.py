@@ -130,7 +130,7 @@ def tool_assign_line_fields(
     if account_id is not None:
         target["invoice_line_ids/account_id"] = str(account_id).strip()
     if otros_label and otros_row is not None and otros_slot:
-        from facturia_matching.core.amounts import otros_impuesto_label_key
+        from facturia_matching.domain.amounts import otros_impuesto_label_key
 
         otros_row[otros_impuesto_label_key(otros_slot)] = otros_label
 

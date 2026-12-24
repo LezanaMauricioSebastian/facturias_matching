@@ -56,16 +56,6 @@ OUTPUT_HEADERS = [
     KEY_OTROS_IMPUESTOS_MONTO,
 ]
 
-IVA_SPECIAL_OPTIONS = ["IVA No Corresponde", "IVA No Gravado", "IVA Exento"]
-IVA_OPTIONS = [
-    *IVA_SPECIAL_OPTIONS,
-    "0",
-    "2,5",
-    "5",
-    "10,5",
-    "21",
-    "27",
-]
 OTROS_IMPUESTOS_OPTIONS = [
     "Percepción IIBB CABA Sufrida",
     "Percepción IIBB ARBA Sufrida",

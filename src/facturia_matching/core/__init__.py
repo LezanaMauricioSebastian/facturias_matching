@@ -1,1 +1,1 @@
-"""FacturIA process parsing, amounts, constants and UI options."""
+"""FacturIA process parsing, constants and UI options."""

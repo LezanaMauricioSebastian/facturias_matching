@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Optional
 
-from facturia_matching.core.constants import IVA_OPTIONS, IVA_SPECIAL_OPTIONS
+from facturia_matching.domain.iva_options import IVA_OPTIONS, IVA_SPECIAL_OPTIONS
 from facturia_matching.infra.normalization import normalize, pick
 
 _FAC_SUBTOTAL_KEYS = [

@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from facturia_matching.core.number_format import (
+from facturia_matching.domain.number_format import (
     DEFAULT_NUMBER_FORMAT,
     format_amount,
     format_money,

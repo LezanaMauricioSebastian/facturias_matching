@@ -71,7 +71,7 @@ def _otro_impuesto_slot_has_content(row: Dict[str, Any], n: int) -> bool:
     Slots 2+: solo con etiqueta (botón +). Montos FacturIA sin label alimentan el pie,
     no columnas vacías «Otros Impuestos (2/3)».
     """
-    from facturia_matching.core.amounts import otros_impuesto_monto_key, parse_amount_loose
+    from facturia_matching.domain.amounts import otros_impuesto_monto_key, parse_amount_loose
     from facturia_matching.infra.normalization import normalize as norm
 
     label_key = "otros_impuestos" if n == 1 else f"otros_impuestos_{n}"
@@ -88,7 +88,7 @@ def _otro_impuesto_slot_has_content(row: Dict[str, Any], n: int) -> bool:
 
 def _strip_empty_extra_otro_impuesto_slots(rows: List[Dict[str, Any]]) -> None:
     """Quita otros_impuestos_2..N sin monto (legacy: una columna por tax id de padrón)."""
-    from facturia_matching.core.amounts import otros_impuesto_monto_key, parse_amount_loose
+    from facturia_matching.domain.amounts import otros_impuesto_monto_key, parse_amount_loose
 
     for row in rows or []:
         if not isinstance(row, dict):

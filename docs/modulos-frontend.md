@@ -234,7 +234,7 @@ En embed/deep-link: `html/body` con `overflow: hidden` + flex; solo scrollea `.t
 
 | Tema | JS | Python |
 |------|-----|--------|
-| Modo tax | `comprobanteTax/totals.js` | `core/comprobante_tax.py` |
+| Modo tax | `comprobanteTax/totals.js` | `domain/comprobante_tax.py` |
 | Fixtures | `tests/js/comprobante_tax.test.mjs` | `tests/test_comprobante_tax.py` |
 | Paridad cruzada | — | `tests/test_js_python_parity.py` |
 

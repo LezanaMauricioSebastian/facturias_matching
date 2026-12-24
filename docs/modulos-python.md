@@ -77,12 +77,22 @@ Con `FACTURIA_MCP_HTTP=1`, `main.py` monta `/mcp`. Extra: `mcp` (`pip install -e
 | `load_session.py` | Orquestación de la sesión (`profile` y `empresa` explícitos). Camino guardado y camino generado. El match de proveedor queda en el parse. En conversión guardada, `backfill_empty_header_line_amounts_from_process` completa cantidad/precio de líneas ARCA vacías sin pisar ediciones. |
 | `process_rows.py` | **`build_process_rows`**: arma las filas sin I/O a partir de `ProcessSources` / `ExcelSources`. Se testea con fakes, sin `patch`. |
 | `process.py` | **`parse_process_json`**: JSON FacturIA → filas; matching proveedor/cuenta/diario/tipo doc; aplica **memoria de cabecera** (diario/cuenta/rubro desde conversiones pasadas del mismo partner) sobre el fuzzy del padrón; aplica impuestos padrón. Si `items` está vacío o es un placeholder, una línea con monto de encabezado (A: subtotal; B/109: total). `apply_purchase=True` (default) enriquece OC antes de sanitizar. **`build_output_rows`**: ordena columnas para UI. **`attach_facturia_item_quantities`**, **`backfill_fac_iva_montos_from_process`**, **`backfill_empty_header_line_amounts_from_process`**. |
+| `options.py` | Opciones para comboboxes: desde Odoo catalog y/o Postgres (`get_options`, `build_metadata_payload`). **`otros_impuestos_options_from_odoo`**: **todos** los `account.tax` del tenant (orden alfabético; EN→ES para Internal/Other taxes). |
+| `constants.py` | `OUTPUT_HEADERS`, headers CSV, columnas purchase, `append_purchase_columns`. |
+| `__init__.py` | Re-exports si aplica. |
+
+---
+
+## `domain/`
+
+Cálculo puro, sin base de datos, red ni configuración (lo controla `tests/test_layers.py`).
+
+| Módulo | Responsabilidad |
+|--------|-----------------|
+| `amounts.py` | Parseo de montos FacturIA (`parse_amount_loose`, `_sanitize_hybrid_amount_string` para híbridos tipo `350.0,00`); **`format_fac_amount_for_ui`** (coma decimal sin miles, evita que `15.175` se lea como 15175); `fac_header_amount_str`, percepciones, qty/price; **`fac_empty_items_qty_price`** / **`fac_items_need_header_amount_fallback`** (ARCA sin ítems); **`missing_fac_otros_assignments`** (paridad JS; bloquea import si IIBB/… sin label). |
 | `comprobante_tax.py` | Modos `line` / `header` / `mixed`; totales por comprobante; **`fac_iva_montos`** / **`_explicit_fac_iva_montos`** (parseo es-AR del JSON del pie; en `header` con una alícuota usa `__fac_iva_monto` aunque el precio de línea no cierre con el %); `sanitize_inflated_line_amounts`; **`propagate_single_footer_iva_to_lines`** (un solo IVA en el pie → `iva_pct` en líneas vacías); **`reconcile_fac_iva_for_import`** (no recalcula desde líneas si hay pie en header/mixed). **Debe parity con JS** (`ivaBreakdown.js`, `rows/totals.js`, `migration.js`). |
 | `number_format.py` | Separadores decimal/miles de FacturIA: **`normalize_number_format`**, **`format_amount`**, **`format_money`**, **`parse_display_amount`**. Default sin ajuste: punto decimal y sin miles. |
-| `amounts.py` | Parseo de montos FacturIA (`parse_amount_loose`, `_sanitize_hybrid_amount_string` para híbridos tipo `350.0,00`); **`format_fac_amount_for_ui`** (coma decimal sin miles, evita que `15.175` se lea como 15175); `fac_header_amount_str`, percepciones, qty/price; **`fac_empty_items_qty_price`** / **`fac_items_need_header_amount_fallback`** (ARCA sin ítems); **`missing_fac_otros_assignments`** (paridad JS; bloquea import si IIBB/… sin label). |
-| `options.py` | Opciones para comboboxes: desde Odoo catalog y/o Postgres (`get_options`, `build_metadata_payload`). **`otros_impuestos_options_from_odoo`**: **todos** los `account.tax` del tenant (orden alfabético; EN→ES para Internal/Other taxes). |
-| `constants.py` | `OUTPUT_HEADERS`, headers CSV, columnas purchase, `IVA_OPTIONS`, `append_purchase_columns`. |
-| `__init__.py` | Re-exports si aplica. |
+| `iva_options.py` | `IVA_OPTIONS`, `IVA_SPECIAL_OPTIONS`: alícuotas que ofrece la UI. |
 
 ---
 
@@ -219,7 +229,7 @@ parse_process_json (core/process.py)
   ├── get_catalog (odoo/catalog)
   ├── match_proveedor (padron/fiscal/postgres)
   ├── apply_padron_taxes_to_row (padron/fiscal/taxes)
-  └── sanitize_inflated_line_amounts (core/comprobante_tax)
+  └── sanitize_inflated_line_amounts (domain/comprobante_tax)
   apply_purchase=True también llama enrich_rows_with_purchase_data
 
 load_process_rows (persistence) → load_session(profile, empresa)
@@ -230,7 +240,7 @@ load_process_rows (persistence) → load_session(profile, empresa)
 import_rows_to_odoo (odoo/import_/create.py)
   ├── group_rows_into_invoices (odoo/import_/rows.py)
   ├── _prepare_rows_for_import (odoo/import_/purchase.py)
-  ├── reconcile_fac_iva_for_import (core/comprobante_tax)
+  ├── reconcile_fac_iva_for_import (domain/comprobante_tax)
   └── sync_move_taxes_from_group (odoo/import_/sync.py)
         ├── plan_* (odoo/import_/planning.py)
         ├── vínculos OC (odoo/import_/purchase.py) si hay purchase

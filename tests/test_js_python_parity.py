@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from facturia_matching.core.comprobante_tax import (
+from facturia_matching.domain.comprobante_tax import (
     classify_comprobante_tax_mode,
     compute_comprobante_totals,
 )
