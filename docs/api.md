@@ -541,7 +541,7 @@ Página: `/static/miguitas.html?proceso=N[&empresa=]`. Detalle, mapeos y síntom
 | GET | `/api/miguitas/catalog` | Maestros (`proveedores`, `categorias`, `centros_costo`, `tipos_comprobante`, `alicuotas_iva`); `force=true` ignora cache. Con `MIGUITAS_EMPRESAS` exige `?empresa=` permitida |
 | GET | `/api/miguitas/proceso/{n}` | Preview: por comprobante `payload`, `proveedor`, `tipo`, `categoria_id`, `centro_costo_id`, `issues`, `warnings`, `duplicate`, `importable`. No escribe. `use_history=false` omite el historial del proveedor |
 | POST | `/api/miguitas/proceso/{n}/preview` | Mismo preview aplicando `comprobantes[]` (correcciones del operador por `index`) |
-| POST | `/api/miguitas/import` | Body `{process_number, empresa?, confirm: true, only?: [index], comprobantes?: [{index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, punto_venta?, numero?, fecha_emision?}]}` → `{ok, created[], skipped_duplicates[], errors[]}`. Sin `confirm=true` responde 400 |
+| POST | `/api/miguitas/import` | Body `{process_number, empresa?, confirm: true, only?: [index], comprobantes?: [{index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, alicuotas_iva?, punto_venta?, numero?, fecha_emision?}]}` → `{ok, created[], skipped_duplicates[], errors[]}`. Sin `confirm=true` responde 400 |
 
 Modo iframe FacturIA: `/static/miguitas.html?embed=1&proceso=N&empresa=E&import_id=&token=`.
 

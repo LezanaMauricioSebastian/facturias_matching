@@ -4,6 +4,7 @@ import { persistViewMode } from "../core/state.js";
 import { confirmDeleteRow, createRowDeleteButton } from "../preview/rowDelete.js";
 import { $, afipCode, el, field, letterFromTipo, money, select } from "./dom.js";
 import { docNumberHint, isDocNumberIssue, syncDocNumberIssues } from "./draftSave.js";
+import { applyIvaRows, ivaRows, parseImporte, shiftNeto, totalDifference } from "./iva.js";
 import { hideComprobanteIfNoItems, visiblePreviewComps } from "./previewRemove.js";
 import { attachCombobox, combobox } from "./providerCombobox.js";
 import { clearDuplicate, embed, importedOf, state, syncRefsToState } from "./state.js";
@@ -66,6 +67,7 @@ function lineCells(it, itemIdx, comp) {
     var row = comp.draft.items[itemIdx];
     if (!row || typeof row !== "object") return;
     comp.itemsDirty = true;
+    var before = Number(lineTotal(row)) || 0;
     if (field === "descripcion") row.descripcion = raw;
     else if (field === "cantidad") {
       var n = parseNum(raw);
@@ -81,6 +83,10 @@ function lineCells(it, itemIdx, comp) {
         row.subtotal_sin_iva = Math.round(Number(row.cantidad) * p * 100) / 100;
         totEl.textContent = money(row.subtotal_sin_iva);
       }
+    }
+    if (shiftNeto(comp, (Number(lineTotal(row)) || 0) - before, (state.catalog || {}).alicuotas_iva)) {
+      refreshCard(comp);
+      refreshFooter(comp);
     }
   }
   var descIn = el("input", {
@@ -406,35 +412,121 @@ function amountPositive(v) {
   return Number.isFinite(n) && n > 0;
 }
 
-/** Pie de totales: oculta impuestos en $0; si neto≈total, solo muestra Total. */
+/** Desplegable con las alícuotas de Miguitas; las usadas en otra fila no se pueden repetir. */
+function alicuotaSelect(row, rows, alicuotas, onChange) {
+  var sel = select(alicuotas.map(function (a) {
+    return { value: a.id, label: a.descripcion || a.porcentaje + "%" };
+  }), row.alicuota_iva_id, row.alicuota_iva_id == null ? "— elegir —" : null);
+  Array.prototype.forEach.call(sel.options, function (o) {
+    o.disabled = o.value !== "" && rows.some(function (r) { return r !== row && String(r.alicuota_iva_id) === o.value; });
+  });
+  sel.className = "miguitasIvaSelect";
+  sel.setAttribute("aria-label", "Alícuota de IVA");
+  sel.addEventListener("change", function () { onChange(sel.value === "" ? null : Number(sel.value)); });
+  return sel;
+}
+
+/** Pie: Neto, una fila por alícuota (editable) y Total. Percepciones e internos solo si hay. */
 function totalsFooter(comp) {
   var p = (comp && comp.payload) || {};
-  var neto = Number(p.importe_neto);
-  var total = Number(p.importe_total);
-  var netoEqTotal =
-    Number.isFinite(neto) && Number.isFinite(total) && Math.abs(neto - total) < 0.005;
-  var rows = [];
-  if (!netoEqTotal) {
-    rows.push(el("tr", {}, [el("td", { text: "Neto" }), el("td", { text: "$" + money(p.importe_neto) })]));
+  var alicuotas = (state.catalog || {}).alicuotas_iva || [];
+  var rows = ivaRows(comp, alicuotas);
+  var netoTd = el("td", {});
+  var totalTd = el("td", {});
+  var ivaTds = rows.map(function () { return el("td", {}); });
+  var diffTd = el("td", { colSpan: 2 });
+  diffTd.setAttribute("aria-live", "polite");
+  var diffTr = el("tr", { className: "miguitasTotalDiff" }, [diffTd]);
+
+  function paint() {
+    netoTd.textContent = "$" + money(p.importe_neto);
+    totalTd.textContent = "$" + money(p.importe_total);
+    ivaRows(comp, alicuotas).forEach(function (r, i) { ivaTds[i].textContent = "$" + money(r.importe_iva); });
+    var diff = totalDifference(comp);
+    diffTr.hidden = !diff;
+    diffTd.textContent = diff
+      ? "La factura dice $" + money(comp.importe_total_factura) + ": hay $" + money(Math.abs(diff)) + (diff > 0 ? " de más." : " de menos.")
+      : "";
   }
-  if (amountPositive(p.importe_iva)) {
-    rows.push(el("tr", {}, [el("td", { text: "IVA" }), el("td", { text: "$" + money(p.importe_iva) })]));
+  /** rebuild: cambió la cantidad de filas o las opciones; si no, no se toca el campo con foco. */
+  function changed(rebuild, focusSelector) {
+    applyIvaRows(comp, rows, alicuotas);
+    refreshCard(comp);
+    if (rebuild) refreshFooter(comp, focusSelector);
+    else paint();
+    actions.scheduleSave();
+  }
+
+  var ivaTrs = rows.map(function (row, i) {
+    var neto = el("input", {
+      className: "miguitasIvaNeto",
+      value: row.importe_neto == null ? "" : money(row.importe_neto),
+      inputMode: "decimal",
+      title: "Neto de esta alícuota. El IVA se calcula solo."
+    });
+    neto.setAttribute("aria-label", "Neto de esta alícuota");
+    neto.addEventListener("input", function () {
+      row.importe_neto = parseImporte(neto.value);
+      neto.setAttribute("aria-invalid", row.importe_neto > 0 ? "false" : "true");
+      changed(false);
+    });
+    neto.addEventListener("blur", function () {
+      if (row.importe_neto != null) neto.value = money(row.importe_neto);
+    });
+    var controls = [
+      el("span", { text: "IVA" }),
+      alicuotaSelect(row, rows, alicuotas, function (id) {
+        row.alicuota_iva_id = id;
+        changed(true, 'tr[data-iva="' + i + '"] select');
+      }),
+      el("span", { text: "sobre $" }),
+      neto
+    ];
+    if (rows.length > 1) {
+      var del = el("button", {
+        type: "button", className: "secondary miguitasIvaDel", text: "×", title: "Quitar esta alícuota",
+        onclick: function () { rows.splice(i, 1); changed(true, ".miguitasIvaSelect"); }
+      });
+      del.setAttribute("aria-label", "Quitar esta alícuota");
+      controls.push(del);
+    }
+    return el("tr", { dataset: { iva: String(i) } }, [
+      el("td", {}, [el("div", { className: "miguitasIvaRow" }, controls)]),
+      ivaTds[i]
+    ]);
+  });
+
+  var body = [el("tr", {}, [el("td", { text: "Neto" }), netoTd])].concat(ivaTrs);
+  if (rows.length < alicuotas.length) {
+    body.push(el("tr", {}, [el("td", { colSpan: 2, className: "miguitasIvaAddCell" }, [el("button", {
+      type: "button", className: "secondary miguitasIvaAdd", text: "+ Agregar alícuota",
+      onclick: function () {
+        rows.push({ alicuota_iva_id: null, importe_neto: null });
+        changed(true, 'tr[data-iva="' + (rows.length - 1) + '"] select');
+      }
+    })])]));
   }
   if (amountPositive(p.importe_percepciones)) {
-    rows.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
+    body.push(el("tr", {}, [el("td", { text: "Percepciones" }), el("td", { text: "$" + money(p.importe_percepciones) })]));
   }
   if (amountPositive(p.importe_impuestos_internos)) {
-    rows.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
+    body.push(el("tr", {}, [el("td", { text: "Imp. internos" }), el("td", { text: "$" + money(p.importe_impuestos_internos) })]));
   }
-  rows.push(el("tr", { className: "totalsGrand" }, [
-    el("td", { text: "Total" }),
-    el("td", { text: "$" + money(p.importe_total) })
-  ]));
+  body.push(el("tr", { className: "totalsGrand" }, [el("td", { text: "Total" }), totalTd]), diffTr);
+  paint();
   return el("div", { className: "comprobanteFooter" }, [
-    el("table", { className: "comprobanteTotalsTable" }, [
-      el("tbody", {}, rows)
-    ])
+    el("table", { className: "comprobanteTotalsTable miguitasTotals" }, [el("tbody", {}, body)])
   ]);
+}
+
+/** Rearma solo el pie de la tarjeta; el resto (y su foco) queda igual. */
+function refreshFooter(comp, focusSelector) {
+  var cur = $("cards").querySelector('[data-comp="' + comp.index + '"] .comprobanteFooter');
+  if (!cur) return;
+  var next = totalsFooter(comp);
+  cur.replaceWith(next);
+  var target = focusSelector && next.querySelector(focusSelector);
+  if (target) target.focus();
 }
 
 function toggleExclude(comp) {
@@ -463,6 +555,7 @@ function deleteItem(comp, itemIdx) {
   // En iframe FacturIA (sin allow-modals) confirm() falla en silencio.
   if (!embed && !confirmDeleteRow(itemIdx + 1)) return;
   syncRefsToState();
+  shiftNeto(comp, -(Number(lineTotal(comp.draft.items[itemIdx])) || 0), (state.catalog || {}).alicuotas_iva);
   comp.draft.items.splice(itemIdx, 1);
   comp.itemsDirty = true;
   // Última línea: sacar el comprobante de la lista (queda el siguiente).

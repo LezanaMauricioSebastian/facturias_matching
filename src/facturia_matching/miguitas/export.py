@@ -29,6 +29,7 @@ OVERRIDE_KEYS = (
     "fecha_vencimiento",
     "observaciones",
     "items",
+    "alicuotas_iva",
     "importe_percepciones",
     "importe_impuestos_internos",
 )
@@ -90,7 +91,7 @@ def validate_payload(payload: Dict[str, Any]) -> List[str]:
             "El total no coincide con neto, IVA y otros impuestos "
             f"(total {total:.2f} vs {sum(parts):.2f})."
         )
-    ids = [a["alicuota_iva_id"] for a in payload.get("alicuotas_iva") or []]
+    ids = [a["alicuota_iva_id"] for a in payload.get("alicuotas_iva") or [] if a["alicuota_iva_id"]]
     if len(set(ids)) != len(ids):
         issues.append("Alícuota de IVA repetida.")
     if any((a.get("importe_neto") or 0) <= 0 for a in payload.get("alicuotas_iva") or []):
@@ -161,6 +162,7 @@ def resolve_comprobante(
 
     ov = {k: v for k, v in (overrides or {}).items() if k in OVERRIDE_KEYS}
     draft = dict(draft)
+    total_factura = draft.get("importe_total")
     for key in ("punto_venta", "numero", "fecha_emision", "fecha_vencimiento", "observaciones"):
         if key in ov and ov[key] is not None:
             draft[key] = normalize(ov[key])
@@ -305,7 +307,11 @@ def resolve_comprobante(
     if not centro_id:
         warnings.append("Sin centro de costo: elegilo antes de importar para los reportes.")
 
-    alic = matching.resolve_alicuotas(draft, catalog["alicuotas_iva"])
+    # El desglose del pie manda sobre las líneas: es lo que se envía a Miguitas.
+    if isinstance(ov.get("alicuotas_iva"), list) and ov["alicuotas_iva"]:
+        alic = matching.apply_alicuotas_override(draft, ov["alicuotas_iva"], catalog["alicuotas_iva"])
+    else:
+        alic = matching.resolve_alicuotas(draft, catalog["alicuotas_iva"])
     payload = build_payload(
         draft,
         proveedor_id=proveedor_id,
@@ -333,6 +339,7 @@ def resolve_comprobante(
         "centro_costo_id": centro_id,
         "centro_source": cc_source,
         "payload": payload,
+        "importe_total_factura": total_factura,
         "issues": issues,
         "warnings": warnings + alic["warnings"],
         "importable": not issues,

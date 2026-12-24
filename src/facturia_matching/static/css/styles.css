@@ -1378,9 +1378,11 @@ td.chromeHeaderBlank {
 
 /* Barras horizontales bien visibles: la fija de Odoo y la de cada comprobante en Miguitas
    (que no tiene barra fija). Chrome ignora ::-webkit-scrollbar si hay scrollbar-width/color. */
+.tableHScroll,
 .miguitasLineMount,
 .miguitasItemsMount {
   scrollbar-width: auto;
+  scrollbar-color: auto; /* se hereda de .tableScroll: sin esto queda gris clara */
 }
 
 .tableHScroll::-webkit-scrollbar,

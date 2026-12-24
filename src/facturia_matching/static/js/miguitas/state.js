@@ -102,6 +102,11 @@ export function overrides() {
         return it && typeof it === "object" ? Object.assign({}, it) : it;
       });
     }
+    if (comp.alicuotasDirty) {
+      o.alicuotas_iva = (p.alicuotas_iva || []).map(function (r) {
+        return { alicuota_iva_id: r.alicuota_iva_id, importe_neto: r.importe_neto };
+      });
+    }
     return o;
   });
 }
@@ -109,18 +114,21 @@ export function overrides() {
 export function applyComps(list, keepFlags) {
   var prevExcluded = {};
   var prevDirty = {};
+  var prevAlicuotas = {};
   var prevImported = {};
   var prevComps = state.comps;
   if (keepFlags) {
     state.comps.forEach(function (c) {
       if (c.excluded) prevExcluded[c.index] = true;
       if (c.itemsDirty) prevDirty[c.index] = true;
+      if (c.alicuotasDirty) prevAlicuotas[c.index] = true;
       if (c.imported) prevImported[c.index] = c.imported;
     });
   }
   state.comps = (list || []).map(function (c) {
     if (prevExcluded[c.index]) c.excluded = true;
     if (prevDirty[c.index]) c.itemsDirty = true;
+    if (prevAlicuotas[c.index]) c.alicuotasDirty = true;
     if (prevImported[c.index]) {
       c.imported = prevImported[c.index];
       dropOwnDupWarning(c);

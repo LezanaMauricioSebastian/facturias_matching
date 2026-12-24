@@ -62,6 +62,7 @@ export function restoreSaved(comp) {
   const saved = comp.saved;
   if (!saved) return;
   if (saved.items) comp.itemsDirty = true; // si no, el import no mandaría las líneas editadas
+  if (saved.alicuotas_iva) comp.alicuotasDirty = true;
   if (saved.excluded) comp.excluded = true;
   if (saved.removed) {
     comp.removedFromPreview = true;

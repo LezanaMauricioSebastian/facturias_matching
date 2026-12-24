@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from facturia_matching.domain.amounts import _FAC_SUBTOTAL_KEYS, parse_amount_loose
@@ -26,6 +27,7 @@ _IVA_RATE_KEYS = {
 _PERCEPCION_KEYS = ["percepcion_iibb", "percepcion_iva"]
 _INTERNOS_KEYS = ["otros_tributos"]
 _ROUND_TOLERANCE = 0.10
+_CENT = Decimal("0.01")
 CATEGORY_MIN_SCORE = 80.0
 
 
@@ -390,6 +392,59 @@ def resolve_alicuotas(
         {"alicuota_iva_id": int(row["id"]), "importe_neto": val} for row, val in buckets
     ]
     return out
+
+
+def _decimal(value: Any) -> Optional[Decimal]:
+    try:
+        num = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    return num.quantize(_CENT, ROUND_HALF_UP) if num.is_finite() and abs(num) < 10**12 else None
+
+
+def apply_alicuotas_override(
+    draft: Dict[str, Any], rows: List[Any], alicuotas: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Desglose elegido por el operador: ``[{alicuota_iva_id, importe_neto}]``.
+
+    Como el formulario de Miguitas, el IVA sale de neto × alícuota. Pisa neto, IVA y
+    total del ``draft`` y devuelve lo mismo que ``resolve_alicuotas``.
+    """
+    by_id = {str(a["id"]): a for a in alicuotas}
+    out: List[Dict[str, Any]] = []
+    issues: List[str] = []
+    neto = iva = Decimal(0)
+    for raw in rows:
+        row = raw if isinstance(raw, dict) else {}
+        base = _decimal(row.get("importe_neto"))
+        alicuota = by_id.get(str(row.get("alicuota_iva_id")))
+        if alicuota is None and "Elegí la alícuota de IVA." not in issues:
+            issues.append("Elegí la alícuota de IVA.")
+        if base is not None:
+            neto += base
+            pct = Decimal(str((alicuota or {}).get("porcentaje") or 0))
+            iva += (base * pct / 100).quantize(_CENT, ROUND_HALF_UP)
+        out.append(
+            {
+                "alicuota_iva_id": int(alicuota["id"]) if alicuota else None,
+                "importe_neto": float(base) if base is not None else None,
+            }
+        )
+    draft["importe_neto"], draft["importe_iva"] = float(neto), float(iva)
+    draft["importe_total"] = round(
+        float(neto + iva)
+        + float(draft.get("importe_percepciones") or 0)
+        + float(draft.get("importe_impuestos_internos") or 0),
+        2,
+    )
+    return {
+        "alicuotas_iva": out,
+        "neto_nd": 0.0,
+        "iva_nd": 0.0,
+        "importe_neto_ajustado": None,
+        "warnings": [],
+        "issues": issues,
+    }
 
 
 # -- categoría / centro de costo -------------------------------------------
