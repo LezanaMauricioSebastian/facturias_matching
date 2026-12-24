@@ -34,6 +34,7 @@ class ComprobanteOverride(BaseModel):
     fecha_vencimiento: Optional[str] = None
     observaciones: Optional[str] = None
     items: Optional[List[Dict[str, Any]]] = None
+    alicuotas_iva: Optional[List[Dict[str, Any]]] = None
     importe_percepciones: Optional[float] = None
     importe_impuestos_internos: Optional[float] = None
 

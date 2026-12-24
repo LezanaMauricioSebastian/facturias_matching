@@ -61,6 +61,7 @@ Se omiten o fallan gracefully si no hay `.env` con BDs.
 | `test_mcp_confirm.py` | MCP: preview Odoo = `validate_rows_for_import` (IIBB sin asignar, fecha ISO) + gate `confirmation_token` (firma y filas del preview); import con `ok: false` no se reporta como éxito |
 | `test_mcp_destinations.py` | MCP: destination odoo/excel/holistor — gaps (Odoo no exige producto), next_step, Holistor baja con `preview_id` sin confirm, CSV/Sheet/XLSX |
 | `test_miguitas.py` | Miguitas Gastos (HTTP mockeado): login/re-login/`403`, match proveedor seguro, alícuotas (neto inflado vs total, No gravado), categoría/centro (memoria → historial → fuzzy → AI), upsert `miguitas_gasto_memory` al importar, validaciones, dedupe, `confirm`, `MIGUITAS_EMPRESAS`, callback FacturIA |
+| `test_miguitas_iva.py` | Miguitas: desglose de IVA editado (`alicuotas_iva`): recálculo, varias alícuotas, validación y lo que se envía al alta |
 | `test_mcp_edit_lines.py` | MCP: asignar producto/cuenta y `otros_impuestos` del catálogo en una línea del preview |
 | `test_mcp_oauth.py` | OAuth MCP: PKCE, login FacturIA, `PUBLIC_BASE_URL`, audience dual Cloud Run / dominio público, logs 401, `resource_name` FacturIA MCP |
 
@@ -99,6 +100,7 @@ npm run test:js
 | `tests/js/ivaOtrosExclusion.test.mjs` | Otros Impuestos oculta solo la alícuota ya elegida en Impuesto IVA (`IVA 21%` / `VAT 10.5%`); `IVA Adicional` y percepciones quedan |
 | `tests/js/partnersMerge.test.mjs` | Catálogo Proveedor: upsert remoto + poda de fantasmas cuando el search live está completo |
 | `tests/js/miguitasPreviewRemove.test.mjs` | Miguitas: al borrar la última línea el comprobante sale del preview y sigue oculto tras recalcular |
+| `tests/js/miguitasIva.test.mjs` | Miguitas: IVA del pie (importes, redondeo, alícuota detectada, bloqueo de filas inválidas, diferencia con la factura) |
 | `tests/js/loadFixtures.mjs` | Carga `tax_scenarios.json` (helper, no test) |
 | `tests/js/exportTotals.mjs` | Script CLI para paridad Python/JS (`node tests/js/exportTotals.mjs`) |
 

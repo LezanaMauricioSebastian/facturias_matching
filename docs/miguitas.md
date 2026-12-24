@@ -80,13 +80,13 @@ matching-ui POST /api/miguitas/import {…, import_id, token}
 
 ### Alcance del MVP
 
-Incluye: maestros por API, matching, preview editable (proveedor, tipo, número, fecha, categoría, centro de costo), validación, dedupe, alta por API, `embed` + callback FacturIA, restricción por empresa y tools MCP.
+Incluye: maestros por API, matching, preview editable (proveedor, tipo, número, fecha, categoría, centro de costo, IVA), validación, dedupe, alta por API, `embed` + callback FacturIA, restricción por empresa y tools MCP.
 
 **UI:** `/static/miguitas.html` + [`/js/miguitas/app.js`](../src/facturia_matching/static/js/miguitas/app.js) (módulo ES; coordina carga, guardado, import y restaurar). `state.js`: comprobantes y ediciones. `render.js`: tarjetas; avisa los cambios por `connectActions`, sin importar `app.js`. `api.js`, `dom.js` y `providerCombobox.js` son auxiliares. **Hijo Miguitas** del shell preview compartido con Odoo: `styles.css`, `facturia.viewMode` ([`core/state.js`](../src/facturia_matching/static/js/core/state.js)), [`archivoViewer.js`](../src/facturia_matching/static/js/comprobanteView/archivoViewer.js) y [`preview/rowDelete.js`](../src/facturia_matching/static/js/preview/rowDelete.js). Modelos de datos **separados** (Odoo: `state.rows`; Miguitas: `comps[].draft.items` + payload). Botón primario «Importar a Miguitas»; en embed se oculta la búsqueda. El cierre del panel Ver factura lo maneja `archivoViewer` (no hace falta `#btnCloseArchivo` en el HTML; el listener es opcional). Comprobantes con pill **En Miguitas** no cuentan como “listos” ni se reenvían.
 
 **Lista / Carrusel** (mismo toggle y `localStorage` `facturia.viewMode` que Odoo):
 
-- **Lista** (default): tabla por líneas; encabezado solo en la 1ª fila; **cant / p.unit / descripción editables** (sin columna UM: Miguitas no la usa en el alta); header = pill + **No importar/Incluir** + Ver factura; columna **Acciones** = **Borrar** línea (`rowDeleteBtn`, misma semántica que Odoo) + **resizer** del panel. En el pie: IVA / percepciones / imp. internos ocultos si van en $0; si **neto = total**, solo se muestra Total.
+- **Lista** (default): tabla por líneas; encabezado solo en la 1ª fila; **cant / p.unit / descripción editables** (sin columna UM: Miguitas no la usa en el alta); header = pill + **No importar/Incluir** + Ver factura; columna **Acciones** = **Borrar** línea (`rowDeleteBtn`, misma semántica que Odoo) + **resizer** del panel. En el pie: Neto, IVA por alícuota (ver «IVA en el pie») y Total; percepciones / imp. internos ocultos si van en $0.
 - **Carrusel**: un comprobante a la vez con chrome AFIP + matching debajo + líneas (misma Acciones por fila) + nav `‹ N / M ›` y flechas ←/→.
 - **Ampliar / Reducir** (`#btnExpandView`, `▢` / `▣`): mismo `body.view-expanded` y CSS que Odoo (`styles.css`); deja solo las tarjetas (oculta buscador, Lista/Carrusel, nav y Total del proceso). `Esc` reduce, salvo que esté abierto el panel Ver factura (ese `Esc` se cierra primero) o el foco esté en un campo. El stack usa `padding-bottom` generoso (como `#tableWrap` en Odoo) para que el pie Neto/IVA/Total no quede cortado al scrollear al máximo en embed.
 - **Borrar (Acciones):** quita **un ítem** de `draft.items`, marca `itemsDirty` y manda `items` en el override de preview/import (el server llama `rebuild_taxes_from_line_iva`). Si era la **última línea**, el comprobante sale de la lista del preview (`removedFromPreview`) y no se envía; el siguiente queda en su lugar. Recalcular lo conserva por `index` y el autosave lo guarda, así que al reabrir sigue borrado (como en Odoo); si se borraron **todos**, eso no se guarda. No borra en FacturIA ni en el ERP Miguitas.
@@ -144,6 +144,16 @@ Las ediciones se guardan solas 1,5 s después del último cambio y también al c
 
 Debajo del campo aparece «Necesita de 1 a 5 números.» (PV) o «Necesita de 1 a 8 números.» (Número) mientras no cumple, y desaparece al tipear un valor válido. El estado de la tarjeta e Importar se actualizan en el momento. Código: `static/js/miguitas/draftSave.js` (`docNumberHint`); los límites son los de `validate_payload`.
 
+### IVA en el pie (editable)
+
+Una fila por alícuota: desplegable con `GET /maestros/alicuotas-iva` (hoy 27%, 21%, 10.5%, Exento, No gravado), neto editable e IVA calculado (neto × %). Queda elegida la alícuota detectada en la factura. Se pueden agregar o quitar filas, sin repetir alícuota.
+
+- El monto de IVA **no** se tipea: el alta recibe alícuota + neto por fila, igual que el formulario de Miguitas. Sin editar, se manda el IVA impreso en la factura.
+- Al editar viaja el override `alicuotas_iva: [{alicuota_iva_id, importe_neto}]` y se guarda con el autosave. Pisa neto, IVA y total, y manda sobre las líneas (`matching.apply_alicuotas_override`).
+- Si el total deja de coincidir con el de la factura (`importe_total_factura`) aparece un aviso debajo del Total; no bloquea.
+- Editar o borrar una línea mueve el neto del pie si hay **una** alícuota. Con varias no se sabe a cuál corresponde: se corrige a mano.
+- Código: `static/js/miguitas/iva.js` (cálculo, sin DOM) y `totalsFooter` en `render.js`.
+
 ### Selector de proveedor (buscable)
 
 En el preview (Lista y Carrusel) el proveedor es un combobox con filtro mientras se escribe: todos los tokens deben aparecer, en cualquier orden, y también matchea dígitos del CUIT (`gordo 20` encuentra `GORDON DAN ALAN · 20-…`). `Enter` elige la primera opción, `Escape` vuelve al valor anterior. El filtrado es local (el catálogo de Miguitas es chico), sin búsqueda remota ni botón «Crear».
@@ -181,7 +191,7 @@ Las credenciales se compartieron por chat: conviene pedir al cliente que las rot
 | FacturIA no marca el import como completado | Faltan `import_id`/`token` en la URL del iframe, o el webhook falló (ver `facturia_webhook` en la respuesta) |
 | `422` al importar | Algún campo requerido faltó o los importes no cierran (ver `errors[].detail`) |
 | Fecha de emisión muy lejana en facturas existentes | Datos de prueba del cliente; el dedupe usa la fecha real del comprobante |
-| No se ve la barra para mover un comprobante de izquierda a derecha | `.comprobanteTableMount` la oculta (Odoo usa `#tableHScroll`); `.miguitasLineMount` / `.miguitasItemsMount` la vuelven a mostrar en `styles.css`, después de esa regla |
+| No se ve la barra para mover un comprobante de izquierda a derecha | `.comprobanteTableMount` la oculta (Odoo usa `#tableHScroll`); `.miguitasLineMount` / `.miguitasItemsMount` la vuelven a mostrar en `styles.css`, después de esa regla. Si se ve gris clara: falta `scrollbar-color: auto` (se hereda de `.tableScroll`) |
 
 ## Qué no hace
 
