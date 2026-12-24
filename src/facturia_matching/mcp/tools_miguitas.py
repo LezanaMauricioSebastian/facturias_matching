@@ -69,7 +69,7 @@ def tool_import_miguitas(
     overrides: Optional[List[Dict[str, Any]]] = None,
     only: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
-    """Miguitas Gastos: crea las facturas en Miguitas (POST /api/facturas). Solo con el OK del contador y confirm=true. overrides: lista de {index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, punto_venta?, numero?, fecha_emision?, alicuotas_iva?: [{alicuota_iva_id, importe_neto}]}. Omite duplicados y comprobantes con issues; un error no frena a los demás. ok es true solo si se creó al menos una y no hubo errores."""
+    """Miguitas Gastos: crea las facturas en Miguitas (POST /api/facturas). Solo con el OK del contador y confirm=true. overrides: lista de {index, proveedor_id?, tipo_comprobante_id?, categoria_id?, centro_costo_id?, punto_venta?, numero?, fecha_emision?, alicuotas_iva?: [{alicuota_iva_id, importe_neto, importe_iva?}]}. Omite duplicados y comprobantes con issues; un error no frena a los demás. ok es true solo si se creó al menos una y no hubo errores."""
     from facturia_matching.api import route_miguitas as routes
 
     if not confirm:

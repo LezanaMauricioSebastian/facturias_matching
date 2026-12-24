@@ -402,34 +402,66 @@ def _decimal(value: Any) -> Optional[Decimal]:
     return num.quantize(_CENT, ROUND_HALF_UP) if num.is_finite() and abs(num) < 10**12 else None
 
 
-def apply_alicuotas_override(
-    draft: Dict[str, Any], rows: List[Any], alicuotas: List[Dict[str, Any]]
-) -> Dict[str, Any]:
-    """Desglose elegido por el operador: ``[{alicuota_iva_id, importe_neto}]``.
+def iva_rows(draft: Dict[str, Any], alic: Dict[str, Any], alicuotas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Filas para la pantalla: alícuota, neto y el IVA que trae la factura."""
+    rows = alic["alicuotas_iva"]
+    if len(rows) == 1:
+        return [{**rows[0], "importe_iva": draft.get("importe_iva") or 0.0}]
+    pct = {int(a["id"]): float(a.get("porcentaje") or 0) for a in alicuotas}
+    montos = {float(k): v for k, v in (draft.get("iva_por_tasa") or {}).items()}
+    return [{**r, "importe_iva": montos.get(pct[r["alicuota_iva_id"]], 0.0)} for r in rows]
 
-    Como el formulario de Miguitas, el IVA sale de neto × alícuota. Pisa neto, IVA y
-    total del ``draft`` y devuelve lo mismo que ``resolve_alicuotas``.
+
+def apply_alicuotas_override(
+    draft: Dict[str, Any],
+    rows: List[Any],
+    alicuotas: List[Dict[str, Any]],
+    importe_neto: Any = None,
+) -> Dict[str, Any]:
+    """IVA elegido por el operador: ``[{alicuota_iva_id, importe_neto, importe_iva?}]``.
+
+    El monto de IVA es el que escribió; sin ``importe_iva`` sale de neto × alícuota.
+    ``importe_neto`` es el neto de la factura (default: la suma de las filas). Pisa neto,
+    IVA y total del ``draft`` y devuelve lo mismo que ``resolve_alicuotas`` más ``rows``.
     """
     by_id = {str(a["id"]): a for a in alicuotas}
     out: List[Dict[str, Any]] = []
     issues: List[str] = []
-    neto = iva = Decimal(0)
+    suma = iva = Decimal(0)
+
+    def add_issue(text: str) -> None:
+        if text not in issues:
+            issues.append(text)
+
     for raw in rows:
         row = raw if isinstance(raw, dict) else {}
         base = _decimal(row.get("importe_neto"))
         alicuota = by_id.get(str(row.get("alicuota_iva_id")))
-        if alicuota is None and "Elegí la alícuota de IVA." not in issues:
-            issues.append("Elegí la alícuota de IVA.")
-        if base is not None:
-            neto += base
-            pct = Decimal(str((alicuota or {}).get("porcentaje") or 0))
-            iva += (base * pct / 100).quantize(_CENT, ROUND_HALF_UP)
+        pct = Decimal(str((alicuota or {}).get("porcentaje") or 0))
+        if "importe_iva" in row:
+            monto = _decimal(row["importe_iva"])
+        else:
+            monto = ((base or 0) * pct / 100).quantize(_CENT, ROUND_HALF_UP)
+        if alicuota is None:
+            add_issue("Elegí la alícuota de IVA.")
+        elif monto is None or monto < 0 or (pct > 0 and monto == 0):
+            add_issue("Escribí el monto de IVA de cada alícuota.")
+        elif pct == 0 and monto != 0:
+            add_issue("Exento y No gravado no llevan IVA.")
+        suma += base or 0
+        iva += monto or 0
         out.append(
             {
                 "alicuota_iva_id": int(alicuota["id"]) if alicuota else None,
                 "importe_neto": float(base) if base is not None else None,
+                "importe_iva": float(monto) if monto is not None else None,
             }
         )
+    neto = _decimal(importe_neto)
+    if neto is None:
+        neto = suma
+    elif abs(neto - suma) > 2 * _CENT:
+        add_issue("Los montos de IVA no cierran con el neto de la factura.")
     draft["importe_neto"], draft["importe_iva"] = float(neto), float(iva)
     draft["importe_total"] = round(
         float(neto + iva)
@@ -438,10 +470,11 @@ def apply_alicuotas_override(
         2,
     )
     return {
-        "alicuotas_iva": out,
+        "alicuotas_iva": [{k: r[k] for k in ("alicuota_iva_id", "importe_neto")} for r in out],
+        "rows": out,
         "neto_nd": 0.0,
         "iva_nd": 0.0,
-        "importe_neto_ajustado": None,
+        "importe_neto_ajustado": float(neto),
         "warnings": [],
         "issues": issues,
     }

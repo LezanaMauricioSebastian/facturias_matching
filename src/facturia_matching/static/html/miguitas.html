@@ -169,9 +169,11 @@
     /* Pie: alícuota + neto editables, el IVA se calcula. */
     .miguitasIvaRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .comprobanteCard .miguitasIvaRow select.miguitasIvaSelect,
-    .comprobanteCard .miguitasIvaRow input.miguitasIvaNeto { width: 8.5rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; font-size: 13px; }
-    .miguitasIvaRow input.miguitasIvaNeto { text-align: right; font-variant-numeric: tabular-nums; }
-    .comprobanteCard .miguitasIvaRow input.miguitasIvaNeto[aria-invalid="true"] { border-color: var(--bad); }
+    .comprobanteCard .miguitasIvaRow input.miguitasIvaMonto { width: 8.5rem; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; font-size: 13px; }
+    .miguitasIvaRow input.miguitasIvaMonto { text-align: right; font-variant-numeric: tabular-nums; }
+    .comprobanteCard .miguitasIvaRow input.miguitasIvaMonto[aria-invalid="true"] { border-color: var(--bad); }
+    .miguitasIvaRow--monto { justify-content: flex-end; flex-wrap: nowrap; }
+    .comprobanteCard .miguitasIvaRow input.miguitasIvaMonto:disabled { background: #f1f5f9; }
     .miguitasIvaDel { width: 28px; height: 28px; padding: 0; }
     .miguitasIvaAdd { padding: 4px 10px; font-size: 12px; }
     .comprobanteCard .miguitasTotals td { vertical-align: middle; }
