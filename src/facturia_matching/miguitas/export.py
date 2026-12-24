@@ -30,6 +30,7 @@ OVERRIDE_KEYS = (
     "observaciones",
     "items",
     "alicuotas_iva",
+    "importe_neto",
     "importe_percepciones",
     "importe_impuestos_internos",
 )
@@ -309,9 +310,13 @@ def resolve_comprobante(
 
     # El desglose del pie manda sobre las líneas: es lo que se envía a Miguitas.
     if isinstance(ov.get("alicuotas_iva"), list) and ov["alicuotas_iva"]:
-        alic = matching.apply_alicuotas_override(draft, ov["alicuotas_iva"], catalog["alicuotas_iva"])
+        alic = matching.apply_alicuotas_override(
+            draft, ov["alicuotas_iva"], catalog["alicuotas_iva"], ov.get("importe_neto")
+        )
+        iva_rows = alic["rows"]
     else:
         alic = matching.resolve_alicuotas(draft, catalog["alicuotas_iva"])
+        iva_rows = matching.iva_rows(draft, alic, catalog["alicuotas_iva"])
     payload = build_payload(
         draft,
         proveedor_id=proveedor_id,
@@ -339,6 +344,7 @@ def resolve_comprobante(
         "centro_costo_id": centro_id,
         "centro_source": cc_source,
         "payload": payload,
+        "iva_rows": iva_rows,
         "importe_total_factura": total_factura,
         "issues": issues,
         "warnings": warnings + alic["warnings"],

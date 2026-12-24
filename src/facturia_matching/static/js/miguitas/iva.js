@@ -1,17 +1,21 @@
 /**
- * Desglose de IVA editable del pie (Miguitas). Mismo criterio que el formulario de
- * Miguitas: cada fila es alícuota + neto y el IVA se calcula. Sin DOM: testeable.
+ * IVA editable del pie (Miguitas): cada fila es alícuota + monto de IVA, escrito a mano.
+ * El neto de la factura queda fijo; el neto por alícuota que pide Miguitas se deduce.
+ * Sin DOM: testeable.
  */
 const ISSUE_RATE = "Elegí la alícuota de IVA.";
-const ISSUE_NET = "Cada fila de IVA debe tener un neto mayor que cero.";
+const ISSUE_AMOUNT = "Escribí el monto de IVA de cada alícuota.";
 const ISSUE_REPEATED = "Alícuota de IVA repetida.";
-/** Avisos del server sobre el IVA detectado: dejan de valer cuando el operador lo edita. */
+const ISSUE_NET = "Los montos de IVA no cierran con el neto";
+/** Avisos del server sobre el IVA: dejan de valer cuando el operador lo edita. */
 const STALE = [
-  ISSUE_RATE, ISSUE_NET, ISSUE_REPEATED,
+  ISSUE_RATE, ISSUE_AMOUNT, ISSUE_REPEATED, ISSUE_NET, "Cada fila de IVA debe",
   "No existe la alícuota", "El neto no cierra con las alícuotas", "El neto es menor que la base",
   "El total no coincide con neto", "Falta el importe neto", "El importe neto debe", "El IVA debe",
   "El importe total debe", "Alícuota ", "IVA sin desglose", "Neto no gravado/exento", "Neto FacturIA (",
 ];
+/** Redondeo del IVA llevado a neto: hasta 10 centavos van a la alícuota mayor (igual que el server). */
+const NET_TOLERANCE = 10;
 
 const cents = (v) => Math.round((Number(v) || 0) * 100);
 
@@ -27,63 +31,108 @@ export function parseImporte(raw) {
   return /^(\d+\.?\d*|\.\d+)$/.test(s) ? cents(s) / 100 : null;
 }
 
-function percentOf(id, alicuotas) {
+/** Porcentaje de una alícuota de Miguitas; null si no se eligió. */
+export function percentOf(id, alicuotas) {
   const row = (alicuotas || []).find((a) => String(a.id) === String(id));
   return row ? Number(row.porcentaje) || 0 : null;
 }
 
 /** Filas a mostrar. Sin desglose detectado, una fila para elegir la alícuota. */
-export function ivaRows(comp, alicuotas) {
+export function ivaRows(comp) {
   const p = comp.payload || {};
-  const rows = p.alicuotas_iva || [];
-  if (!rows.length) {
-    return [{ alicuota_iva_id: null, importe_neto: p.importe_neto ?? null, importe_iva: Number(p.importe_iva) || 0 }];
+  if (!(comp.iva_rows || []).length) {
+    return [{ alicuota_iva_id: null, importe_neto: p.importe_neto ?? null, importe_iva: p.importe_iva ?? null }];
   }
-  return rows.map((r) => ({
-    alicuota_iva_id: r.alicuota_iva_id,
-    importe_neto: r.importe_neto,
-    // Una sola fila sin editar: el IVA impreso en la factura, que puede diferir en centavos.
-    importe_iva: rows.length === 1 && !comp.alicuotasDirty
-      ? Number(p.importe_iva) || 0
-      : ivaAmount(r.importe_neto, percentOf(r.alicuota_iva_id, alicuotas)),
-  }));
+  return comp.iva_rows.map((r) => ({ ...r }));
 }
 
-function setTotals(comp, rows, alicuotas) {
+/** Neto por alícuota: IVA / tasa. Exento o No gravado se lleva lo que falta. */
+function assignNetos(rows, neto, alicuotas) {
+  const total = cents(neto);
+  if (rows.length === 1) {
+    rows[0].importe_neto = total / 100;
+    return 0;
+  }
+  let rest = total;
+  rows.forEach((r) => {
+    const pct = percentOf(r.alicuota_iva_id, alicuotas);
+    r.importe_neto = pct ? Math.round((cents(r.importe_iva) * 100) / pct) / 100 : 0;
+    rest -= cents(r.importe_neto);
+  });
+  const zero = rows.find((r) => percentOf(r.alicuota_iva_id, alicuotas) === 0);
+  if (zero && rest > 0) {
+    zero.importe_neto = rest / 100;
+    return 0;
+  }
+  if (!zero && Math.abs(rest) <= NET_TOLERANCE) {
+    const top = rows.reduce((a, b) => (b.importe_neto > a.importe_neto ? b : a));
+    top.importe_neto = (cents(top.importe_neto) + rest) / 100;
+    return 0;
+  }
+  return rest / 100 || -0.01;
+}
+
+function setTotals(comp, rows) {
   const p = comp.payload || (comp.payload = {});
-  const neto = rows.reduce((a, r) => a + cents(r.importe_neto), 0);
-  const iva = rows.reduce((a, r) => a + cents(ivaAmount(r.importe_neto, percentOf(r.alicuota_iva_id, alicuotas))), 0);
+  const iva = rows.reduce((a, r) => a + cents(r.importe_iva), 0);
+  comp.iva_rows = rows.map((r) => ({ ...r }));
   p.alicuotas_iva = rows.map((r) => ({ alicuota_iva_id: r.alicuota_iva_id, importe_neto: r.importe_neto }));
-  p.importe_neto = neto / 100;
   p.importe_iva = iva / 100;
-  p.importe_total = (neto + iva + cents(p.importe_percepciones) + cents(p.importe_impuestos_internos)) / 100;
+  p.importe_total = (cents(p.importe_neto) + iva + cents(p.importe_percepciones) + cents(p.importe_impuestos_internos)) / 100;
 }
 
-/** El operador cambió el desglose: recalcula importes y rehace los errores de IVA. */
+/** El operador cambió alícuota o monto: rehace total, netos y errores de IVA. */
 export function applyIvaRows(comp, rows, alicuotas) {
   comp.alicuotasDirty = true;
-  setTotals(comp, rows, alicuotas);
+  const pcts = rows.map((r) => percentOf(r.alicuota_iva_id, alicuotas));
+  rows.forEach((r, i) => { if (pcts[i] === 0) r.importe_iva = 0; });
+  const rest = assignNetos(rows, (comp.payload || {}).importe_neto, alicuotas);
+  setTotals(comp, rows);
   const fresh = (m) => !STALE.some((s) => String(m).startsWith(s));
   comp.issues = (comp.issues || []).filter(fresh);
   comp.warnings = (comp.warnings || []).filter(fresh);
   const ids = rows.map((r) => r.alicuota_iva_id).filter((id) => id != null);
-  if (ids.length < rows.length) comp.issues.push(ISSUE_RATE);
+  if (pcts.includes(null)) comp.issues.push(ISSUE_RATE);
+  else if (rows.some((r, i) => pcts[i] > 0 && !(r.importe_iva > 0))) comp.issues.push(ISSUE_AMOUNT);
+  else if (rest) {
+    comp.issues.push(ISSUE_NET + (rest > 0
+      ? ": falta asignar una parte. Revisá los montos o agregá Exento / No gravado."
+      : ": suman de más. Revisá los montos."));
+  }
   if (new Set(ids.map(String)).size < ids.length) comp.issues.push(ISSUE_REPEATED);
-  if (rows.some((r) => !(Number(r.importe_neto) > 0))) comp.issues.push(ISSUE_NET);
   comp.importable = !comp.issues.length;
 }
 
+/** Tras recalcular o reabrir: los errores del IVA editado, con los textos de esta pantalla. */
+export function refreshIvaIssues(comp, alicuotas) {
+  if (comp.alicuotasDirty && (comp.iva_rows || []).length) applyIvaRows(comp, ivaRows(comp), alicuotas);
+}
+
 /**
- * Cambió el importe de una línea: con una sola alícuota, el neto del pie la sigue.
- * Con varias no se sabe a cuál corresponde y queda como está.
+ * Cambió el importe de una línea: con una sola alícuota, el neto la sigue. El IVA se
+ * recalcula salvo que lo hayan escrito a mano. Con varias queda como está.
  */
 export function shiftNeto(comp, delta, alicuotas) {
-  const rows = (comp.payload || {}).alicuotas_iva || [];
-  if (rows.length !== 1 || !Number.isFinite(delta) || !delta) return false;
-  const next = [{ ...rows[0], importe_neto: (cents(rows[0].importe_neto) + cents(delta)) / 100 }];
-  if (comp.alicuotasDirty) applyIvaRows(comp, next, alicuotas);
-  else setTotals(comp, next, alicuotas);
+  const rows = ivaRows(comp);
+  if (!(comp.iva_rows || []).length || rows.length !== 1 || !Number.isFinite(delta) || !delta) return false;
+  comp.payload.importe_neto = (cents(comp.payload.importe_neto) + cents(delta)) / 100;
+  if (comp.alicuotasDirty) {
+    applyIvaRows(comp, rows, alicuotas);
+    return true;
+  }
+  rows[0].importe_neto = comp.payload.importe_neto;
+  rows[0].importe_iva = ivaAmount(rows[0].importe_neto, percentOf(rows[0].alicuota_iva_id, alicuotas));
+  setTotals(comp, rows);
   return true;
+}
+
+/** Con una alícuota: el IVA que daría la cuenta si difiere en más de $1 del escrito; si no, null. */
+export function expectedIva(comp, alicuotas) {
+  const rows = ivaRows(comp);
+  const pct = rows.length === 1 ? percentOf(rows[0].alicuota_iva_id, alicuotas) : null;
+  if (!pct) return null;
+  const calc = ivaAmount((comp.payload || {}).importe_neto, pct);
+  return Math.abs(cents(calc) - cents(rows[0].importe_iva)) > 100 ? calc : null;
 }
 
 /** Diferencia con el total impreso en la factura (0 si coincide o no se conoce). */

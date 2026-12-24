@@ -1,4 +1,4 @@
-"""Miguitas: desglose de IVA editado en el pie (alícuota + neto; el IVA se calcula)."""
+"""Miguitas: IVA editado en el pie (alícuota + monto escrito a mano)."""
 
 from __future__ import annotations
 
@@ -54,6 +54,34 @@ class IvaOverrideTests(unittest.TestCase):
                 out = _resolve(_iva(*rows))
                 self.assertFalse(out["importable"])
                 self.assertIn(text, " ".join(out["issues"]))
+
+    def test_typed_amount_is_sent_as_is(self):
+        out = _resolve({"importe_neto": 100000, "alicuotas_iva": [
+            {"alicuota_iva_id": 2, "importe_neto": 100000, "importe_iva": 10400.55}]})
+        p = out["payload"]
+        self.assertEqual((p["importe_neto"], p["importe_iva"], p["importe_total"]), (100000, 10400.55, 110400.55))
+        self.assertEqual(p["alicuotas_iva"], [{"alicuota_iva_id": 2, "importe_neto": 100000}])
+        self.assertEqual(out["iva_rows"][0]["importe_iva"], 10400.55)
+        self.assertTrue(out["importable"], out["issues"])
+
+    def test_typed_amounts_must_match_the_net(self):
+        out = _resolve({"importe_neto": 100000, "alicuotas_iva": [
+            {"alicuota_iva_id": 1, "importe_neto": 50000, "importe_iva": 10500},
+            {"alicuota_iva_id": 2, "importe_neto": 40000, "importe_iva": 4200}]})
+        self.assertEqual(out["payload"]["importe_neto"], 100000)
+        self.assertIn("no cierran con el neto", " ".join(out["issues"]))
+
+    def test_missing_or_wrong_amounts_block(self):
+        for alicuota, monto in ((1, None), (1, 0), (1, "abc"), (1, -3), (4, 5)):
+            with self.subTest(alicuota=alicuota, monto=monto):
+                out = _resolve({"alicuotas_iva": [
+                    {"alicuota_iva_id": alicuota, "importe_neto": 100000, "importe_iva": monto}]})
+                self.assertFalse(out["importable"])
+
+    def test_rows_show_the_invoice_amounts(self):
+        out = _resolve({}, iva_21="12600,00", iva_10_5="3150,00", subtotal="100000,00", total="115750,00")
+        self.assertEqual([(r["alicuota_iva_id"], r["importe_neto"], r["importe_iva"]) for r in out["iva_rows"]],
+                         [(1, 60000, 12600), (2, 30000, 3150), (5, 10000, 0)])
 
     def test_without_override_nothing_changes(self):
         base = _resolve({})

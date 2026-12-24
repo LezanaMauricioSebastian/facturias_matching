@@ -3,6 +3,7 @@ import { closeArchivoViewer } from "../comprobanteView/archivoViewer.js";
 import { api, bodyBase } from "./api.js";
 import { $, el } from "./dom.js";
 import { buildDraft, createAutoSaver, restoreSaved } from "./draftSave.js";
+import { refreshIvaIssues } from "./iva.js";
 import { visiblePreviewComps } from "./previewRemove.js";
 import {
   connectActions,
@@ -104,7 +105,11 @@ async function load(opts) {
     state.comps.forEach(function (c) {
       if (imported[c.index]) c.saved = { imported: imported[c.index] };
     });
-    state.comps.forEach(function (c) { restoreSaved(c); dropOwnDupWarning(c); });
+    state.comps.forEach(function (c) {
+      restoreSaved(c);
+      refreshIvaIssues(c, (state.catalog || {}).alicuotas_iva);
+      dropOwnDupWarning(c);
+    });
     state.processNumber = String(data.process_number || $("proceso").value);
     state.empresa = String($("empresa").value || "").trim();
     state.carouselIndex = 0;
